@@ -11,7 +11,7 @@ records what was built from what in `orc.lock`.
 ORC is to creative production what Terraform is to infrastructure: a declarative project, a plan
 before every change, a lock that records the result, and plugins for everything outside the core.
 
-> Status: early and private. The format and the engine change without notice until `orc/v1` is
+> Status: early. The format and the engine change without notice until `orc/v1` is
 > frozen.
 
 ## Quickstart
