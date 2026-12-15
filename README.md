@@ -84,7 +84,7 @@ Outputs are stored by content hash in a backend; the default is local, under `.o
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
 | `plan`, `build`, `orc.lock`, local backend | Works |
 | `placeholder` provider | Works |
-| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next |
+| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next; see the [design](docs/design/plugin-protocol.md) |
 | Target specs from `orc-targets`, conforming deliverables to them | Planned |
 | Running tests and lint | Planned |
 | Feed snapshots and change policies | Planned |
