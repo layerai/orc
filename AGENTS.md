@@ -9,4 +9,5 @@
 - Every change to the format or the hashing comes with a test in `internal/build` that shows which
   outputs go stale.
 - Write American English, and never use an em dash.
-- Run `go vet ./...` and `go test ./...` before committing.
+- Run `go test ./...` and `golangci-lint run` before committing, sign off every commit
+  (`git commit -s`), and add a CHANGELOG entry under Unreleased for changes users will notice.

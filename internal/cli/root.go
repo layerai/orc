@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 
@@ -13,8 +14,21 @@ import (
 	"github.com/layerai/orc/internal/project"
 )
 
-// Version is set at release time.
+// Version is set at release time with -ldflags. A binary installed with go
+// install reports its module version instead.
 var Version = "dev"
+
+func version() string {
+	if Version != "dev" {
+		return Version
+	}
+
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+
+	return Version
+}
 
 // Execute runs the orc command and returns the process exit code.
 func Execute() int {
@@ -33,7 +47,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		Long:          "orc builds creative projects described in YAML: it plans what changed, builds only that, and records what was built from what in orc.lock.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		Version:       Version,
+		Version:       version(),
 	}
 
 	root.SetOut(stdout)

@@ -36,7 +36,9 @@ func (l *Local) Put(_ context.Context, content io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp.Name())
+	// After a successful rename the temporary file is gone, so this only
+	// cleans up after a failure.
+	defer func() { _ = os.Remove(tmp.Name()) }()
 
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(tmp, h), content); err != nil {

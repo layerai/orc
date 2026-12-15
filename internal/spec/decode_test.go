@@ -54,7 +54,7 @@ func TestDecodeRejects(t *testing.T) {
 		"wrong version":   {"version: orc/v2\nkind: Entity\nname: yeti\n", `unsupported version "orc/v2"`},
 		"bad name":        {"version: orc/v1\nkind: Entity\nname: Yeti\n", "must be lowercase"},
 		"unknown kind":    {"version: orc/v1\nkind: Widget\nname: yeti\n", `unknown kind "Widget"`},
-		"unknown field":   {"version: orc/v1\nkind: Entity\nname: yeti\ncolour: red\n", `unknown field "colour"`},
+		"unknown field":   {"version: orc/v1\nkind: Entity\nname: yeti\nshade: red\n", `unknown field "shade"`},
 		"modules":         {"version: orc/v1\nkind: Module\nname: pack\n", "modules are not supported yet"},
 	}
 

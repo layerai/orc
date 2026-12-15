@@ -1,5 +1,8 @@
 # ORC: Open Runtime for Creatives
 
+[![ci](https://github.com/layerai/orc/actions/workflows/ci.yml/badge.svg)](https://github.com/layerai/orc/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 `orc` builds creative projects described in YAML. A project lists its identities (a brand, a
 character, a product), its copy, the assets it makes and the deliverables it ships to each
 destination. `orc plan` shows what changed since the last build; `orc build` builds only that and
@@ -12,6 +15,8 @@ before every change, a lock that records the result, and plugins for everything 
 > frozen.
 
 ## Quickstart
+
+Download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
 
 ```sh
 go install github.com/layerai/orc/cmd/orc@latest
@@ -86,14 +91,19 @@ Outputs are stored by content hash in a backend; the default is local, under `.o
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Planned |
 
-## Development
+## Contributing
 
-Tool versions are pinned in `mise.toml`.
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: format
+changes start as an issue, and every commit needs a DCO sign-off (`git commit -s`). Everyone
+follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately, as
+[SECURITY.md](SECURITY.md) describes.
+
+Tool versions are pinned in `mise.toml`:
 
 ```sh
 mise install
 go test ./...
-go vet ./...
+golangci-lint run
 ```
 
 ## Related repositories
@@ -101,3 +111,7 @@ go vet ./...
 - `orc-starters`: project templates and agent skills that install `orc` and start a project
 - `orc-plugin-layer`: the Layer plugin
 - `orc-targets`: versioned destination specs
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Layer AI, Inc.
