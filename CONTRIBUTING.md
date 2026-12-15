@@ -46,13 +46,14 @@ go run ./cmd/orc plan testdata/frostfall
 
 1. Fork, branch from `main`, and keep each pull request to one change.
 2. Add or update tests. `go test ./...` and `golangci-lint run` must pass.
-3. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) when users will notice the
-   change.
+3. Title the pull request as a [Conventional Commit](https://www.conventionalcommits.org/):
+   `feat: ...`, `fix: ...`, `docs: ...`, with `!` after the type for a breaking change
+   (`feat!: ...`). A check enforces it.
 4. Sign off every commit (see below).
 
-A maintainer reviews every pull request. We squash-merge, so the pull request title becomes the
-commit message: write it as a short imperative sentence, with a [Conventional
-Commits](https://www.conventionalcommits.org/) prefix (`feat:`, `fix:`, `docs:`).
+A maintainer reviews every pull request. We squash-merge, so the title becomes the commit
+message, and from there the changelog entry: write it for a user, as a short imperative
+sentence. Do not edit `CHANGELOG.md` by hand.
 
 ## Developer Certificate of Origin
 
@@ -75,8 +76,11 @@ git rebase --signoff main
 
 ## Releases
 
-Maintainers tag `vX.Y.Z` on `main`; a workflow builds binaries for macOS, Linux and Windows and
-publishes them with checksums. Until 1.0, minor versions may change the format.
+Releases come from `main`. [release-please](https://github.com/googleapis/release-please) keeps
+a release pull request open with the next version and the changelog, built from the commit
+titles merged since the last release: `fix:` bumps the patch version, `feat:` the minor version,
+and until 1.0 a breaking change also bumps the minor version. Merging that pull request tags the
+release, and a workflow attaches binaries for macOS, Linux and Windows with checksums.
 
 ## License
 

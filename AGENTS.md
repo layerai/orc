@@ -10,4 +10,4 @@
   outputs go stale.
 - Write American English, and never use an em dash.
 - Run `go test ./...` and `golangci-lint run` before committing, sign off every commit
-  (`git commit -s`), and add a CHANGELOG entry under Unreleased for changes users will notice.
+  (`git commit -s`), and title pull requests as Conventional Commits; release-please writes CHANGELOG.md from them.
