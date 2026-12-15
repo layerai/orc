@@ -1,0 +1,4 @@
+version: orc/v1
+kind: Material
+name: gameplay
+files: captures/*.mp4

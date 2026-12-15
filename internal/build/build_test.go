@@ -1,0 +1,199 @@
+package build_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/build"
+	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/plan"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/testutil"
+)
+
+// load validates and expands the project in root.
+func load(t *testing.T, root string) (*project.Project, *graph.Graph) {
+	t.Helper()
+
+	p, diags := project.Load(root)
+	if diags.HasErrors() {
+		t.Fatalf("load:\n%s", diags)
+	}
+
+	g, diags := graph.Build(p)
+	if diags.HasErrors() {
+		t.Fatalf("graph:\n%s", diags)
+	}
+
+	return p, g
+}
+
+func planFor(t *testing.T, root string) *plan.Plan {
+	t.Helper()
+
+	_, g := load(t, root)
+	l, err := lock.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return plan.Compute(g, l)
+}
+
+func buildAll(t *testing.T, root string) *build.Result {
+	t.Helper()
+
+	p, g := load(t, root)
+	l, err := lock.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := build.Run(context.Background(), p, g, l, build.Options{
+		Backend:   backend.NewLocal(root),
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+		Now:       func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+
+	return result
+}
+
+func rebuilt(p *plan.Plan) []string {
+	var ids []string
+	for _, c := range p.Changes {
+		if c.Action == plan.Rebuild {
+			ids = append(ids, c.ID)
+		}
+	}
+
+	return ids
+}
+
+func TestFirstBuildCreatesEverythingOnce(t *testing.T) {
+	root := testutil.Frostfall(t)
+
+	create, rebuild, retire := planFor(t, root).Counts()
+	if create != 29 || rebuild != 0 || retire != 0 {
+		t.Fatalf("first plan = %d create, %d rebuild, %d retire; want 29, 0, 0", create, rebuild, retire)
+	}
+
+	if result := buildAll(t, root); len(result.Built) != 29 {
+		t.Fatalf("built %d outputs, want 29", len(result.Built))
+	}
+
+	if p := planFor(t, root); !p.Empty() || p.Unchanged != 29 {
+		t.Fatalf("plan after build is not empty: %+v", p)
+	}
+
+	l, _ := lock.Read(root)
+	store := backend.NewLocal(root)
+	for id, entry := range l.Nodes {
+		for _, ref := range entry.Outputs {
+			if ok, _ := store.Has(context.Background(), ref); !ok {
+				t.Errorf("%s output %s is not in the store", id, ref)
+			}
+		}
+	}
+}
+
+func TestCopyChangeRebuildsOnlyItsLocale(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	testutil.Write(t, root, "copy.yaml", `version: orc/v1
+kind: Copy
+name: tagline
+text:
+  en: The festival is here
+  de: Das Winterfest beginnt
+  ja: 祭りが始まる
+`)
+
+	p := planFor(t, root)
+	ids := rebuilt(p)
+
+	if len(ids) != 7 {
+		t.Fatalf("rebuilt %d outputs, want vo[de] and 6 German ua_video cuts: %v", len(ids), ids)
+	}
+	for _, id := range ids {
+		if !strings.Contains(id, "de") {
+			t.Errorf("%s rebuilds, but only German outputs depend on the change", id)
+		}
+	}
+}
+
+func TestEntityChangeRebuildsEverythingThatUsesIt(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	testutil.Write(t, root, "entities/refs/yeti_front.png", "a redesigned yeti\n")
+
+	ids := rebuilt(planFor(t, root))
+
+	// key_art and hero_clip, all 18 ua_video cuts and all 6 store tiles. The
+	// voice-over does not use the yeti.
+	if len(ids) != 26 {
+		t.Fatalf("rebuilt %d outputs, want 26: %v", len(ids), ids)
+	}
+	for _, id := range ids {
+		if strings.HasPrefix(id, "asset.vo") {
+			t.Errorf("%s rebuilds, but it does not use the yeti", id)
+		}
+	}
+}
+
+func TestRemovingADeliverableRetiresIt(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	testutil.Write(t, root, "deliverables/store_tile.yaml", "# removed\n")
+
+	_, _, retire := planFor(t, root).Counts()
+	if retire != 6 {
+		t.Fatalf("retire = %d, want 6 store tiles", retire)
+	}
+
+	if result := buildAll(t, root); len(result.Retired) != 6 {
+		t.Fatalf("retired %d, want 6", len(result.Retired))
+	}
+}
+
+func TestBuildRefusesPluginsItCannotRun(t *testing.T) {
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+plugins:
+  layer: { source: layer/layer, version: "~> 1.0" }
+routes:
+  build:
+    "*": placeholder
+    "video.*": layer
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+`)
+
+	p, g := load(t, root)
+	l, _ := lock.Read(root)
+
+	_, err := build.Run(context.Background(), p, g, l, build.Options{
+		Backend:   backend.NewLocal(root),
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+	})
+	if err == nil || !strings.Contains(err.Error(), `routed to plugin "layer"`) {
+		t.Fatalf("expected a refusal naming the layer plugin, got %v", err)
+	}
+
+	if after, _ := lock.Read(root); len(after.Nodes) != 0 {
+		t.Errorf("a refused build wrote %d lock entries", len(after.Nodes))
+	}
+}

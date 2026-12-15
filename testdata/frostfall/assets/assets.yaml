@@ -1,0 +1,20 @@
+version: orc/v1
+kind: Asset
+name: key_art
+recipe: image.key_art
+prompt: The yeti at the festival gate, lanterns, night
+uses: [entity.yeti, entity.frostfall]
+---
+version: orc/v1
+kind: Asset
+name: hero_clip
+recipe: video.image_to_video
+from: asset.key_art
+duration: 6s
+---
+version: orc/v1
+kind: Asset
+name: vo
+recipe: audio.tts
+text: copy.tagline
+per: locale

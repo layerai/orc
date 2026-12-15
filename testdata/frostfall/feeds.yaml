@@ -1,0 +1,7 @@
+version: orc/v1
+kind: Feed
+name: liveops
+source: https://cms.frostfall.example/events/winter.json
+use: facts
+on_change: follow
+auto_publish: false

@@ -1,0 +1,103 @@
+# ORC: Open Runtime for Creatives
+
+`orc` builds creative projects described in YAML. A project lists its identities (a brand, a
+character, a product), its copy, the assets it makes and the deliverables it ships to each
+destination. `orc plan` shows what changed since the last build; `orc build` builds only that and
+records what was built from what in `orc.lock`.
+
+ORC is to creative production what Terraform is to infrastructure: a declarative project, a plan
+before every change, a lock that records the result, and plugins for everything outside the core.
+
+> Status: early and private. The format and the engine change without notice until `orc/v1` is
+> frozen.
+
+## Quickstart
+
+```sh
+go install github.com/layerai/orc/cmd/orc@latest
+
+orc init testdata/frostfall
+orc validate testdata/frostfall
+orc plan testdata/frostfall
+orc build -y testdata/frostfall
+```
+
+The example routes every recipe to the built-in `placeholder` provider, which makes stand-in
+outputs, so the whole cycle runs with no account, plugin or GPU. Edit `copy.yaml` or a reference
+image and run `orc plan` again to see only the dependent outputs go stale.
+
+## A project
+
+A project is a directory. Every `*.yaml` file under it is read and merged, and a file may hold
+several documents separated by `---`. Each document is flat:
+
+```yaml
+version: orc/v1
+kind: Entity
+name: yeti
+labels: { franchise: frostfall }
+type: character
+refs: { front: refs/yeti_front.png, back: refs/yeti_back.png }
+prompt: a white yeti with two curled horns
+```
+
+| Kind | What it is |
+| --- | --- |
+| `Project` | The root: plugins, backend, routes, locales and declared variant axes |
+| `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
+| `Material` | Raw files specific assets consume, such as gameplay captures |
+| `Copy` | Text in every locale it exists in |
+| `Feed` | An external source that changes on its own; builds use a pinned snapshot |
+| `Asset` | An intermediate output, made once and reused; `recipe` names a task, never a model |
+| `Deliverable` | What ships; a `matrix` expands into one output per target, locale and axis value |
+| `Test` | An assertion over outputs: `brand`, `spec`, `policy`, or a free-text `assert` |
+
+References are typed addresses: `entity.yeti`, `copy.tagline`, `asset.key_art`,
+`feed.liveops.end_date`. Relative paths resolve from the file that holds them.
+
+## How it decides what to build
+
+Every node's hash covers its own fields, the files it reads, the plugin that builds it, and the
+hashes of everything it depends on. `orc plan` compares those hashes with `orc.lock`:
+
+```
+  ~ copy.tagline[de]                                   changed
+  ~ asset.vo[de]                                       rebuild (copy.tagline[de] changed)
+  ~ deliverable.ua_video[meta.reels,de,reward]         rebuild (asset.vo[de] changed)
+  ...
+Plan: 0 to create, 7 to rebuild, 0 to retire, 22 unchanged.
+```
+
+Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
+`orc init` adds to `.gitignore`. The lock belongs in the repo.
+
+## What works and what is next
+
+| Area | State |
+| --- | --- |
+| Documents, validation, typed references | Works |
+| Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
+| `plan`, `build`, `orc.lock`, local backend | Works |
+| `placeholder` provider | Works |
+| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next |
+| Target specs from `orc-targets`, conforming deliverables to them | Planned |
+| Running tests and lint | Planned |
+| Feed snapshots and change policies | Planned |
+| Modules | Planned |
+| `fmt`, `split`, `merge` | Planned |
+
+## Development
+
+Tool versions are pinned in `mise.toml`.
+
+```sh
+mise install
+go test ./...
+go vet ./...
+```
+
+## Related repositories
+
+- `orc-starters`: project templates and agent skills that install `orc` and start a project
+- `orc-plugin-layer`: the Layer plugin
+- `orc-targets`: versioned destination specs

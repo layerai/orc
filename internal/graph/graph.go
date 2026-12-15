@@ -1,0 +1,493 @@
+// Package graph expands a project into the nodes a build works on, and hashes
+// each node from everything it is built from.
+//
+// Inputs (entities, materials, copy per locale, feeds, targets) are leaves.
+// Assets expand into one node per value of their per axis; deliverables into
+// one node per matrix cell. A node's hash covers its own fields, the files it
+// reads, the plugin that builds it, and the hashes of its dependencies, so a
+// change anywhere upstream changes the hash of everything downstream.
+package graph
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/routes"
+	"github.com/layerai/orc/internal/spec"
+)
+
+// Node kinds.
+const (
+	KindEntity      = "entity"
+	KindMaterial    = "material"
+	KindCopy        = "copy"
+	KindFeed        = "feed"
+	KindTarget      = "target"
+	KindAsset       = "asset"
+	KindDeliverable = "deliverable"
+)
+
+// Node is one thing the engine tracks: an input, or an output to build.
+type Node struct {
+	ID   string
+	Kind string
+	Name string
+
+	// AxisNames and Axes are the instance's axis values, in key order.
+	AxisNames []string
+	Axes      map[string]string
+
+	Deps []string
+	Hash string
+
+	Pos    spec.Pos
+	Labels map[string]string
+
+	// Assets.
+	Recipe string
+	Prompt string
+	Params map[string]any
+
+	// Plugin builds an asset; Publisher ships a deliverable.
+	Plugin    string
+	Target    string
+	Publisher string
+
+	own   any
+	files []string
+}
+
+// Files returns the local files an input node reads.
+func (n *Node) Files() []string {
+	return append([]string(nil), n.files...)
+}
+
+// Text returns a copy node's text.
+func (n *Node) Text() string {
+	text, _ := n.own.(string)
+	return text
+}
+
+// Buildable reports whether the node is an output the engine builds.
+func (n *Node) Buildable() bool {
+	return n.Kind == KindAsset || n.Kind == KindDeliverable
+}
+
+// Graph is every node of a project, with a dependency order.
+type Graph struct {
+	Root  string
+	Nodes map[string]*Node
+
+	// Order lists node IDs so that every node comes after its dependencies.
+	Order []string
+}
+
+// Build expands and hashes a validated project.
+func Build(p *project.Project) (*Graph, diag.Diags) {
+	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}}}
+
+	b.inputs()
+	b.assets()
+	b.deliverables()
+
+	b.order()
+	if b.diags.HasErrors() {
+		return nil, b.diags
+	}
+
+	if err := b.hash(); err != nil {
+		b.diags.Errorf(p.Root, 0, "hashing: %v", err)
+		return nil, b.diags
+	}
+
+	return b.g, b.diags
+}
+
+type builder struct {
+	p     *project.Project
+	g     *Graph
+	diags diag.Diags
+}
+
+func (b *builder) add(n *Node) {
+	b.g.Nodes[n.ID] = n
+}
+
+// InstanceID formats a node ID with its axis values: asset.vo[de].
+func InstanceID(kind, name string, values []string) string {
+	id := kind + "." + name
+	if len(values) == 0 {
+		return id
+	}
+
+	return id + "[" + strings.Join(values, ",") + "]"
+}
+
+// ---- Inputs ----
+
+func (b *builder) inputs() {
+	for _, name := range project.Sorted(b.p.Entities) {
+		e := b.p.Entities[name]
+
+		n := &Node{ID: e.Doc.Address(), Kind: KindEntity, Name: name, Pos: e.Doc.Pos, Labels: e.Doc.Labels, own: e.Spec}
+		for _, path := range e.Spec.Refs.All() {
+			n.files = append(n.files, b.p.DocPath(e.Doc, path))
+		}
+		b.add(n)
+	}
+
+	for _, name := range project.Sorted(b.p.Materials) {
+		m := b.p.Materials[name]
+
+		n := &Node{ID: m.Doc.Address(), Kind: KindMaterial, Name: name, Pos: m.Doc.Pos, Labels: m.Doc.Labels, own: m.Spec}
+		for _, pattern := range m.Spec.Files {
+			matches, _ := globFiles(b.p.DocPath(m.Doc, pattern))
+			n.files = append(n.files, matches...)
+		}
+		b.add(n)
+	}
+
+	for _, name := range project.Sorted(b.p.Copies) {
+		c := b.p.Copies[name]
+
+		for _, locale := range project.Sorted(c.Spec.Text) {
+			b.add(&Node{
+				ID:        InstanceID(KindCopy, name, []string{locale}),
+				Kind:      KindCopy,
+				Name:      name,
+				AxisNames: []string{"locale"},
+				Axes:      map[string]string{"locale": locale},
+				Pos:       c.Doc.Pos,
+				own:       c.Spec.Text[locale],
+			})
+		}
+	}
+
+	for _, name := range project.Sorted(b.p.Feeds) {
+		f := b.p.Feeds[name]
+
+		// Until feed plugins resolve snapshots, a feed's hash covers its
+		// declaration only.
+		b.add(&Node{ID: f.Doc.Address(), Kind: KindFeed, Name: name, Pos: f.Doc.Pos, Labels: f.Doc.Labels, own: f.Spec})
+	}
+}
+
+func (b *builder) targetNode(target string) string {
+	id := KindTarget + "." + target
+	if _, ok := b.g.Nodes[id]; !ok {
+		b.add(&Node{ID: id, Kind: KindTarget, Name: target, own: target})
+	}
+
+	return id
+}
+
+// ---- Assets ----
+
+func (b *builder) assets() {
+	for _, name := range project.Sorted(b.p.Assets) {
+		a := b.p.Assets[name]
+		plugin, _, _ := routes.Match(b.p.Spec.Routes.Build, a.Spec.Recipe)
+
+		for _, axes := range b.perInstances(a.Spec.Per) {
+			n := &Node{
+				Kind:   KindAsset,
+				Name:   name,
+				Axes:   axes,
+				Pos:    a.Doc.Pos,
+				Labels: a.Doc.Labels,
+				Recipe: a.Spec.Recipe,
+				Prompt: a.Spec.Prompt,
+				Params: a.Spec.Params,
+				Plugin: plugin,
+				own:    a.Spec,
+			}
+
+			var values []string
+			if a.Spec.Per != "" {
+				n.AxisNames = []string{a.Spec.Per}
+				values = []string{axes[a.Spec.Per]}
+			}
+			n.ID = InstanceID(KindAsset, name, values)
+
+			b.assetDeps(n, a.Spec)
+			b.add(n)
+		}
+	}
+}
+
+func (b *builder) perInstances(per string) []map[string]string {
+	if per == "" {
+		return []map[string]string{{}}
+	}
+
+	values, _ := b.p.AxisValues(per)
+	out := make([]map[string]string, 0, len(values))
+	for _, value := range values {
+		out = append(out, map[string]string{per: value})
+	}
+
+	return out
+}
+
+func (b *builder) assetDeps(n *Node, a *spec.Asset) {
+	for _, raw := range a.Uses {
+		if ref, err := spec.ParseRef(raw, spec.KindEntity); err == nil {
+			n.Deps = append(n.Deps, ref.Address())
+		}
+	}
+
+	for _, raw := range a.From {
+		n.Deps = append(n.Deps, b.sourceDeps(raw, n.Axes)...)
+	}
+
+	if a.Text != "" {
+		if ref, err := spec.ParseRef(a.Text, spec.KindCopy); err == nil {
+			n.Deps = append(n.Deps, b.copyDeps(ref.Name, n.Axes)...)
+		}
+	}
+}
+
+// sourceDeps resolves a from entry: an asset (matched on shared axes), a
+// material or a feed.
+func (b *builder) sourceDeps(raw string, axes map[string]string) []string {
+	ref, err := spec.ParseRef(raw, spec.KindAsset)
+	if err != nil {
+		return nil
+	}
+
+	if ref.Kind == spec.KindAsset {
+		return b.assetInstances(ref.Name, axes)
+	}
+
+	return []string{ref.Address()}
+}
+
+// assetInstances returns the instances of an asset that a node with the given
+// axis values uses: the matching one when both share the asset's per axis,
+// otherwise all of them.
+func (b *builder) assetInstances(name string, axes map[string]string) []string {
+	a, ok := b.p.Assets[name]
+	if !ok {
+		return nil
+	}
+
+	if a.Spec.Per == "" {
+		return []string{InstanceID(KindAsset, name, nil)}
+	}
+
+	if value, ok := axes[a.Spec.Per]; ok {
+		return []string{InstanceID(KindAsset, name, []string{value})}
+	}
+
+	values, _ := b.p.AxisValues(a.Spec.Per)
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		out = append(out, InstanceID(KindAsset, name, []string{value}))
+	}
+
+	return out
+}
+
+func (b *builder) copyDeps(name string, axes map[string]string) []string {
+	c, ok := b.p.Copies[name]
+	if !ok {
+		return nil
+	}
+
+	if locale, ok := axes["locale"]; ok {
+		return []string{InstanceID(KindCopy, name, []string{locale})}
+	}
+
+	out := make([]string, 0, len(c.Spec.Text))
+	for _, locale := range project.Sorted(c.Spec.Text) {
+		out = append(out, InstanceID(KindCopy, name, []string{locale}))
+	}
+
+	return out
+}
+
+// ---- Deliverables ----
+
+// deliverableOwn is what a deliverable's hash covers from its document.
+// expires_with and publish_with decide lifecycle and shipping, not content.
+type deliverableOwn struct {
+	From []string `json:"from"`
+}
+
+func (b *builder) deliverables() {
+	for _, name := range project.Sorted(b.p.Deliverables) {
+		d := b.p.Deliverables[name]
+		axisNames, cells := b.cells(d.Spec)
+
+		for _, axes := range cells {
+			values := make([]string, len(axisNames))
+			for i, axis := range axisNames {
+				values[i] = axes[axis]
+			}
+
+			target := axes["target"]
+			n := &Node{
+				ID:        InstanceID(KindDeliverable, name, values),
+				Kind:      KindDeliverable,
+				Name:      name,
+				AxisNames: axisNames,
+				Axes:      axes,
+				Pos:       d.Doc.Pos,
+				Labels:    d.Doc.Labels,
+				Target:    target,
+				Publisher: b.publisher(d.Spec, target),
+				own:       deliverableOwn{From: d.Spec.From},
+			}
+
+			for _, raw := range d.Spec.From {
+				n.Deps = append(n.Deps, b.sourceDeps(raw, axes)...)
+			}
+			n.Deps = append(n.Deps, b.targetNode(target))
+
+			b.add(n)
+		}
+	}
+}
+
+// cells expands a deliverable's matrix into one axis-value map per cell. A
+// single target field becomes a one-value target axis, listed first.
+func (b *builder) cells(d *spec.Deliverable) ([]string, []map[string]string) {
+	var names []string
+	var valueLists [][]string
+
+	if d.Target != "" {
+		names = append(names, "target")
+		valueLists = append(valueLists, []string{d.Target})
+	}
+
+	for _, axis := range d.Matrix {
+		values := axis.Values
+		if axis.Ref != "" {
+			values, _ = project.ResolveAxisRef(b.p, axis.Ref)
+		}
+
+		names = append(names, axis.Name)
+		valueLists = append(valueLists, values)
+	}
+
+	cells := []map[string]string{{}}
+	for i, name := range names {
+		var next []map[string]string
+		for _, cell := range cells {
+			for _, value := range valueLists[i] {
+				expanded := make(map[string]string, len(cell)+1)
+				for k, v := range cell {
+					expanded[k] = v
+				}
+				expanded[name] = value
+				next = append(next, expanded)
+			}
+		}
+		cells = next
+	}
+
+	return names, cells
+}
+
+func (b *builder) publisher(d *spec.Deliverable, target string) string {
+	if d.PublishWith != "" {
+		return d.PublishWith
+	}
+
+	if plugin, _, ok := routes.Match(b.p.Spec.Routes.Publish, target); ok {
+		return plugin
+	}
+
+	return project.PluginCore
+}
+
+// ---- Ordering ----
+
+// order sorts nodes so dependencies come first, and reports cycles.
+func (b *builder) order() {
+	dependents := map[string][]string{}
+	remaining := map[string]int{}
+
+	for id, n := range b.g.Nodes {
+		remaining[id] = 0
+		for _, dep := range n.Deps {
+			if _, ok := b.g.Nodes[dep]; !ok {
+				b.diags.Errorf(n.Pos.File, n.Pos.Line, "%s depends on %s, which does not exist", id, dep)
+				continue
+			}
+			remaining[id]++
+			dependents[dep] = append(dependents[dep], id)
+		}
+	}
+
+	var ready []string
+	for id, count := range remaining {
+		if count == 0 {
+			ready = append(ready, id)
+		}
+	}
+	sort.Strings(ready)
+
+	for len(ready) > 0 {
+		id := ready[0]
+		ready = ready[1:]
+		b.g.Order = append(b.g.Order, id)
+
+		next := dependents[id]
+		sort.Strings(next)
+		for _, dependent := range next {
+			remaining[dependent]--
+			if remaining[dependent] == 0 {
+				ready = append(ready, dependent)
+			}
+		}
+	}
+
+	if len(b.g.Order) < len(b.g.Nodes) {
+		var stuck []string
+		for id, count := range remaining {
+			if count > 0 {
+				stuck = append(stuck, id)
+			}
+		}
+		sort.Strings(stuck)
+		b.diags.Errorf(b.p.Root, 0, "dependency cycle among: %s", strings.Join(stuck, ", "))
+	}
+}
+
+// Dependents returns the IDs that depend directly on id.
+func (g *Graph) Dependents(id string) []string {
+	var out []string
+	for _, other := range g.Order {
+		for _, dep := range g.Nodes[other].Deps {
+			if dep == id {
+				out = append(out, other)
+				break
+			}
+		}
+	}
+
+	return out
+}
+
+// Dot renders the graph in Graphviz format.
+func (g *Graph) Dot() string {
+	var sb strings.Builder
+	sb.WriteString("digraph orc {\n  rankdir=LR;\n")
+
+	for _, id := range g.Order {
+		fmt.Fprintf(&sb, "  %q [label=%q];\n", id, id)
+	}
+	for _, id := range g.Order {
+		for _, dep := range g.Nodes[id].Deps {
+			fmt.Fprintf(&sb, "  %q -> %q;\n", dep, id)
+		}
+	}
+
+	sb.WriteString("}\n")
+
+	return sb.String()
+}

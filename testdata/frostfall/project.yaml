@@ -1,0 +1,10 @@
+version: orc/v1
+kind: Project
+name: frostfall-winter-festival
+backend: local
+routes:
+  build:
+    "*": placeholder
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]

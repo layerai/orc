@@ -1,0 +1,7 @@
+version: orc/v1
+kind: Deliverable
+name: store_tile
+from: asset.key_art
+matrix:
+  target: [ios.promo, gplay.feature]
+  locale: project.locales

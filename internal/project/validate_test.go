@@ -1,0 +1,91 @@
+package project_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/testutil"
+)
+
+func TestExampleIsValid(t *testing.T) {
+	root := testutil.Frostfall(t)
+
+	_, diags := project.Load(root)
+	if diags.HasErrors() {
+		t.Fatalf("example project has errors:\n%s", diags)
+	}
+}
+
+func TestValidateReportsProblems(t *testing.T) {
+	cases := map[string]struct {
+		file, content, want string
+	}{
+		"unknown reference": {
+			"assets/assets.yaml",
+			"version: orc/v1\nkind: Asset\nname: key_art\nrecipe: image.key_art\nuses: [entity.dragon]\n",
+			"entity.dragon is not defined",
+		},
+		"undeclared axis": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\nmatrix:\n  target: [ios.promo]\n  season: [winter]\n",
+			`matrix axis "season" is not declared`,
+		},
+		"undeclared axis value": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\nmatrix:\n  target: [ios.promo]\n  opening: [gameplay]\n",
+			`value "gameplay", which the project does not declare`,
+		},
+		"no target": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\n",
+			"needs a target",
+		},
+		"unclaimed scheme": {
+			"feeds.yaml",
+			"version: orc/v1\nkind: Feed\nname: trends\nsource: layer://trends\nuse: inspiration\n",
+			"layer:// is not claimed by any plugin",
+		},
+		"brand test on a character": {
+			"tests/checks.yaml",
+			"version: orc/v1\nkind: Test\nname: brand\ntype: brand\nentity: entity.yeti\n",
+			"entity.yeti is a character, not a brand",
+		},
+		"duplicate name": {
+			"extra.yaml",
+			"version: orc/v1\nkind: Copy\nname: tagline\ntext: { en: hi }\n",
+			"copy.tagline is already defined",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := testutil.Frostfall(t)
+			testutil.Write(t, root, tc.file, tc.content)
+
+			_, diags := project.Load(root)
+			if !strings.Contains(diags.String(), tc.want) {
+				t.Errorf("diagnostics do not mention %q:\n%s", tc.want, diags)
+			}
+		})
+	}
+}
+
+func TestValidateRequiresBuildRoute(t *testing.T) {
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+routes:
+  build:
+    "image.*": placeholder
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+`)
+
+	_, diags := project.Load(root)
+	if !strings.Contains(diags.String(), `no build route matches recipe "video.image_to_video"`) {
+		t.Errorf("expected a missing route error:\n%s", diags)
+	}
+}

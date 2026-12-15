@@ -1,0 +1,16 @@
+version: orc/v1
+kind: Test
+name: brand
+type: brand
+entity: entity.frostfall
+---
+version: orc/v1
+kind: Test
+name: ad_policy
+type: policy
+selector: { channel: paid }
+---
+version: orc/v1
+kind: Test
+name: yeti_horns
+assert: the yeti has exactly two horns

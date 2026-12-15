@@ -1,0 +1,23 @@
+// Package backend stores what builds produce.
+//
+// A backend is content-addressed: storing bytes returns a reference derived
+// from their SHA-256, so storing the same bytes twice keeps one copy and a
+// reference always names exactly one content.
+package backend
+
+import (
+	"context"
+	"io"
+)
+
+// Backend stores and returns build outputs.
+type Backend interface {
+	// Put stores the content and returns its reference, sha256:<hex>.
+	Put(ctx context.Context, content io.Reader) (string, error)
+
+	// Get opens the content a reference names.
+	Get(ctx context.Context, ref string) (io.ReadCloser, error)
+
+	// Has reports whether the backend holds the content a reference names.
+	Has(ctx context.Context, ref string) (bool, error)
+}

@@ -1,0 +1,201 @@
+package spec
+
+import (
+	"fmt"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// ---- Project ----
+
+// Project is the root document: plugins, storage, routing and the variant space.
+type Project struct {
+	Plugins map[string]PluginRef `yaml:"plugins"`
+	Backend string               `yaml:"backend"`
+	Routes  Routes               `yaml:"routes"`
+	Locales []string             `yaml:"locales"`
+	Axes    map[string][]string  `yaml:"axes"`
+}
+
+// PluginRef declares a plugin the project uses, under a local name.
+type PluginRef struct {
+	Source  string         `yaml:"source"`
+	Version string         `yaml:"version"`
+	Config  map[string]any `yaml:"config"`
+}
+
+// Routes says which plugin does which work.
+type Routes struct {
+	// Build maps recipe patterns (image.*, video.lip_sync, *) to plugins.
+	Build map[string]string `yaml:"build"`
+
+	// Judge names the plugin that runs model-judged tests.
+	Judge string `yaml:"judge"`
+
+	// Publish maps target patterns (meta.*, liveops.banner) to plugins.
+	Publish map[string]string `yaml:"publish"`
+
+	// Feeds maps URI scheme prefixes (layer://) to plugins.
+	Feeds map[string]string `yaml:"feeds"`
+}
+
+// ---- Inputs ----
+
+// Entity is an identity every generation that uses it must stay consistent with.
+type Entity struct {
+	Type    string   `yaml:"type"`
+	Refs    Refs     `yaml:"refs"`
+	Palette []string `yaml:"palette"`
+	Prompt  string   `yaml:"prompt"`
+	Trained string   `yaml:"trained"`
+}
+
+// EntityTypes are the entity types a document may declare.
+var EntityTypes = []string{"character", "object", "scene", "animation", "general", "brand"}
+
+// Material is raw files that specific nodes consume.
+type Material struct {
+	Files StringList `yaml:"files"`
+}
+
+// Copy is one piece of text in every locale it exists in.
+type Copy struct {
+	Text map[string]string `yaml:"text"`
+}
+
+// Feed is an external source that changes on its own; builds use a pinned snapshot.
+type Feed struct {
+	Source      string `yaml:"source"`
+	Use         string `yaml:"use"`
+	OnChange    string `yaml:"on_change"`
+	AutoPublish bool   `yaml:"auto_publish"`
+}
+
+// FeedUses and FeedPolicies are the values Feed.Use and Feed.OnChange take.
+var (
+	FeedUses     = []string{"inspiration", "facts"}
+	FeedPolicies = []string{"pin", "propose", "follow"}
+)
+
+// ---- Outputs ----
+
+// Asset is an intermediate output: made once, used by other nodes, never shipped.
+type Asset struct {
+	Recipe string     `yaml:"recipe"`
+	Prompt string     `yaml:"prompt"`
+	Uses   StringList `yaml:"uses"`
+	From   StringList `yaml:"from"`
+	Text   string     `yaml:"text"`
+	Per    string     `yaml:"per"`
+
+	// Params holds every other field, passed to the provider as recipe parameters.
+	Params map[string]any `yaml:",inline"`
+}
+
+// Deliverable is what ships: one output per matrix cell, each fixed to one target.
+type Deliverable struct {
+	From        StringList `yaml:"from"`
+	Target      string     `yaml:"target"`
+	Matrix      Matrix     `yaml:"matrix"`
+	ExpiresWith string     `yaml:"expires_with"`
+	PublishWith string     `yaml:"publish_with"`
+}
+
+// Test is an assertion over outputs.
+type Test struct {
+	Type     string            `yaml:"type"`
+	Entity   string            `yaml:"entity"`
+	Selector map[string]string `yaml:"selector"`
+	Assert   string            `yaml:"assert"`
+}
+
+// TestTypes are the built-in test types.
+var TestTypes = []string{"brand", "spec", "policy"}
+
+// ---- Field shapes ----
+
+// StringList accepts a single string or a list of strings.
+type StringList []string
+
+func (s *StringList) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		*s = StringList{node.Value}
+		return nil
+
+	case yaml.SequenceNode:
+		var values []string
+		if err := node.Decode(&values); err != nil {
+			return err
+		}
+		*s = values
+		return nil
+	}
+
+	return fmt.Errorf("line %d: expected a string or a list of strings", node.Line)
+}
+
+// Refs is an entity's reference files: a list, or a map from view (front, back) to file.
+type Refs struct {
+	Files []string
+	Views map[string]string
+}
+
+func (r *Refs) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.SequenceNode:
+		return node.Decode(&r.Files)
+
+	case yaml.MappingNode:
+		return node.Decode(&r.Views)
+	}
+
+	return fmt.Errorf("line %d: refs must be a list of files or a map of view to file", node.Line)
+}
+
+// All returns every reference file path, views in key order then the list.
+func (r Refs) All() []string {
+	paths := make([]string, 0, len(r.Files)+len(r.Views))
+	for _, view := range sortedKeys(r.Views) {
+		paths = append(paths, r.Views[view])
+	}
+
+	return append(paths, r.Files...)
+}
+
+// Axis is one matrix axis: a list of values, or a reference such as project.locales.
+type Axis struct {
+	Name   string
+	Values []string
+	Ref    string
+	Line   int
+}
+
+// Matrix is a deliverable's axes, in the order written.
+type Matrix []Axis
+
+func (m *Matrix) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: matrix must map axis names to values", node.Line)
+	}
+
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		axis := Axis{Name: key.Value, Line: key.Line}
+
+		switch value.Kind {
+		case yaml.ScalarNode:
+			axis.Ref = value.Value
+		case yaml.SequenceNode:
+			if err := value.Decode(&axis.Values); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("line %d: axis %q must be a list of values or a reference", value.Line, key.Value)
+		}
+
+		*m = append(*m, axis)
+	}
+
+	return nil
+}

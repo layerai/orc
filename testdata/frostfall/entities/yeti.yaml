@@ -1,0 +1,8 @@
+version: orc/v1
+kind: Entity
+name: yeti
+type: character
+refs:
+  front: refs/yeti_front.png
+  back: refs/yeti_back.png
+prompt: a white yeti with two curled horns

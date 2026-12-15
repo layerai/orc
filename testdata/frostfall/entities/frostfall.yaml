@@ -1,0 +1,6 @@
+version: orc/v1
+kind: Entity
+name: frostfall
+type: brand
+palette: ["#1B3A5C", "#E8F1F8", "#F2B33D"]
+refs: [brand/logo.svg]

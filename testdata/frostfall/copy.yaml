@@ -1,0 +1,7 @@
+version: orc/v1
+kind: Copy
+name: tagline
+text:
+  en: The festival is here
+  de: Das Fest beginnt
+  ja: 祭りが始まる
