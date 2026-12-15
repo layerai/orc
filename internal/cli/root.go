@@ -59,6 +59,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newPlanCmd(),
 		newBuildCmd(),
 		newGraphCmd(),
+		newPluginCmd(),
 	)
 
 	return root

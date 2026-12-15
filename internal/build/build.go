@@ -98,7 +98,7 @@ func (r *runner) checkProviders() error {
 		}
 
 		if _, ok := r.opts.Providers[n.Plugin]; !ok {
-			return fmt.Errorf("%s is routed to plugin %q, which this orc cannot run yet: plugins arrive with the plugin protocol; route it to placeholder to build stand-ins", id, n.Plugin)
+			return fmt.Errorf("%s is routed to plugin %q, which builds cannot use yet: building with plugin providers is the next step; route it to placeholder to build stand-ins", id, n.Plugin)
 		}
 	}
 

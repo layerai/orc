@@ -61,8 +61,18 @@ func (v *validator) project() {
 		if slices.Contains(reservedPlugins, name) {
 			v.errorf(doc, "plugin name %q is reserved for the engine's built-ins", name)
 		}
-		if !sourcePattern.MatchString(plugin.Source) {
-			v.errorf(doc, "plugin %q needs a source like owner/name, got %q", name, plugin.Source)
+		switch {
+		case plugin.Source != "" && plugin.Path != "":
+			v.errorf(doc, "plugin %q sets both source and path; use one", name)
+		case plugin.Path != "":
+			if plugin.Version != "" {
+				v.errorf(doc, "plugin %q has a path, so version does not apply", name)
+			}
+			if _, err := os.Stat(v.p.DocPath(doc, plugin.Path)); err != nil {
+				v.errorf(doc, "plugin %q: %s not found (paths are relative to %s)", name, plugin.Path, doc.Pos.File)
+			}
+		case !sourcePattern.MatchString(plugin.Source):
+			v.errorf(doc, "plugin %q needs a source like owner/name, or a path to a .wasm file, got %q", name, plugin.Source)
 		}
 	}
 

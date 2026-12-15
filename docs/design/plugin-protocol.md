@@ -1,6 +1,6 @@
 # Plugin protocol
 
-Status: proposed. Comments welcome on the pull request that adds this file.
+Status: accepted. Rollout step 1, the host runtime, is implemented in `internal/plugin`.
 
 Everything outside the core engine is a plugin: generating assets, judging them, publishing
 deliverables, resolving feeds, importing results, supplying target specs, and storing outputs.
@@ -73,6 +73,20 @@ plugins:
   layer: { source: layerai/orc-plugin-layer, version: "~> 0.1", config: { workspace: ws_123 } }
 ```
 
+Version constraints follow Terraform: `1.2.3`, `>= 1.2`, `< 2`, `~> 1.2` (1.2.0 up to, not
+including, 2.0.0), `~> 1.2.3` (up to 1.3.0), comma separated. Pre-releases are never picked by a
+constraint.
+
+While a plugin is being developed, `path` points at a local file instead of a release, relative to
+`project.yaml`. Its permissions are approved and recorded the same way; its checksum is recorded
+but not enforced, because the file changes as it is rebuilt. If a rebuilt local plugin asks for
+more than was approved, every command stops and says to run `orc init` again.
+
+```yaml
+plugins:
+  draft: { path: plugins/my-plugin.wasm }
+```
+
 `orc init`:
 
 1. Resolves the constraint to the newest matching release tag.
@@ -88,6 +102,10 @@ asks for new hosts or credentials, `orc init` asks again; a plugin can never wid
 permissions silently. A public registry can replace GitHub releases later without changing the
 lock format.
 
+Plugins and compiled code are cached in `$ORC_CACHE_DIR`, else `$XDG_CACHE_HOME/orc`, else
+`~/.cache/orc`. `orc` reads releases from GitHub's API, or from `$ORC_GITHUB_API`, and sends
+`$GITHUB_TOKEN` when it is set.
+
 ## Calling convention
 
 Each plugin function is an Extism export that takes one JSON document as input and returns one
@@ -99,8 +117,10 @@ body is a JSON error:
 ```
 
 `retryable` tells `orc` whether running the same call again may succeed. `code` is one of a short
-list (`invalid_input`, `unauthorized`, `not_found`, `rate_limited`, `unavailable`, `rejected`,
-`internal`), so `orc` can report errors consistently across plugins.
+list (`invalid_input`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `unavailable`,
+`timeout`, `rejected`, `too_large`, `internal`), so `orc` can report errors consistently across
+plugins. Host functions use the same codes: a request to a host the plugin was not approved for is
+`forbidden`, returned to the plugin as an error it can handle rather than a trap.
 
 ### `describe` (every plugin)
 
@@ -115,7 +135,7 @@ list (`invalid_input`, `unauthorized`, `not_found`, `rate_limited`, `unavailable
   "feed": { "schemes": ["layer://"] },
   "permissions": {
     "hosts": ["api.layer.ai", "*.storage.googleapis.com"],
-    "credentials": [{ "name": "layer", "description": "A Layer API key for the workspace" }]
+    "credentials": [{ "name": "layer", "description": "A Layer API key for the workspace", "header": "Authorization", "prefix": "Bearer " }]
   },
   "config": { "type": "object", "properties": { "workspace": { "type": "string" } }, "required": ["workspace"] }
 }
@@ -203,9 +223,25 @@ The local backend is built into `orc`.
 | `orc_store_fetch` | Downloads a URL straight into the backend and returns its ref. Same host and credential rules as `orc_http`. |
 | `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
 
-Credentials resolve from the environment (`ORC_CREDENTIAL_LAYER` for a credential named `layer`)
-or from `~/.config/orc/credentials.yaml`. A credential the user has not provided fails the call
-with `unauthorized`, naming the variable to set.
+A credential's `header` and `prefix` say how `orc` sends it; without them it goes as
+`Authorization: Bearer <secret>`. Credentials resolve from the environment (`ORC_CREDENTIAL_LAYER`
+for a credential named `layer`) or from `~/.config/orc/credentials.yaml`:
+
+```yaml
+credentials:
+  layer: sk-...
+```
+
+A credential the user has not provided fails the call with `unauthorized`, naming the variable to
+set. Redirects are followed only within the approved hosts.
+
+## Developing a plugin
+
+`orc plugin describe <file.wasm>` prints what a plugin file says it is, without installing it.
+With the plugin in a project (`path:` while developing), `orc init` approves it and
+`orc plugin call <name> <function> [json]` calls one function with the approved permissions.
+`orc plugin list` shows each installed plugin and what it was approved for. The engine's own test
+plugin, `testdata/plugins/testplugin`, exercises every host function.
 
 ## Concurrency
 
@@ -233,8 +269,8 @@ ignore fields they do not know.
 ## Rollout
 
 1. Host runtime in `orc`: loading, compilation cache, `describe`, permissions in the lock,
-   `orc_http`, `orc_store_fetch`, `orc_log`.
-2. Provider type end to end, with a test plugin built in CI, and the Go SDK.
+   `orc_http`, `orc_store_fetch`, `orc_log`, and a test plugin built by the tests. **Done.**
+2. Provider type end to end, and the Go SDK.
 3. `orc-plugin-layer` as the first real plugin: backend and provider.
 4. The remaining types: publisher, judge, feed, results, targets.
 5. Conformance suite, and the JSON Schemas for other languages.

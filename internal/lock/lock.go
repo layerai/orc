@@ -23,8 +23,38 @@ const FormatVersion = 1
 
 // Lock is the decoded lock file.
 type Lock struct {
-	Version int              `json:"version"`
-	Nodes   map[string]Entry `json:"nodes"`
+	Version int               `json:"version"`
+	Plugins map[string]Plugin `json:"plugins,omitempty"`
+	Nodes   map[string]Entry  `json:"nodes"`
+}
+
+// Plugin records an installed plugin and what the user approved for it.
+type Plugin struct {
+	Source  string `json:"source,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+
+	Protocol string   `json:"protocol"`
+	Types    []string `json:"types"`
+
+	// Permissions are the hosts and credentials the user approved. The host
+	// enforces these, not whatever a later build of the plugin asks for.
+	Permissions Permissions `json:"permissions"`
+}
+
+// Permissions are a plugin's approved hosts and credentials.
+type Permissions struct {
+	Hosts       []string     `json:"hosts,omitempty"`
+	Credentials []Credential `json:"credentials,omitempty"`
+}
+
+// Credential is an approved credential and how the host sends it.
+type Credential struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Header      string `json:"header,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
 }
 
 // Entry is one node's record.
@@ -40,7 +70,7 @@ type Entry struct {
 
 // New returns an empty lock.
 func New() *Lock {
-	return &Lock{Version: FormatVersion, Nodes: map[string]Entry{}}
+	return &Lock{Version: FormatVersion, Plugins: map[string]Plugin{}, Nodes: map[string]Entry{}}
 }
 
 // Path is the lock's path inside a project directory.
@@ -69,6 +99,9 @@ func Read(root string) (*Lock, error) {
 
 	if l.Nodes == nil {
 		l.Nodes = map[string]Entry{}
+	}
+	if l.Plugins == nil {
+		l.Plugins = map[string]Plugin{}
 	}
 
 	return l, nil

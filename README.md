@@ -76,6 +76,25 @@ Plan: 0 to create, 7 to rebuild, 0 to retire, 22 unchanged.
 Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
 `orc init` adds to `.gitignore`. The lock belongs in the repo.
 
+## Plugins
+
+Everything outside the core is a plugin: a WebAssembly module, run in a sandbox, that reaches the
+outside world only through `orc`. A project declares its plugins and routes work to them:
+
+```yaml
+plugins:
+  layer: { source: layerai/orc-plugin-layer, version: "~> 0.1" }
+routes:
+  build:
+    "image.*": layer
+```
+
+`orc init` installs each plugin and shows what it asks for: the hosts it may call and the
+credentials it needs. Once you approve, `orc.lock` records the plugin's version, checksum and
+permissions, and `orc` enforces them on every call. A plugin never sees a credential: `orc` adds it
+to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` or
+`~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
+
 ## What works and what is next
 
 | Area | State |
@@ -84,7 +103,9 @@ Outputs are stored by content hash in a backend; the default is local, under `.o
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
 | `plan`, `build`, `orc.lock`, local backend | Works |
 | `placeholder` provider | Works |
-| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next; see the [design](docs/design/plugin-protocol.md) |
+| Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
+| Building with plugin providers | Next |
+| Publishers, judges, feeds, results, targets and backend plugins | Planned |
 | Target specs from `orc-targets`, conforming deliverables to them | Planned |
 | Running tests and lint | Planned |
 | Feed snapshots and change policies | Planned |

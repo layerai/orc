@@ -1,0 +1,275 @@
+package plugin_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/plugin"
+	"github.com/layerai/orc/internal/testutil"
+)
+
+// ---- Fixtures ----
+
+type fixture struct {
+	plugin  *plugin.Plugin
+	store   *backend.Local
+	log     *bytes.Buffer
+	server  *httptest.Server
+	allowed string
+}
+
+// staticCredentials resolves credentials from a map.
+type staticCredentials map[string]string
+
+func (s staticCredentials) Lookup(name string) (string, bool, error) {
+	secret, ok := s[name]
+	return secret, ok, nil
+}
+
+func (s staticCredentials) Hint(name string) string {
+	return "set " + plugin.EnvVar(name)
+}
+
+var approved = plugin.Permissions{
+	Hosts:       []string{"127.0.0.1"},
+	Credentials: []plugin.Credential{{Name: "test"}},
+}
+
+func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials, timeout time.Duration) *fixture {
+	t.Helper()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "auth=%s", r.Header.Get("Authorization"))
+	})
+	mux.HandleFunc("/media", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(bytes.Repeat([]byte("p"), 3<<20))
+	})
+	mux.HandleFunc("/huge", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(bytes.Repeat([]byte("h"), plugin.MaxHTTPResponseBytes+1))
+	})
+	mux.HandleFunc("/upload", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, "received=%d", len(body))
+	})
+	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(r.Host, "127.0.0.1", "http://localhost", 1)+"/whoami", http.StatusFound)
+	})
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	runtime, err := plugin.NewRuntime(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f := &fixture{store: backend.NewLocal(t.TempDir()), log: &bytes.Buffer{}, server: server, allowed: server.URL}
+	host := &plugin.Host{Backend: f.store, Credentials: creds, Log: f.log}
+
+	p, err := runtime.Load(context.Background(), testutil.TestPlugin(t), plugin.Options{
+		Name:        "testplugin",
+		Permissions: perms,
+		Config:      map[string]any{"endpoint": server.URL, "retries": 3},
+		Timeout:     timeout,
+	}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close(context.Background()) })
+
+	f.plugin = p
+
+	return f
+}
+
+type httpReply struct {
+	Status int           `json:"status"`
+	Body   []byte        `json:"body"`
+	Error  *plugin.Error `json:"error"`
+}
+
+func (f *fixture) http(t *testing.T, req map[string]any) httpReply {
+	t.Helper()
+
+	var reply httpReply
+	if err := f.plugin.Call(context.Background(), "http", req, &reply); err != nil {
+		t.Fatal(err)
+	}
+
+	return reply
+}
+
+// ---- Tests ----
+
+func TestDescribe(t *testing.T) {
+	f := newFixture(t, plugin.Permissions{}, nil, 0)
+
+	d, err := f.plugin.Describe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d.Name != "testplugin" || d.Protocol != plugin.ProtocolVersion || d.Provider.Recipes[0] != "image.*" {
+		t.Errorf("describe = %+v", d)
+	}
+	if !d.Permissions.HostAllowed("127.0.0.1") || d.Permissions.Credentials[0].Name != "test" {
+		t.Errorf("permissions = %+v", d.Permissions)
+	}
+}
+
+func TestEchoAndConfig(t *testing.T) {
+	f := newFixture(t, approved, nil, 0)
+
+	var echoed map[string]string
+	if err := f.plugin.Call(context.Background(), "echo", map[string]string{"hello": "world"}, &echoed); err != nil || echoed["hello"] != "world" {
+		t.Fatalf("echo = %v, %v", echoed, err)
+	}
+
+	var config struct {
+		Value string `json:"value"`
+		Found bool   `json:"found"`
+	}
+	if err := f.plugin.Call(context.Background(), "config", "retries", &config); err != nil || config.Value != "3" {
+		t.Fatalf("config retries = %+v, %v", config, err)
+	}
+}
+
+func TestHTTPAddsCredentialThePluginNeverSees(t *testing.T) {
+	f := newFixture(t, approved, staticCredentials{"test": "s3cret"}, 0)
+
+	reply := f.http(t, map[string]any{"url": f.allowed + "/whoami", "credential": "test"})
+	if reply.Error != nil || reply.Status != 200 || string(reply.Body) != "auth=Bearer s3cret" {
+		t.Fatalf("reply = %+v (body %q)", reply, reply.Body)
+	}
+
+	var config struct{ Found bool }
+	if err := f.plugin.Call(context.Background(), "config", "test", &config); err != nil || config.Found {
+		t.Errorf("the secret is readable from plugin config: %+v, %v", config, err)
+	}
+}
+
+func TestHTTPRefusals(t *testing.T) {
+	f := newFixture(t, approved, staticCredentials{}, 0)
+	other := strings.Replace(f.allowed, "127.0.0.1", "localhost", 1)
+
+	cases := map[string]struct {
+		req  map[string]any
+		code string
+	}{
+		"host not approved":       {map[string]any{"url": other + "/whoami"}, plugin.CodeForbidden},
+		"redirect off the list":   {map[string]any{"url": f.allowed + "/away"}, plugin.CodeForbidden},
+		"credential not approved": {map[string]any{"url": f.allowed + "/whoami", "credential": "admin"}, plugin.CodeForbidden},
+		"credential not set":      {map[string]any{"url": f.allowed + "/whoami", "credential": "test"}, plugin.CodeUnauthorized},
+		"not http":                {map[string]any{"url": "file:///etc/passwd"}, plugin.CodeInvalidInput},
+		"response too large":      {map[string]any{"url": f.allowed + "/huge"}, plugin.CodeTooLarge},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			reply := f.http(t, tc.req)
+			if reply.Error == nil || reply.Error.Code != tc.code {
+				t.Errorf("error = %+v, want code %s", reply.Error, tc.code)
+			}
+		})
+	}
+
+	// A refused request is an error the plugin handles, not a trap: the
+	// plugin keeps working.
+	if reply := f.http(t, map[string]any{"url": f.allowed + "/upload"}); reply.Status != 200 {
+		t.Errorf("after refusals, a good request returned %+v", reply)
+	}
+}
+
+func TestStoreFetchKeepsBytesOutOfThePlugin(t *testing.T) {
+	f := newFixture(t, approved, nil, 0)
+
+	var reply struct {
+		Ref       string        `json:"ref"`
+		Size      int64         `json:"size"`
+		MediaType string        `json:"media_type"`
+		Error     *plugin.Error `json:"error"`
+	}
+	if err := f.plugin.Call(context.Background(), "store_fetch", map[string]any{"url": f.allowed + "/media"}, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Error != nil || reply.Size != 3<<20 || reply.MediaType != "image/png" {
+		t.Fatalf("reply = %+v", reply)
+	}
+
+	stored, err := f.store.Get(context.Background(), reply.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stored.Close()
+	if content, _ := io.ReadAll(stored); len(content) != 3<<20 {
+		t.Errorf("stored %d bytes", len(content))
+	}
+
+	// And back out: the stored output is the body of an upload.
+	upload := f.http(t, map[string]any{"method": "PUT", "url": f.allowed + "/upload", "body_ref": reply.Ref})
+	if string(upload.Body) != fmt.Sprintf("received=%d", 3<<20) {
+		t.Errorf("upload reply = %q, %+v", upload.Body, upload.Error)
+	}
+}
+
+func TestLog(t *testing.T) {
+	f := newFixture(t, approved, nil, 0)
+
+	if err := f.plugin.Call(context.Background(), "log", "uploading 3 files", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.log.String(); got != "[testplugin] warn: uploading 3 files\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestPluginErrors(t *testing.T) {
+	f := newFixture(t, approved, nil, time.Second)
+
+	var callErr *plugin.CallError
+
+	err := f.plugin.Call(context.Background(), "fail", nil, nil)
+	if !errors.As(err, &callErr) || callErr.Err.Code != plugin.CodeRateLimited || !callErr.Err.Retryable {
+		t.Errorf("fail = %v", err)
+	}
+
+	err = f.plugin.Call(context.Background(), "missing", nil, nil)
+	if !errors.As(err, &callErr) || callErr.Err.Code != plugin.CodeNotFound {
+		t.Errorf("missing export = %v", err)
+	}
+
+	start := time.Now()
+	err = f.plugin.Call(context.Background(), "spin", nil, nil)
+	if !errors.As(err, &callErr) || callErr.Err.Code != plugin.CodeTimeout {
+		t.Errorf("spin = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("a 1s timeout took %s", elapsed)
+	}
+}
+
+func TestPermissions(t *testing.T) {
+	wide := plugin.Permissions{Hosts: []string{"*.example.com", "api.layer.ai"}, Credentials: []plugin.Credential{{Name: "layer"}}}
+
+	for host, want := range map[string]bool{"cdn.example.com": true, "example.com": false, "api.layer.ai": true, "evil.ai": false} {
+		if got := wide.HostAllowed(host); got != want {
+			t.Errorf("HostAllowed(%q) = %v, want %v", host, got, want)
+		}
+	}
+
+	narrow := plugin.Permissions{Hosts: []string{"api.layer.ai"}}
+	if !wide.Covers(narrow) || narrow.Covers(wide) {
+		t.Error("Covers should hold one way only")
+	}
+}
