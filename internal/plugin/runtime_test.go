@@ -60,7 +60,7 @@ func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials,
 	})
 	mux.HandleFunc("/upload", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		fmt.Fprintf(w, "received=%d", len(body))
+		fmt.Fprintf(w, "received=%d length=%d", len(body), r.ContentLength)
 	})
 	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, strings.Replace(r.Host, "127.0.0.1", "http://localhost", 1)+"/whoami", http.StatusFound)
@@ -218,7 +218,7 @@ func TestStoreFetchKeepsBytesOutOfThePlugin(t *testing.T) {
 
 	// And back out: the stored output is the body of an upload.
 	upload := f.http(t, map[string]any{"method": "PUT", "url": f.allowed + "/upload", "body_ref": reply.Ref})
-	if string(upload.Body) != fmt.Sprintf("received=%d", 3<<20) {
+	if string(upload.Body) != fmt.Sprintf("received=%d length=%d", 3<<20, 3<<20) {
 		t.Errorf("upload reply = %q, %+v", upload.Body, upload.Error)
 	}
 }
