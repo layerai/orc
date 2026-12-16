@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/layerai/orc/compare/v0.3.1...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* pin the example to orc-targets 0.4.0, and conform each file once per build ([#27](https://github.com/layerai/orc/issues/27)) ([9c0e91b](https://github.com/layerai/orc/commit/9c0e91b991dea3c77b1e7bac5c7c9e7dfee1f927))
+
+
+### Bug Fixes
+
+* report build errors, and resubmit jobs a provider ended ([#24](https://github.com/layerai/orc/issues/24)) ([99bb769](https://github.com/layerai/orc/commit/99bb76929e20899f6878ae0f3a8ee01734dfd7bd))
+
 ## [0.3.1](https://github.com/layerai/orc/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
