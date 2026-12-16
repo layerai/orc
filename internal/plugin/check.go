@@ -1,0 +1,121 @@
+package plugin
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/routes"
+	"github.com/layerai/orc/internal/spec"
+)
+
+// CheckRoutes reports routes that send work to a plugin that does not do it:
+// a recipe outside a provider's recipes, a target outside a publisher's
+// targets, or a plugin used for a type it does not implement.
+func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags {
+	var diags diag.Diags
+
+	doc := p.Doc
+	errorf := func(format string, args ...any) {
+		diags.Errorf(doc.Pos.File, doc.Pos.Line, format, args...)
+	}
+
+	implements := func(name, kind string) bool {
+		d, ok := plugins[name]
+		return ok && slices.Contains(d.Types, kind)
+	}
+
+	// Assets: the routed plugin must provide the recipe.
+	for _, name := range project.Sorted(p.Assets) {
+		a := p.Assets[name]
+
+		plugin, _, ok := routes.Match(p.Spec.Routes.Build, a.Spec.Recipe)
+		if !ok || plugin == project.PluginPlaceholder {
+			continue
+		}
+
+		if !implements(plugin, "provider") {
+			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which is not a provider", a.Doc.Address(), a.Spec.Recipe, plugin)
+			continue
+		}
+
+		if !matchesAny(plugins[plugin].Provider.Recipes, a.Spec.Recipe) {
+			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which provides only %s", a.Doc.Address(), a.Spec.Recipe, plugin, strings.Join(plugins[plugin].Provider.Recipes, ", "))
+		}
+	}
+
+	// Deliverables: the publisher must ship to the target.
+	for _, name := range project.Sorted(p.Deliverables) {
+		d := p.Deliverables[name]
+
+		for _, target := range deliverableTargets(d.Spec.Target, d.Spec.Matrix) {
+			publisher := d.Spec.PublishWith
+			if publisher == "" {
+				publisher, _, _ = routes.Match(p.Spec.Routes.Publish, target)
+			}
+			if publisher == "" || publisher == project.PluginCore {
+				continue
+			}
+
+			if !implements(publisher, "publisher") {
+				diags.Errorf(d.Doc.Pos.File, d.Doc.Pos.Line, "%s: target %s is published by %s, which is not a publisher", d.Doc.Address(), target, publisher)
+				continue
+			}
+
+			if info := plugins[publisher].Publisher; info == nil || !matchesAny(info.Targets, target) {
+				diags.Errorf(d.Doc.Pos.File, d.Doc.Pos.Line, "%s: %s does not publish to %s", d.Doc.Address(), publisher, target)
+			}
+		}
+	}
+
+	// The rest of the routes and the backend.
+	if judge := p.Spec.Routes.Judge; judge != "" && !implements(judge, "judge") {
+		errorf("routes.judge names %s, which is not a judge", judge)
+	}
+
+	for scheme, plugin := range p.Spec.Routes.Feeds {
+		if plugin == project.PluginCore {
+			continue
+		}
+		if !implements(plugin, "feed") {
+			errorf("routes.feeds[%q] names %s, which is not a feed plugin", scheme, plugin)
+		} else if info := plugins[plugin].Feed; info == nil || !slices.Contains(info.Schemes, scheme) {
+			errorf("routes.feeds[%q] names %s, which does not resolve %s", scheme, plugin, scheme)
+		}
+	}
+
+	if backend := p.Spec.Backend; backend != project.BackendLocal && !implements(backend, "backend") {
+		errorf("backend %s is not a backend plugin", backend)
+	}
+
+	return diags
+}
+
+// matchesAny reports whether any route-style pattern (image.*, *) covers key.
+func matchesAny(patterns []string, key string) bool {
+	table := make(map[string]string, len(patterns))
+	for _, pattern := range patterns {
+		table[pattern] = "x"
+	}
+
+	_, _, ok := routes.Match(table, key)
+
+	return ok
+}
+
+// deliverableTargets lists a deliverable's targets: its target field, or its
+// target matrix axis.
+func deliverableTargets(target string, matrix spec.Matrix) []string {
+	if target != "" {
+		return []string{target}
+	}
+
+	for _, axis := range matrix {
+		if axis.Name == "target" {
+			return axis.Values
+		}
+	}
+
+	return nil
+}

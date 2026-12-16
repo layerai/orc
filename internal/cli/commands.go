@@ -16,6 +16,7 @@ import (
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plan"
+	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 )
@@ -23,9 +24,11 @@ import (
 // ---- init ----
 
 func newInitCmd() *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+
+	cmd := &cobra.Command{
 		Use:   "init [dir]",
-		Short: "Prepare a project directory: the local store and its .gitignore entry",
+		Short: "Prepare a project: the local store, and the plugins it declares, each approved once",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
@@ -39,9 +42,13 @@ func newInitCmd() *cobra.Command {
 
 			fmt.Fprintf(cmd.OutOrStdout(), "Initialized %s: local store in .orc/, ignored by git.\n", dir)
 
-			return nil
+			return initPlugins(cmd, dir, yes)
 		},
 	}
+
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "approve what plugins ask for without prompting")
+
+	return cmd
 }
 
 func ensureGitignore(dir string) error {
@@ -74,9 +81,29 @@ func newValidateCmd() *cobra.Command {
 		Short: "Check a project's documents, references and routes",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, g, err := loadGraph(cmd, projectDir(args))
+			dir := projectDir(args)
+
+			p, g, err := loadGraph(cmd, dir)
 			if err != nil {
 				return err
+			}
+
+			if len(p.Spec.Plugins) > 0 {
+				loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+				if err != nil {
+					return err
+				}
+
+				descriptions := map[string]*plugin.Description{}
+				for name, l := range loaded {
+					descriptions[name] = l.Description
+				}
+
+				routeDiags := plugin.CheckRoutes(p, descriptions)
+				printDiags(cmd.ErrOrStderr(), routeDiags)
+				if routeDiags.HasErrors() {
+					return errFailed
+				}
 			}
 
 			outputs := 0

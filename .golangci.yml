@@ -20,6 +20,14 @@ linters:
     misspell:
       locale: US
 
+  exclusions:
+    rules:
+      # Tests write fixtures and close resources where a failure fails the
+      # test anyway.
+      - path: _test\.go
+        linters:
+          - errcheck
+
 formatters:
   enable:
     - gofmt

@@ -17,10 +17,13 @@ type Project struct {
 	Axes    map[string][]string  `yaml:"axes"`
 }
 
-// PluginRef declares a plugin the project uses, under a local name.
+// PluginRef declares a plugin the project uses, under a local name. A plugin
+// comes from a GitHub repository's releases (source, version) or, while it is
+// being developed, from a local .wasm file (path).
 type PluginRef struct {
 	Source  string         `yaml:"source"`
 	Version string         `yaml:"version"`
+	Path    string         `yaml:"path"`
 	Config  map[string]any `yaml:"config"`
 }
 
