@@ -130,7 +130,8 @@ to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` o
 
 Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
 `orc.lock`, and polls until it is done, so an interrupted build resumes its jobs instead of paying
-for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk); a complete example is
+for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
+(`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testprovider`](testdata/plugins/testprovider).
 
 ## Targets
