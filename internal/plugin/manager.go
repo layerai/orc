@@ -105,50 +105,62 @@ func (m *Manager) LoadAll(ctx context.Context) (map[string]*Loaded, error) {
 	loaded := map[string]*Loaded{}
 
 	for _, name := range project.Sorted(m.Project.Spec.Plugins) {
-		ref := m.Project.Spec.Plugins[name]
-
-		entry, ok := m.Lock.Plugins[name]
-		if !ok || entry.Source != ref.Source || entry.Path != ref.Path {
-			return nil, fmt.Errorf("plugin %s is not installed: run orc init", name)
-		}
-
-		var art *Artifact
-		var err error
-		if ref.Path != "" {
-			art, err = readLocal(filepath.Join(m.baseDir(), ref.Path))
-		} else {
-			art, err = m.Installer.Fetch(ctx, ref.Source, entry.Version, entry.SHA256)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("plugin %s: %w", name, err)
-		}
-
-		approved := fromLock(entry.Permissions)
-
-		p, err := m.Runtime.Load(ctx, art.Wasm, Options{Name: name, Permissions: approved, Config: ref.Config}, m.Host)
+		l, err := m.Load(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-
-		d, err := p.Describe(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		// A local plugin can change between runs; a release cannot, because
-		// its checksum is pinned. Its version is in the hash of what it
-		// builds, so a new one must reach the lock before it builds anything.
-		if !approved.Covers(d.Permissions) {
-			return nil, fmt.Errorf("plugin %s now asks for permissions that were not approved: run orc init", name)
-		}
-		if ref.Path != "" && d.Version != entry.Version {
-			return nil, fmt.Errorf("plugin %s is now version %s, but orc.lock records %s: run orc init", name, d.Version, entry.Version)
-		}
-
-		loaded[name] = &Loaded{Name: name, Plugin: p, Description: d}
+		loaded[name] = l
 	}
 
 	return loaded, nil
+}
+
+// Load loads one declared plugin, as LoadAll does.
+func (m *Manager) Load(ctx context.Context, name string) (*Loaded, error) {
+	ref, ok := m.Project.Spec.Plugins[name]
+	if !ok {
+		return nil, fmt.Errorf("the project declares no plugin %s", name)
+	}
+
+	entry, ok := m.Lock.Plugins[name]
+	if !ok || entry.Source != ref.Source || entry.Path != ref.Path {
+		return nil, fmt.Errorf("plugin %s is not installed: run orc init", name)
+	}
+
+	var art *Artifact
+	var err error
+	if ref.Path != "" {
+		art, err = readLocal(filepath.Join(m.baseDir(), ref.Path))
+	} else {
+		art, err = m.Installer.Fetch(ctx, ref.Source, entry.Version, entry.SHA256)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", name, err)
+	}
+
+	approved := fromLock(entry.Permissions)
+
+	p, err := m.Runtime.Load(ctx, art.Wasm, Options{Name: name, Permissions: approved, Config: ref.Config}, m.Host)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := p.Describe(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// A local plugin can change between runs; a release cannot, because
+	// its checksum is pinned. Its version is in the hash of what it
+	// builds, so a new one must reach the lock before it builds anything.
+	if !approved.Covers(d.Permissions) {
+		return nil, fmt.Errorf("plugin %s now asks for permissions that were not approved: run orc init", name)
+	}
+	if ref.Path != "" && d.Version != entry.Version {
+		return nil, fmt.Errorf("plugin %s is now version %s, but orc.lock records %s: run orc init", name, d.Version, entry.Version)
+	}
+
+	return &Loaded{Name: name, Plugin: p, Description: d}, nil
 }
 
 // describe loads a plugin with no permissions and asks what it is.

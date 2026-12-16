@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plugin"
@@ -18,7 +19,9 @@ import (
 
 // ---- Wiring ----
 
-func newManager(p *project.Project, l *lock.Lock, log io.Writer) (*plugin.Manager, error) {
+// newManager returns a plugin manager whose plugins store and read outputs
+// in store.
+func newManager(p *project.Project, l *lock.Lock, log io.Writer, store backend.Backend) (*plugin.Manager, error) {
 	cacheDir, err := plugin.CacheDir()
 	if err != nil {
 		return nil, err
@@ -39,7 +42,7 @@ func newManager(p *project.Project, l *lock.Lock, log io.Writer) (*plugin.Manage
 		Lock:      l,
 		Installer: plugin.NewInstaller(cacheDir),
 		Runtime:   runtime,
-		Host:      &plugin.Host{Backend: engine.Backend(p), Credentials: credentials, Log: log},
+		Host:      &plugin.Host{Backend: store, Credentials: credentials, Log: log},
 	}, nil
 }
 
@@ -56,7 +59,7 @@ func initPlugins(cmd *cobra.Command, dir string, yes bool) error {
 		return err
 	}
 
-	m, err := newManager(p, l, cmd.ErrOrStderr())
+	m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Backend(p))
 	if err != nil {
 		return err
 	}
@@ -221,7 +224,7 @@ func newPluginCallCmd() *cobra.Command {
 				}
 			}
 
-			loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+			loaded, err := loadPlugins(cmd.Context(), cmd, dir, nil)
 			if err != nil {
 				return err
 			}
@@ -246,7 +249,8 @@ func newPluginCallCmd() *cobra.Command {
 }
 
 // loadPlugins loads a project's plugins with their approved permissions.
-func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string) (map[string]*plugin.Loaded, error) {
+// They store and read outputs in store, or in the local store when it is nil.
+func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store backend.Backend) (map[string]*plugin.Loaded, error) {
 	p, diags := project.Load(dir)
 	printDiags(cmd.ErrOrStderr(), diags)
 	if diags.HasErrors() || p == nil {
@@ -258,12 +262,43 @@ func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string) (map[strin
 		return nil, err
 	}
 
-	m, err := newManager(p, l, cmd.ErrOrStderr())
+	if store == nil {
+		store = engine.Backend(p)
+	}
+
+	m, err := newManager(p, l, cmd.ErrOrStderr(), store)
 	if err != nil {
 		return nil, err
 	}
 
 	return m.LoadAll(ctx)
+}
+
+// projectBackend returns where a project stores its outputs: the local
+// store, or a backend plugin in front of it. The plugin is loaded the first
+// time a command reads or writes an output.
+func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock) backend.Backend {
+	local := backend.NewLocal(p.Root)
+	if p.Spec.Backend == project.BackendLocal {
+		return local
+	}
+
+	name := p.Spec.Backend
+
+	return backend.Lazy(func(ctx context.Context) (backend.Backend, error) {
+		// The backend plugin's own host calls read and write the local store.
+		m, err := newManager(p, l, cmd.ErrOrStderr(), local)
+		if err != nil {
+			return nil, err
+		}
+
+		loaded, err := m.Load(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("backend: %w", err)
+		}
+
+		return loaded.Backend(local)
+	})
 }
 
 func printJSON(w io.Writer, v any) error {

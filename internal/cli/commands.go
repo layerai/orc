@@ -107,7 +107,7 @@ func newValidateCmd() *cobra.Command {
 			p, g := w.Project, w.Graph
 
 			if len(p.Spec.Plugins) > 0 {
-				loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+				loaded, err := loadPlugins(cmd.Context(), cmd, dir, w.Backend)
 				if err != nil {
 					return err
 				}
@@ -221,7 +221,7 @@ func newBuildCmd() *cobra.Command {
 func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]provider.Provider, error) {
 	providers := map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}}
 
-	loaded, err := loadRouted(cmd, dir, p)
+	loaded, err := loadRouted(cmd, dir, p, store)
 	if err != nil {
 		return nil, err
 	}
@@ -237,10 +237,10 @@ func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store ba
 
 // buildJudges returns the placeholder and every judge plugin the project
 // declares, after checking routes against what each plugin does.
-func buildJudges(cmd *cobra.Command, dir string, p *project.Project) (map[string]judge.Judge, error) {
+func buildJudges(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]judge.Judge, error) {
 	judges := map[string]judge.Judge{project.PluginPlaceholder: judge.Placeholder{}}
 
-	loaded, err := loadRouted(cmd, dir, p)
+	loaded, err := loadRouted(cmd, dir, p, store)
 	if err != nil {
 		return nil, err
 	}
@@ -256,12 +256,12 @@ func buildJudges(cmd *cobra.Command, dir string, p *project.Project) (map[string
 
 // loadRouted loads the project's plugins and checks its routes against what
 // each one says it does.
-func loadRouted(cmd *cobra.Command, dir string, p *project.Project) (map[string]*plugin.Loaded, error) {
+func loadRouted(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]*plugin.Loaded, error) {
 	if len(p.Spec.Plugins) == 0 {
 		return nil, nil
 	}
 
-	loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+	loaded, err := loadPlugins(cmd.Context(), cmd, dir, store)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +371,7 @@ func newTestCmd() *cobra.Command {
 				}
 			}
 
-			judges, err := buildJudges(cmd, dir, p)
+			judges, err := buildJudges(cmd, dir, p, w.Backend)
 			if err != nil {
 				return err
 			}

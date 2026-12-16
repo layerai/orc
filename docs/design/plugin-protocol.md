@@ -271,9 +271,22 @@ to send and fetch them, and `orc` streams the data itself:
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `backend_has` | refs | the refs the backend holds |
-| `backend_put_url` | ref, size, media type | `{ "url", "method", "headers" }` for an upload `orc` performs |
-| `backend_get_url` | ref | `{ "url", "headers" }` for a download `orc` performs |
+| `backend_has` | `{ "refs" }` | `{ "files": [{ "ref", "size", "media_type" }] }` for the refs the storage holds; the rest are left out |
+| `backend_put_url` | `{ "ref", "size", "media_type" }` | `{ "url", "method", "headers", "credential" }` for an upload `orc` performs, with the file as the body |
+| `backend_get_url` | `{ "ref" }` | `{ "url", "headers", "credential" }` for a download `orc` performs; `not_found` for a ref the storage does not hold |
+
+`orc` makes these requests itself, under the same rules as `orc_http`: the host must be among the
+plugin's approved hosts, redirects too, and `credential`, when set, names an approved credential
+`orc` adds as a header. `method` defaults to `PUT`. The upload is sent with its exact
+`Content-Length`, and any 2xx answer is success. `orc` hashes every download and refuses one whose
+bytes are not the ref it asked for, so a plugin cannot swap an output.
+
+`orc` keeps the local store as a cache in front of a backend plugin. An output is written there
+first, then uploaded unless `backend_has` says the storage holds it already; a read is served from
+the cache, downloading into it what is missing, so each machine downloads a file once. Only the
+storage counts for `backend_has`: a file that is only in one machine's cache is not built for
+anyone else. `orc` loads the backend plugin the first time a command reads or writes an output, so
+`plan` and `validate` work without it.
 
 The local backend is built into `orc`. The state, which records what each output was built from,
 is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure

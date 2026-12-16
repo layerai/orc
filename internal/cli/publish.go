@@ -161,7 +161,7 @@ func blockedErr(plan *publish.Plan) error {
 func buildPublishers(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]publisher.Publisher, error) {
 	publishers := map[string]publisher.Publisher{project.PluginCore: publisher.Core{Backend: store, Root: p.Root}}
 
-	loaded, err := loadRouted(cmd, dir, p)
+	loaded, err := loadRouted(cmd, dir, p, store)
 	if err != nil {
 		return nil, err
 	}

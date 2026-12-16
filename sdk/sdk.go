@@ -44,6 +44,7 @@ type Plugin struct {
 	Provider    Provider
 	Judge       Judge
 	Publisher   Publisher
+	Backend     Backend
 }
 
 var registered *Plugin

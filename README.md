@@ -199,6 +199,18 @@ for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testprovider`](testdata/plugins/testprovider).
 
+Outputs are stored in the local store, `.orc/store`, unless `backend` names a plugin that stores
+them somewhere everyone building the project can reach:
+
+```yaml
+backend: layer
+```
+
+The plugin only says where each file goes and where to fetch it; `orc` moves the bytes itself,
+within the plugin's approved hosts, and checks every download against its hash. The local store
+stays in front as a cache, so each machine downloads an output once, and a build uploads only what
+the storage does not hold. Point `state` at a shared store too, so everyone sees what was built.
+
 ## Targets
 
 Every deliverable ships to a target, such as `meta.reels`, and every target has a spec in the
@@ -271,7 +283,8 @@ deliverables whose label or axis matches.
 | The Layer plugin (`orc-plugin-layer`) | Next |
 | Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
 | `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
-| Feeds, results, targets and backend plugins | Planned |
+| Backend plugins, with the local store as their cache | Works |
+| Feeds, results and targets plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

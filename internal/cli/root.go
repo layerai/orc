@@ -100,6 +100,8 @@ func open(cmd *cobra.Command, dir string) (*engine.Workspace, error) {
 		return nil, errFailed
 	}
 
+	w.Backend = projectBackend(cmd, w.Project, w.Lock)
+
 	return w, nil
 }
 
