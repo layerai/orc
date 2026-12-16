@@ -11,10 +11,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The pg state store's tests run against a real Postgres.
+    # The pg state store's tests run against a real Postgres, pulled from AWS's
+    # mirror of the official image so Docker Hub's anonymous rate limit cannot fail CI.
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_USER: orc
           POSTGRES_PASSWORD: orc
