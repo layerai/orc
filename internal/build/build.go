@@ -213,10 +213,27 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 
 	outputs, err := r.wait(ctx, n, prov, job)
 	if err != nil {
-		return err
+		return r.jobFailed(n, job, err)
 	}
 
 	return r.collect(ctx, n, prov, outputs)
+}
+
+// jobFailed handles a job that could not be waited for. A job the provider
+// says is over leaves the lock, so the next build submits it again; any other
+// failure keeps it recorded for the next build to resume.
+func (r *runner) jobFailed(n *graph.Node, job string, err error) error {
+	var ended provider.Ended
+	if !errors.As(err, &ended) || !ended.JobEnded() {
+		return err
+	}
+
+	delete(r.l.Nodes, n.ID)
+	if werr := lock.Write(r.p.Root, r.l); werr != nil {
+		return errors.Join(err, werr)
+	}
+
+	return fmt.Errorf("%w (job %s ended; the next build submits it again)", err, job)
 }
 
 // recordedJob returns the job the lock holds for this node when it can be

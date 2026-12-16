@@ -172,7 +172,9 @@ the content's first bytes. Entities also carry `entity_type`, `prompt` and `pale
 `orc` records a submitted job in the lock (`"job": { "id", "submitted_at" }`) before polling, so a
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
 lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
-submits a new one. Polls start two seconds apart and double up to fifteen, unless the plugin
+submits a new one. A poll error coded `rejected`, `invalid_input` or `not_found` means the job is over
+without outputs (refused, failed or unknown to the provider): `orc` removes it from the lock, so the
+next build submits it again. Any other poll error keeps the job recorded, for the next build to resume. Polls start two seconds apart and double up to fifteen, unless the plugin
 returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
 Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
 
