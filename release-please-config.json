@@ -8,7 +8,20 @@
       "include-v-in-tag": true,
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
-      "initial-version": "0.1.0"
+      "initial-version": "0.1.0",
+      "exclude-paths": [
+        "sdk"
+      ]
+    },
+    "sdk": {
+      "release-type": "go",
+      "package-name": "sdk",
+      "component": "sdk",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
+      "include-v-in-tag": true,
+      "bump-minor-pre-major": true,
+      "changelog-path": "CHANGELOG.md"
     }
   }
 }
