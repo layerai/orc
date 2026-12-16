@@ -11,10 +11,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The pg state store's tests run against a real Postgres.
+    # The pg state store's tests run against a real Postgres. It comes from
+    # Google's mirror of Docker Hub: anonymous pulls from Docker Hub are rate
+    # limited per runner IP and fail runs at random.
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_USER: orc
           POSTGRES_PASSWORD: orc
