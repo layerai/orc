@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0](https://github.com/layerai/orc/compare/v0.5.0...v0.6.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* every asset a plugin built goes stale once, and every case a plugin judge judged is due again. Projects with path plugins must run orc init once.
+* orc.lock moves to format 2, which older orc refuses. Build records no longer travel with the repo.
+
+### Features
+
+* backend plugins, with the local store as their cache ([#39](https://github.com/layerai/orc/issues/39)) ([d9b4512](https://github.com/layerai/orc/commit/d9b4512f0d2b1c99a6a78eabd49281021b2ccfed))
+* hash plugin releases and config into what they build ([#36](https://github.com/layerai/orc/issues/36)) ([7d3feb8](https://github.com/layerai/orc/commit/7d3feb8395e2be7088753796d2ab0775aa18b642))
+* keep the IDs plugins make in the state, and pass them back ([#40](https://github.com/layerai/orc/issues/40)) ([a72eedc](https://github.com/layerai/orc/commit/a72eedc248afc73cb530b8ac2f3529ff17b32837))
+* let providers list their models ([#37](https://github.com/layerai/orc/issues/37)) ([e08a8db](https://github.com/layerai/orc/commit/e08a8db1ae01e773ce65a7e819250a22c180ef17))
+* move build state from orc.lock to first-party state stores ([#26](https://github.com/layerai/orc/issues/26)) ([057e650](https://github.com/layerai/orc/commit/057e650a4e6e44da6bc604f3a3764861c4645027))
+* pin models in build routes ([#33](https://github.com/layerai/orc/issues/33)) ([8c34377](https://github.com/layerai/orc/commit/8c34377eca3e8e160477291a5965cc63bc6b6767))
+* pin the judge's model in routes.judge ([#41](https://github.com/layerai/orc/issues/41)) ([3b2f11f](https://github.com/layerai/orc/commit/3b2f11f512c12732e523154420d212674e69ba39))
+* publish deliverables ([#35](https://github.com/layerai/orc/issues/35)) ([2e1b9d4](https://github.com/layerai/orc/commit/2e1b9d419b04957da37f4338ebcf4efd81cea426))
+
+
+### Bug Fixes
+
+* pass images that do not decode through conforming ([#31](https://github.com/layerai/orc/issues/31)) ([ed1bbc1](https://github.com/layerai/orc/commit/ed1bbc194dc8b35008c31638b2d6ed467d43de05))
+
 ## [0.5.0](https://github.com/layerai/orc/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
