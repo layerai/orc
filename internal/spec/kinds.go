@@ -109,7 +109,6 @@ type Entity struct {
 	Refs    Refs     `yaml:"refs"`
 	Palette []string `yaml:"palette"`
 	Prompt  string   `yaml:"prompt"`
-	Trained string   `yaml:"trained"`
 }
 
 // EntityTypes are the entity types a document may declare.
