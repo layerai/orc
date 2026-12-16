@@ -21,6 +21,7 @@ import (
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
@@ -219,7 +220,7 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 		r.opts.Progress(fmt.Sprintf("submitted %s (job %s)", n.ID, job))
 	}
 
-	outputs, err := r.wait(ctx, n, prov, job)
+	outputs, err := r.wait(ctx, prov, job)
 	if err != nil {
 		return r.jobFailed(n, job, err)
 	}
@@ -231,8 +232,7 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 // says is over leaves the lock, so the next build submits it again; any other
 // failure keeps it recorded for the next build to resume.
 func (r *runner) jobFailed(n *graph.Node, job string, err error) error {
-	var ended provider.Ended
-	if !errors.As(err, &ended) || !ended.JobEnded() {
+	if !jobs.IsEnded(err) {
 		return err
 	}
 
@@ -265,44 +265,28 @@ func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.P
 	return ""
 }
 
-// wait polls a job until it is done, waiting as the provider asks or with a
-// doubling interval.
-func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider, job string) ([]provider.Output, error) {
-	deadline := time.Now().Add(r.opts.JobTimeout)
-	interval := r.opts.PollInterval
+// wait polls a job until it is done, and returns its outputs.
+func (r *runner) wait(ctx context.Context, prov provider.Provider, job string) ([]provider.Output, error) {
+	var outputs []provider.Output
 
-	for {
-		var status *provider.Status
-		err := r.retry(ctx, func() (err error) {
-			status, err = prov.Poll(ctx, job)
-			return err
-		})
+	err := jobs.Wait(ctx, r.jobOptions(), job, func() (bool, time.Duration, error) {
+		status, err := prov.Poll(ctx, job)
 		if err != nil {
-			return nil, err
+			return false, 0, err
 		}
 
-		if status.State == provider.StateDone {
-			return status.Outputs, nil
-		}
-		if status.State != provider.StateRunning {
-			return nil, fmt.Errorf("job %s is in unknown state %q", job, status.State)
-		}
-
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("job %s did not finish within %s; it stays recorded, and the next build resumes it", job, r.opts.JobTimeout)
+		switch status.State {
+		case provider.StateDone:
+			outputs = status.Outputs
+			return true, 0, nil
+		case provider.StateRunning:
+			return false, time.Duration(status.PollAfterMS) * time.Millisecond, nil
 		}
 
-		wait := interval
-		if status.PollAfterMS > 0 {
-			wait = time.Duration(status.PollAfterMS) * time.Millisecond
-		} else {
-			interval = min(interval*2, r.opts.MaxPollInterval)
-		}
+		return false, 0, fmt.Errorf("job %s is in unknown state %q", job, status.State)
+	})
 
-		if err := sleep(ctx, wait); err != nil {
-			return nil, err
-		}
-	}
+	return outputs, err
 }
 
 // collect stores a provider's outputs and records the built node.
@@ -327,26 +311,17 @@ func (r *runner) collect(ctx context.Context, n *graph.Node, prov provider.Provi
 
 // retry runs fn, retrying errors the provider marks retryable.
 func (r *runner) retry(ctx context.Context, fn func() error) error {
-	delay := r.opts.RetryDelay
+	return jobs.Retry(ctx, r.jobOptions(), fn)
+}
 
-	for attempt := 0; ; attempt++ {
-		err := fn()
-
-		var retryable provider.Retryable
-		if err == nil || attempt >= r.opts.Retries || !errors.As(err, &retryable) || !retryable.Retryable() {
-			return err
-		}
-
-		wait := delay
-		if after := retryable.RetryAfter(); after > 0 {
-			wait = after
-		}
-		r.opts.Progress(fmt.Sprintf("retrying in %s: %v", wait, err))
-
-		if err := sleep(ctx, wait); err != nil {
-			return err
-		}
-		delay *= 2
+func (r *runner) jobOptions() jobs.Options {
+	return jobs.Options{
+		PollInterval:    r.opts.PollInterval,
+		MaxPollInterval: r.opts.MaxPollInterval,
+		Timeout:         r.opts.JobTimeout,
+		Retries:         r.opts.Retries,
+		RetryDelay:      r.opts.RetryDelay,
+		Progress:        r.opts.Progress,
 	}
 }
 
@@ -604,18 +579,4 @@ func (r *runner) retire() []string {
 	sort.Strings(retired)
 
 	return retired
-}
-
-// ---- Helpers ----
-
-func sleep(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
 }

@@ -167,7 +167,7 @@ func newBuildCmd() *cobra.Command {
 				return nil
 			}
 
-			if !yes && !confirm(cmd) {
+			if !yes && !confirm(cmd, "Build these outputs?") {
 				fmt.Fprintln(out, "Build canceled.")
 				return nil
 			}
@@ -206,8 +206,44 @@ func newBuildCmd() *cobra.Command {
 func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]provider.Provider, error) {
 	providers := map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}}
 
+	loaded, err := loadRouted(cmd, dir, p)
+	if err != nil {
+		return nil, err
+	}
+
+	for name, l := range loaded {
+		if pp, err := l.Provider(); err == nil {
+			providers[name] = pp
+		}
+	}
+
+	return providers, nil
+}
+
+// buildJudges returns the placeholder and every judge plugin the project
+// declares, after checking routes against what each plugin does.
+func buildJudges(cmd *cobra.Command, dir string, p *project.Project) (map[string]judge.Judge, error) {
+	judges := map[string]judge.Judge{project.PluginPlaceholder: judge.Placeholder{}}
+
+	loaded, err := loadRouted(cmd, dir, p)
+	if err != nil {
+		return nil, err
+	}
+
+	for name, l := range loaded {
+		if j, err := l.Judge(); err == nil {
+			judges[name] = j
+		}
+	}
+
+	return judges, nil
+}
+
+// loadRouted loads the project's plugins and checks its routes against what
+// each one says it does.
+func loadRouted(cmd *cobra.Command, dir string, p *project.Project) (map[string]*plugin.Loaded, error) {
 	if len(p.Spec.Plugins) == 0 {
-		return providers, nil
+		return nil, nil
 	}
 
 	loaded, err := loadPlugins(cmd.Context(), cmd, dir)
@@ -225,13 +261,7 @@ func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store ba
 		return nil, errFailed
 	}
 
-	for name, l := range loaded {
-		if pp, err := l.Provider(); err == nil {
-			providers[name] = pp
-		}
-	}
-
-	return providers, nil
+	return loaded, nil
 }
 
 // ---- lint ----
@@ -286,21 +316,55 @@ func newLintCmd() *cobra.Command {
 // ---- test ----
 
 func newTestCmd() *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+
+	cmd := &cobra.Command{
 		Use:   "test [dir]",
 		Short: "Run the project's tests on built deliverables, judging only cases that changed",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := projectDir(args)
 			out := cmd.OutOrStdout()
 
-			w, err := open(cmd, projectDir(args))
+			w, err := open(cmd, dir)
+			if err != nil {
+				return err
+			}
+			p := w.Project
+			store := backendFor(p)
+
+			plan, err := testrun.Plan(cmd.Context(), p, w.Graph, w.Lock, store)
+			if err != nil {
+				return err
+			}
+			if len(plan.Cases) == 0 {
+				fmt.Fprintln(out, "No tests.")
+				return nil
+			}
+
+			// A real judge spends money: say what it will judge, and ask.
+			due, resume := plan.Due()
+			if plan.Judge != project.PluginPlaceholder && due > 0 {
+				fmt.Fprintf(out, "%d cases to judge with %s", due, plan.Judge)
+				if resume > 0 {
+					fmt.Fprintf(out, ", and %d jobs to resume", resume)
+				}
+				fmt.Fprintln(out, ".")
+				if !yes && !confirm(cmd, "Judge these cases?") {
+					fmt.Fprintln(out, "Tests canceled.")
+					return nil
+				}
+			}
+
+			judges, err := buildJudges(cmd, dir, p)
 			if err != nil {
 				return err
 			}
 
-			report, err := testrun.Run(cmd.Context(), w.Project, w.Graph, w.Lock, testrun.Options{
-				Backend: backendFor(w.Project),
-				Judges:  map[string]judge.Judge{project.PluginPlaceholder: judge.Placeholder{}},
+			report, err := testrun.Run(cmd.Context(), p, w.Graph, w.Lock, testrun.Options{
+				Backend:  store,
+				Judges:   judges,
+				Progress: func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			})
 			if err != nil {
 				return err
@@ -312,12 +376,7 @@ func newTestCmd() *cobra.Command {
 				}
 			}
 
-			passed, failed, unbuilt := report.Counts()
-			if len(report.Cases) == 0 {
-				fmt.Fprintln(out, "No tests.")
-				return nil
-			}
-
+			passed, failed, unbuilt, standIns := report.Counts()
 			judged := 0
 			for _, c := range report.Cases {
 				if c.Status == testrun.Judged {
@@ -325,11 +384,15 @@ func newTestCmd() *cobra.Command {
 				}
 			}
 
-			fmt.Fprintf(out, "Tests: %d passed, %d failed, %d not built. Judged %d, reused %d from orc.lock.\n", passed, failed, unbuilt, judged, len(report.Cases)-judged-unbuilt)
+			fmt.Fprintf(out, "Tests: %d passed, %d failed, %d not built", passed, failed, unbuilt)
+			if standIns > 0 {
+				fmt.Fprintf(out, ", %d skipped as placeholder stand-ins", standIns)
+			}
+			fmt.Fprintf(out, ". Judged %d, reused %d from orc.lock.\n", judged, passed+failed-judged)
 			if unbuilt > 0 {
 				fmt.Fprintln(out, "Run orc build first: a test judges the current build of each output.")
 			}
-			if w.Project.Spec.Routes.Judge == project.PluginPlaceholder {
+			if p.Spec.Routes.Judge == project.PluginPlaceholder {
 				fmt.Fprintln(out, "Tests are routed to the placeholder judge, which passes every case without checking it.")
 			}
 
@@ -340,6 +403,10 @@ func newTestCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "judge without asking for confirmation")
+
+	return cmd
 }
 
 // describeCase prints the cases worth a line: failures, and outputs that are
@@ -348,7 +415,7 @@ func describeCase(c testrun.Case) string {
 	switch {
 	case c.Status == testrun.Unbuilt:
 		return fmt.Sprintf("  ? %s on %s: not built", c.Test, c.Output)
-	case !c.Result.Pass:
+	case c.Failed():
 		return fmt.Sprintf("  x %s on %s: %s", c.Test, c.Output, strings.Join(c.Result.Reasons, "; "))
 	}
 
@@ -361,8 +428,9 @@ func backendFor(p *project.Project) backend.Backend {
 	return backend.NewLocal(p.Root)
 }
 
-func confirm(cmd *cobra.Command) bool {
-	fmt.Fprint(cmd.OutOrStdout(), "\nBuild these outputs? Only 'yes' is accepted: ")
+// confirm asks a question and accepts only "yes".
+func confirm(cmd *cobra.Command, question string) bool {
+	fmt.Fprintf(cmd.OutOrStdout(), "\n%s Only 'yes' is accepted: ", question)
 
 	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 

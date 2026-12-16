@@ -169,9 +169,12 @@ Safe zones are not checked: that needs to know where text sits in a frame, which
 Placeholder stand-ins are skipped.
 
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
-value (`{ channel: paid }`, `{ target: meta.reels }`). The plugin `routes.judge` names gives each
+value (`{ channel: paid }`, `{ target: meta.reels }`). The judge `routes.judge` names gives each
 case a verdict, and `orc.lock` keeps it, so a case is judged again only when the test, the output
-or the judge changes.
+or the judge changes. A judge plugin gets the test, the entity it checks against, the built files
+and the target's spec, safe zone included. Judging runs as jobs, like builds: `orc test` says how
+many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
+its jobs. Outputs that are only placeholder stand-ins are never sent to a judge plugin.
 
 ## What works and what is next
 
@@ -185,11 +188,12 @@ or the judge changes.
 | Building with plugin providers: jobs, polling, resume after an interruption | Works |
 | Go SDK for plugins (`sdk/`) | Works |
 | The Layer plugin (`orc-plugin-layer`) | Next |
-| Publishers, judges, feeds, results, targets and backend plugins | Planned |
+| Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
+| Publishers, feeds, results, targets and backend plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |
-| Safe zones, checked by a judge | Planned |
+| Safe zones, checked by a judge | Works, given a judge that checks them |
 | Feed snapshots and change policies | Planned |
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Works |

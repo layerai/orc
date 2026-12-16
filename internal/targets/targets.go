@@ -43,40 +43,40 @@ var (
 
 // Spec is what one placement accepts.
 type Spec struct {
-	ID           string               `yaml:"id"`
-	Network      string               `yaml:"network"`
-	Placement    string               `yaml:"placement"`
-	Media        []string             `yaml:"media"`
-	AspectRatios []string             `yaml:"aspect_ratios"`
-	Size         []int                `yaml:"size"`
-	Duration     *Range               `yaml:"duration"`
-	MaxBytes     int64                `yaml:"max_bytes"`
-	SafeZone     *SafeZone            `yaml:"safe_zone"`
-	Text         map[string]TextLimit `yaml:"text"`
-	Verified     bool                 `yaml:"verified"`
-	Sources      []Source             `yaml:"sources"`
+	ID           string               `yaml:"id" json:"id"`
+	Network      string               `yaml:"network" json:"network,omitempty"`
+	Placement    string               `yaml:"placement" json:"placement,omitempty"`
+	Media        []string             `yaml:"media" json:"media"`
+	AspectRatios []string             `yaml:"aspect_ratios" json:"aspect_ratios,omitempty"`
+	Size         []int                `yaml:"size" json:"size,omitempty"`
+	Duration     *Range               `yaml:"duration" json:"duration,omitempty"`
+	MaxBytes     int64                `yaml:"max_bytes" json:"max_bytes,omitempty"`
+	SafeZone     *SafeZone            `yaml:"safe_zone" json:"safe_zone,omitempty"`
+	Text         map[string]TextLimit `yaml:"text" json:"text,omitempty"`
+	Verified     bool                 `yaml:"verified" json:"verified,omitempty"`
+	Sources      []Source             `yaml:"sources" json:"sources,omitempty"`
 
 	// Origin says where the spec came from: a pinned release or a project file.
-	Origin string `yaml:"-"`
+	Origin string `yaml:"-" json:"-"`
 
 	// File and Line locate a spec a project file holds; both are empty for a
 	// spec from a release.
-	File string `yaml:"-"`
-	Line int    `yaml:"-"`
+	File string `yaml:"-" json:"-"`
+	Line int    `yaml:"-" json:"-"`
 }
 
 // Range is an accepted length in seconds.
 type Range struct {
-	Min float64 `yaml:"min"`
-	Max float64 `yaml:"max"`
+	Min float64 `yaml:"min" json:"min,omitempty"`
+	Max float64 `yaml:"max" json:"max,omitempty"`
 }
 
 // SafeZone is the insets UI overlays cover, as fractions of the frame.
 type SafeZone struct {
-	Top    float64 `yaml:"top"`
-	Bottom float64 `yaml:"bottom"`
-	Left   float64 `yaml:"left"`
-	Right  float64 `yaml:"right"`
+	Top    float64 `yaml:"top" json:"top,omitempty"`
+	Bottom float64 `yaml:"bottom" json:"bottom,omitempty"`
+	Left   float64 `yaml:"left" json:"left,omitempty"`
+	Right  float64 `yaml:"right" json:"right,omitempty"`
 }
 
 // TextLimit is a text field's limits in characters. Hard is where the
@@ -84,9 +84,9 @@ type SafeZone struct {
 // FullWidth is what a full-width character (Chinese, Japanese, Korean) counts
 // as; 0 and 1 both count it as one.
 type TextLimit struct {
-	Hard      int `yaml:"hard"`
-	Truncates int `yaml:"truncates"`
-	FullWidth int `yaml:"full_width"`
+	Hard      int `yaml:"hard" json:"hard,omitempty"`
+	Truncates int `yaml:"truncates" json:"truncates,omitempty"`
+	FullWidth int `yaml:"full_width" json:"full_width,omitempty"`
 }
 
 // Length is how long text is by the limit's count.
@@ -127,8 +127,8 @@ func (l TextLimit) weight(r rune) int {
 
 // Source is a documentation page a verified spec was checked against.
 type Source struct {
-	URL     string `yaml:"url"`
-	Checked string `yaml:"checked"`
+	URL     string `yaml:"url" json:"url,omitempty"`
+	Checked string `yaml:"checked" json:"checked,omitempty"`
 }
 
 // Accepts reports whether the target takes a media kind.

@@ -42,6 +42,7 @@ const ProtocolVersion = "orc-plugin/v1"
 type Plugin struct {
 	Description Description
 	Provider    Provider
+	Judge       Judge
 }
 
 var registered *Plugin
