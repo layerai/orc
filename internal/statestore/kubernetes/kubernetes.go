@@ -1,32 +1,32 @@
-// Package kubernetes keeps the state in a ConfigMap, gzipped.
+// Package kubernetes keeps the state in a ConfigMap, gzipped, through the
+// Kubernetes API's REST interface.
 //
-// The ConfigMap's resourceVersion is the state's version: a write updates it
-// naming the resourceVersion it read, or creates it when there was none, so
-// the API server refuses the write when someone else wrote in between. The
-// state is one object, never split across several, so a write lands whole or
-// not at all; a state too large for one ConfigMap (1 MiB, compressed) needs
-// another store.
+// The ConfigMap's resourceVersion is the state's version: a write replaces
+// it naming the resourceVersion it read, or creates it when there was none,
+// so the API server refuses the write when someone else wrote in between.
+// The state is one object, never split across several, so a write lands
+// whole or not at all; a state too large for one ConfigMap (1 MiB,
+// compressed) needs another store.
 //
 // The cluster comes from the kubeconfig (config_path, else KUBECONFIG, else
-// ~/.kube/config), or from the pod's service account when orc runs in a
-// cluster.
+// ~/.kube/config), with tokens, client certificates or exec credential
+// plugins; or, when orc runs in a pod with no kubeconfig, from its service
+// account.
 package kubernetes
 
 import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
-
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
+	"net/http"
+	"net/url"
+	"regexp"
 
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/httpretry"
 )
 
 const (
@@ -41,6 +41,12 @@ const (
 	maxCompressed = 1000 * 1000
 
 	maxState = 256 << 20
+)
+
+var (
+	// A ConfigMap's name is a DNS subdomain; a namespace's, a DNS label.
+	subdomainPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+	labelPattern     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 )
 
 // Config is the kubernetes store's settings in project.yaml.
@@ -61,16 +67,14 @@ type Config struct {
 
 // Validate checks the settings.
 func (c *Config) Validate() error {
-	if c.Key == "" {
+	name := NamePrefix + c.Key
+	switch {
+	case c.Key == "":
 		return fmt.Errorf("key is required: it names the ConfigMap %s<key>", NamePrefix)
-	}
-	if errs := validation.IsDNS1123Subdomain(NamePrefix + c.Key); len(errs) > 0 {
-		return fmt.Errorf("key %q does not make a valid ConfigMap name: %s", c.Key, errs[0])
-	}
-	if c.Namespace != "" {
-		if errs := validation.IsDNS1123Label(c.Namespace); len(errs) > 0 {
-			return fmt.Errorf("namespace %q: %s", c.Namespace, errs[0])
-		}
+	case len(name) > 253 || !subdomainPattern.MatchString(name):
+		return fmt.Errorf("key %q does not make a valid ConfigMap name: use lowercase letters, digits, dashes and dots", c.Key)
+	case c.Namespace != "" && (len(c.Namespace) > 63 || !labelPattern.MatchString(c.Namespace)):
+		return fmt.Errorf("namespace %q must be lowercase letters, digits and -", c.Namespace)
 	}
 
 	return nil
@@ -78,7 +82,7 @@ func (c *Config) Validate() error {
 
 // Store keeps the state in one ConfigMap.
 type Store struct {
-	client    kubernetes.Interface
+	cluster   *cluster
 	namespace string
 	name      string
 }
@@ -86,64 +90,71 @@ type Store struct {
 // Open returns the store for the settings, reaching the cluster the
 // kubeconfig names. configPath is resolved by the caller.
 func Open(c *Config, configPath string) (*Store, error) {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if configPath != "" {
-		rules.ExplicitPath = configPath
-	}
-	clientConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: c.Context})
-
-	rest, err := clientConfig.ClientConfig()
-	if err != nil {
-		return nil, fmt.Errorf("the kubeconfig: %w", err)
-	}
-	client, err := kubernetes.NewForConfig(rest)
+	cl, err := loadCluster(configPath, c.Context)
 	if err != nil {
 		return nil, err
 	}
 
 	namespace := c.Namespace
 	if namespace == "" {
-		if namespace, _, err = clientConfig.Namespace(); err != nil {
-			return nil, fmt.Errorf("the kubeconfig's namespace: %w", err)
-		}
-	}
-
-	return New(c, client, namespace), nil
-}
-
-// New returns the store for the settings, through client.
-func New(c *Config, client kubernetes.Interface, namespace string) *Store {
-	if c.Namespace != "" {
-		namespace = c.Namespace
+		namespace = cl.namespace
 	}
 	if namespace == "" {
-		namespace = metav1.NamespaceDefault
+		namespace = "default"
 	}
 
-	return &Store{client: client, namespace: namespace, name: NamePrefix + c.Key}
+	return &Store{cluster: cl, namespace: namespace, name: NamePrefix + c.Key}, nil
 }
 
 func (s *Store) String() string {
 	return "configmap/" + s.name + " in namespace " + s.namespace
 }
 
+// configMap is the part of a ConfigMap the store reads and writes.
+type configMap struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Metadata   struct {
+		Name            string            `json:"name"`
+		Namespace       string            `json:"namespace"`
+		ResourceVersion string            `json:"resourceVersion,omitempty"`
+		Labels          map[string]string `json:"labels,omitempty"`
+	} `json:"metadata"`
+	BinaryData map[string][]byte `json:"binaryData,omitempty"`
+}
+
+// status is the API server's description of a failed call.
+type status struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
 func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, s.name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil, "", nil
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("reading %s: %w", s, err)
+	var cm configMap
+	found := true
+
+	err := s.do(ctx, http.MethodGet, s.path(true), nil, func(resp *http.Response) error {
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			found = false
+			return nil
+		case http.StatusOK:
+			return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&cm)
+		}
+		return fmt.Errorf("reading %s: %w", s, failed(resp))
+	})
+	if err != nil || !found {
+		return nil, "", err
 	}
 
 	// The resourceVersion comes with the data, so the two always match.
-	if cm.ResourceVersion == "" {
+	if cm.Metadata.ResourceVersion == "" {
 		return nil, "", fmt.Errorf("reading %s: it has no resourceVersion", s)
 	}
 
-	compressed, ok := cm.BinaryData[DataKey]
-	if !ok || len(compressed) == 0 {
-		return []byte{}, cm.ResourceVersion, nil
+	compressed := cm.BinaryData[DataKey]
+	if len(compressed) == 0 {
+		return []byte{}, cm.Metadata.ResourceVersion, nil
 	}
 
 	data, err := gunzip(compressed)
@@ -151,7 +162,7 @@ func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("reading %s: %w", s, err)
 	}
 
-	return data, cm.ResourceVersion, nil
+	return data, cm.Metadata.ResourceVersion, nil
 }
 
 func (s *Store) Write(ctx context.Context, data []byte, version string) (string, error) {
@@ -163,34 +174,101 @@ func (s *Store) Write(ctx context.Context, data []byte, version string) (string,
 		return "", fmt.Errorf("writing %s: the state is %d bytes gzipped, more than a ConfigMap holds; keep it in another store", s, len(compressed))
 	}
 
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            s.name,
-			Namespace:       s.namespace,
-			ResourceVersion: version,
-			Labels:          map[string]string{"app.kubernetes.io/managed-by": "orc"},
-		},
-		BinaryData: map[string][]byte{DataKey: compressed},
+	cm := configMap{APIVersion: "v1", Kind: "ConfigMap", BinaryData: map[string][]byte{DataKey: compressed}}
+	cm.Metadata.Name, cm.Metadata.Namespace, cm.Metadata.ResourceVersion = s.name, s.namespace, version
+	cm.Metadata.Labels = map[string]string{"app.kubernetes.io/managed-by": "orc"}
+	body, err := json.Marshal(cm)
+	if err != nil {
+		return "", err
 	}
 
-	configMaps := s.client.CoreV1().ConfigMaps(s.namespace)
-	var out *corev1.ConfigMap
-	if version == "" {
-		out, err = configMaps.Create(ctx, cm, metav1.CreateOptions{})
-	} else {
-		out, err = configMaps.Update(ctx, cm, metav1.UpdateOptions{})
+	// Creating is a POST to the collection; replacing, a PUT naming the
+	// resourceVersion read.
+	method, path := http.MethodPost, s.path(false)
+	if version != "" {
+		method, path = http.MethodPut, s.path(true)
 	}
 
-	switch {
-	case apierrors.IsAlreadyExists(err), apierrors.IsConflict(err), version != "" && apierrors.IsNotFound(err):
-		return "", state.ErrConflict
-	case err != nil:
-		return "", fmt.Errorf("writing %s: %w", s, err)
-	case out.ResourceVersion == "":
+	var written configMap
+	err = s.do(ctx, method, path, body, func(resp *http.Response) error {
+		switch {
+		case resp.StatusCode == http.StatusConflict:
+			// AlreadyExists on a create, Conflict on a replace.
+			return state.ErrConflict
+		case resp.StatusCode == http.StatusNotFound && version != "":
+			// Deleted since it was read.
+			return state.ErrConflict
+		case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated:
+			return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&written)
+		}
+		return fmt.Errorf("writing %s: %w", s, failed(resp))
+	})
+	if err != nil {
+		return "", err
+	}
+	if written.Metadata.ResourceVersion == "" {
 		return "", fmt.Errorf("writing %s: the API server sent no resourceVersion", s)
 	}
 
-	return out.ResourceVersion, nil
+	return written.Metadata.ResourceVersion, nil
+}
+
+func (s *Store) path(withName bool) string {
+	p := "/api/v1/namespaces/" + url.PathEscape(s.namespace) + "/configmaps"
+	if withName {
+		p += "/" + url.PathEscape(s.name)
+	}
+
+	return p
+}
+
+// do sends a request to the API server. A credential plugin's token the
+// server refuses is dropped and the request sent once more with a fresh one.
+func (s *Store) do(ctx context.Context, method, path string, body []byte, handle func(*http.Response) error) error {
+	refused := false
+
+	for {
+		err := httpretry.Do(ctx, s.cluster.client, func() (*http.Request, error) {
+			var r io.Reader
+			if body != nil {
+				r = bytes.NewReader(body)
+			}
+			req, err := http.NewRequestWithContext(ctx, method, s.cluster.server+path, r)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Accept", "application/json")
+			if body != nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			return req, s.cluster.auth.apply(ctx, req)
+		}, func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusUnauthorized {
+				refused = true
+				return fmt.Errorf("%s %s: the API server refused the credentials: %w", method, path, failed(resp))
+			}
+			refused = false
+			return handle(resp)
+		})
+
+		if refused && s.cluster.auth.invalidate() {
+			refused = false
+			continue
+		}
+
+		return err
+	}
+}
+
+// failed describes an unexpected response, with the API server's reason.
+func failed(resp *http.Response) error {
+	var st status
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if json.Unmarshal(data, &st) == nil && st.Message != "" {
+		return fmt.Errorf("%s: %s", resp.Status, st.Message)
+	}
+
+	return fmt.Errorf("%s: %s", resp.Status, bytes.TrimSpace(data))
 }
 
 func gzipped(data []byte) ([]byte, error) {
@@ -213,13 +291,5 @@ func gunzip(compressed []byte) ([]byte, error) {
 	}
 	defer func() { _ = r.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(r, maxState+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxState {
-		return nil, fmt.Errorf("the state is larger than %d bytes", maxState)
-	}
-
-	return data, nil
+	return httpretry.ReadLimited(r, maxState)
 }

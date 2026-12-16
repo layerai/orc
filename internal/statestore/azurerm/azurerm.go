@@ -1,41 +1,39 @@
 // Package azurerm keeps the state as a block blob in an Azure Storage
-// container.
+// container, through the Blob service's REST API.
 //
 // The blob's ETag is the state's version: a write carries If-Match, or
 // If-None-Match: * when there is no blob yet, so Azure refuses it when
-// someone else wrote in between. Credentials come from the environment: a
-// SAS token (AZURE_STORAGE_SAS_TOKEN or ARM_SAS_TOKEN), an account key
-// (AZURE_STORAGE_KEY or ARM_ACCESS_KEY), or else Microsoft Entra ID through
-// the Azure SDK's default chain (environment, workload identity, managed
-// identity, the Azure CLI).
+// someone else wrote in between. A write is one Put Blob, so the blob is
+// replaced whole or not at all.
+//
+// Credentials come from the environment, tried in this order: a SAS token
+// (AZURE_STORAGE_SAS_TOKEN, or Terraform's ARM_SAS_TOKEN), an account key
+// (AZURE_STORAGE_KEY or ARM_ACCESS_KEY), then a Microsoft Entra ID token
+// (see entra.go).
 package azurerm
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
-
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
+	"time"
 
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/httpretry"
 )
+
+// apiVersion is the Blob service version every request asks for.
+const apiVersion = "2026-12-06"
 
 const maxState = 256 << 20
 
-// The environment variables that hold credentials, in the order they are
-// tried. Each pair is Azure's own name, then Terraform's.
+// The environment variables that hold credentials, Azure's own name first,
+// then Terraform's.
 var (
 	envSAS = []string{"AZURE_STORAGE_SAS_TOKEN", "ARM_SAS_TOKEN"}
 	envKey = []string{"AZURE_STORAGE_KEY", "ARM_ACCESS_KEY"}
@@ -75,47 +73,75 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// authorizer signs a request.
+type authorizer func(ctx context.Context, req *http.Request) error
+
 // Store keeps the state in one blob.
 type Store struct {
-	cfg    Config
-	client *blockblob.Client
+	cfg       Config
+	url       string
+	client    *http.Client
+	authorize authorizer
+	now       func() time.Time
 }
 
 // Open returns the store for the settings, with credentials from the
 // environment.
 func Open(_ context.Context, c *Config) (*Store, error) {
+	s := New(c, http.DefaultClient)
+
+	switch {
+	case env(envSAS) != "":
+		sas, err := url.ParseQuery(strings.TrimPrefix(env(envSAS), "?"))
+		if err != nil {
+			return nil, fmt.Errorf("the SAS token: %w", err)
+		}
+		s.authorize = func(_ context.Context, req *http.Request) error {
+			q := req.URL.Query()
+			for k, v := range sas {
+				q[k] = v
+			}
+			req.URL.RawQuery = q.Encode()
+			return nil
+		}
+
+	case env(envKey) != "":
+		auth, err := sharedKey(c.StorageAccount, env(envKey))
+		if err != nil {
+			return nil, err
+		}
+		s.authorize = auth
+
+	default:
+		tokens := newEntraTokens(http.DefaultClient)
+		s.authorize = func(ctx context.Context, req *http.Request) error {
+			token, err := tokens.token(ctx)
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			return nil
+		}
+	}
+
+	return s, nil
+}
+
+// New returns the store for the settings, sending unauthenticated requests
+// through client until an authorizer is set.
+func New(c *Config, client *http.Client) *Store {
 	endpoint := c.Endpoint
 	if endpoint == "" {
 		endpoint = "https://" + c.StorageAccount + ".blob.core.windows.net"
 	}
-	blobURL := strings.TrimSuffix(endpoint, "/") + "/" + url.PathEscape(c.Container) + "/" + escapeKey(c.Key)
 
-	var client *blockblob.Client
-	var err error
-
-	switch {
-	case env(envSAS) != "":
-		client, err = blockblob.NewClientWithNoCredential(blobURL+"?"+strings.TrimPrefix(env(envSAS), "?"), nil)
-
-	case env(envKey) != "":
-		cred, kerr := blob.NewSharedKeyCredential(c.StorageAccount, env(envKey))
-		if kerr != nil {
-			return nil, fmt.Errorf("the storage account key: %w", kerr)
-		}
-		client, err = blockblob.NewClientWithSharedKeyCredential(blobURL, cred, nil)
-
-	default:
-		cred, cerr := azidentity.NewDefaultAzureCredential(nil)
-		if cerr != nil {
-			return nil, fmt.Errorf("finding Azure credentials: %w", cerr)
-		}
-		client, err = blockblob.NewClient(blobURL, cred, nil)
+	return &Store{
+		cfg:       *c,
+		url:       strings.TrimSuffix(endpoint, "/") + "/" + url.PathEscape(c.Container) + "/" + escapeKey(c.Key),
+		client:    client,
+		authorize: func(context.Context, *http.Request) error { return nil },
+		now:       time.Now,
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	return &Store{cfg: *c, client: client}, nil
 }
 
 func (s *Store) String() string {
@@ -123,62 +149,107 @@ func (s *Store) String() string {
 }
 
 func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
-	resp, err := s.client.DownloadStream(ctx, nil)
-	if bloberror.HasCode(err, bloberror.BlobNotFound) {
-		return nil, "", nil
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("reading %s: %w", s, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
+	var data []byte
+	var etag string
 
-	// The ETag comes with the bytes, so the two always match.
-	if resp.ETag == nil || *resp.ETag == "" {
-		return nil, "", fmt.Errorf("reading %s: Azure sent no ETag", s)
-	}
+	err := httpretry.Do(ctx, s.client, func() (*http.Request, error) {
+		return s.request(ctx, http.MethodGet, nil)
+	}, func(resp *http.Response) error {
+		switch {
+		case resp.StatusCode == http.StatusNotFound && resp.Header.Get("x-ms-error-code") == "BlobNotFound":
+			data, etag = nil, ""
+			return nil
+		case resp.StatusCode != http.StatusOK:
+			return fmt.Errorf("reading %s: %w", s, httpretry.Failed(resp))
+		}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxState+1))
-	if err != nil {
-		return nil, "", fmt.Errorf("reading %s: %w", s, err)
-	}
-	if len(data) > maxState {
-		return nil, "", fmt.Errorf("%s is larger than %d bytes", s, maxState)
-	}
+		// The ETag comes with the bytes, so the two always match.
+		etag = resp.Header.Get("ETag")
+		if etag == "" {
+			return fmt.Errorf("reading %s: Azure sent no ETag", s)
+		}
 
-	return data, string(*resp.ETag), nil
+		b, err := httpretry.ReadLimited(resp.Body, maxState)
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", s, err)
+		}
+		data = b
+
+		return nil
+	})
+
+	return data, etag, err
 }
 
 func (s *Store) Write(ctx context.Context, data []byte, version string) (string, error) {
-	cond := &blob.ModifiedAccessConditions{}
-	if version == "" {
-		cond.IfNoneMatch = to(azcore.ETagAny)
-	} else {
-		cond.IfMatch = to(azcore.ETag(version))
+	var etag string
+
+	err := httpretry.Do(ctx, s.client, func() (*http.Request, error) {
+		req, err := s.request(ctx, http.MethodPut, data)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("x-ms-blob-type", "BlockBlob")
+		req.Header.Set("x-ms-blob-content-type", "application/json")
+		if version == "" {
+			req.Header.Set("If-None-Match", "*")
+		} else {
+			req.Header.Set("If-Match", version)
+		}
+		return req, s.authorize(ctx, req)
+	}, func(resp *http.Response) error {
+		code := resp.Header.Get("x-ms-error-code")
+		switch {
+		case resp.StatusCode == http.StatusPreconditionFailed && code == "ConditionNotMet",
+			resp.StatusCode == http.StatusConflict && code == "BlobAlreadyExists":
+			return state.ErrConflict
+		case resp.StatusCode == http.StatusPreconditionFailed:
+			// A lease, such as one Terraform took, refuses the write with
+			// 412 too, but no read will settle it.
+			return fmt.Errorf("writing %s: %s; is the blob leased?", s, code)
+		case resp.StatusCode != http.StatusCreated:
+			return fmt.Errorf("writing %s: %w", s, httpretry.Failed(resp))
+		}
+
+		etag = resp.Header.Get("ETag")
+		if etag == "" {
+			return fmt.Errorf("writing %s: Azure sent no ETag", s)
+		}
+
+		return nil
+	})
+
+	return etag, err
+}
+
+// request builds a request with the headers every Blob call carries. A GET
+// is authorized here; a PUT after its own headers are set, since a shared
+// key signs them.
+func (s *Store) request(ctx context.Context, method string, body []byte) (*http.Request, error) {
+	var r *bytes.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
 	}
 
-	// One Put Blob call, so the blob is replaced whole or not at all.
-	resp, err := s.client.Upload(ctx, streaming.NopCloser(bytes.NewReader(data)), &blockblob.UploadOptions{
-		HTTPHeaders:      &blob.HTTPHeaders{BlobContentType: to("application/json")},
-		AccessConditions: &blob.AccessConditions{ModifiedAccessConditions: cond},
-	})
-	if bloberror.HasCode(err, bloberror.ConditionNotMet, bloberror.BlobAlreadyExists) {
-		return "", state.ErrConflict
+	var req *http.Request
+	var err error
+	if r != nil {
+		req, err = http.NewRequestWithContext(ctx, method, s.url, r)
+	} else {
+		req, err = http.NewRequestWithContext(ctx, method, s.url, nil)
 	}
 	if err != nil {
-		var re *azcore.ResponseError
-		if errors.As(err, &re) && re.StatusCode == http.StatusPreconditionFailed {
-			// A lease, such as one Terraform took, refuses the write
-			// with 412 too, but no read will settle it.
-			return "", fmt.Errorf("writing %s: %s; is the blob leased?", s, re.ErrorCode)
-		}
-		return "", fmt.Errorf("writing %s: %w", s, err)
+		return nil, err
 	}
 
-	if resp.ETag == nil || *resp.ETag == "" {
-		return "", fmt.Errorf("writing %s: Azure sent no ETag", s)
+	req.Header.Set("x-ms-date", s.now().UTC().Format(http.TimeFormat))
+	req.Header.Set("x-ms-version", apiVersion)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/octet-stream")
+		return req, nil
 	}
 
-	return string(*resp.ETag), nil
+	return req, s.authorize(ctx, req)
 }
 
 // escapeKey escapes each segment of a blob name, keeping its slashes.
@@ -199,8 +270,4 @@ func env(names []string) string {
 	}
 
 	return ""
-}
-
-func to[T any](v T) *T {
-	return &v
 }

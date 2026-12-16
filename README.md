@@ -132,9 +132,9 @@ State stores are built into `orc`, not plugins:
 | `local` | `path` (default `.orc/state.json`) | none |
 | `s3` | `bucket`, `key`, `region`, `profile`, `endpoint`, `use_path_style`, `kms_key_id` | the AWS SDK chain: `AWS_*` variables, shared config, SSO, instance roles |
 | `gcs` | `bucket`, `key`, `kms_key` | Application Default Credentials; `STORAGE_EMULATOR_HOST` for an emulator |
-| `azurerm` | `storage_account`, `container`, `key`, `endpoint` | `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_KEY` (or Terraform's `ARM_*`), else Microsoft Entra ID |
+| `azurerm` | `storage_account`, `container`, `key`, `endpoint` | `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_KEY` (or Terraform's `ARM_*`), else Microsoft Entra ID: a service principal (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`), workload identity (`AZURE_FEDERATED_TOKEN_FILE`), `az login`, or a managed identity |
 | `pg` | `key`, `conn_str` (no password), `schema` (default `orc_state`), `skip_table_creation` | `PG_CONN_STR`, `PGPASSWORD`, `~/.pgpass` and the other libpq variables |
-| `kubernetes` | `key` (ConfigMap `orc-state-<key>`), `namespace`, `config_path`, `context` | the kubeconfig, or the pod's service account |
+| `kubernetes` | `key` (ConfigMap `orc-state-<key>`), `namespace`, `config_path`, `context` | the kubeconfig (tokens, client certificates, exec plugins such as EKS's, GKE's and AKS's), or the pod's service account |
 | `http` | `address` | `ORC_STATE_HTTP_TOKEN`, or `ORC_STATE_HTTP_USERNAME` and `ORC_STATE_HTTP_PASSWORD` |
 
 Settings say where the state is; secrets stay in the environment. `orc` rejects a password in

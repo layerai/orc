@@ -14,16 +14,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"golang.org/x/oauth2/google"
 
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/httpretry"
 )
 
 // EnvEmulator names an emulator's host, the variable Google's own clients
@@ -34,7 +33,6 @@ const (
 	defaultEndpoint = "https://storage.googleapis.com"
 	scope           = "https://www.googleapis.com/auth/devstorage.read_write"
 	maxState        = 256 << 20
-	tries           = 4
 )
 
 // Config is the gcs store's settings in project.yaml.
@@ -104,7 +102,7 @@ func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
 	var data []byte
 	var generation string
 
-	err := s.do(ctx, func() (*http.Request, error) {
+	err := httpretry.Do(ctx, s.client, func() (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	}, func(resp *http.Response) error {
 		switch resp.StatusCode {
@@ -113,7 +111,7 @@ func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
 			return nil
 		case http.StatusOK:
 		default:
-			return failed(resp)
+			return httpretry.Failed(resp)
 		}
 
 		// The generation comes with the bytes, so the two always match.
@@ -122,12 +120,9 @@ func (s *Store) Read(ctx context.Context) ([]byte, string, error) {
 			return fmt.Errorf("reading %s: GCS sent no generation", s)
 		}
 
-		b, err := io.ReadAll(io.LimitReader(resp.Body, maxState+1))
+		b, err := httpretry.ReadLimited(resp.Body, maxState)
 		if err != nil {
-			return err
-		}
-		if len(b) > maxState {
-			return fmt.Errorf("%s is larger than %d bytes", s, maxState)
+			return fmt.Errorf("reading %s: %w", s, err)
 		}
 		data = b
 
@@ -153,10 +148,7 @@ func (s *Store) Write(ctx context.Context, data []byte, version string) (string,
 
 	var generation string
 
-	// A write is safe to retry: it lands only over the generation it names,
-	// so a retry of one that already landed fails as a conflict, and the
-	// state's merge makes it again harmlessly.
-	err := s.do(ctx, func() (*http.Request, error) {
+	err := httpretry.Do(ctx, s.client, func() (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(data))
 		if err != nil {
 			return nil, err
@@ -169,7 +161,7 @@ func (s *Store) Write(ctx context.Context, data []byte, version string) (string,
 			return state.ErrConflict
 		case http.StatusOK:
 		default:
-			return failed(resp)
+			return httpretry.Failed(resp)
 		}
 
 		var obj struct {
@@ -187,48 +179,4 @@ func (s *Store) Write(ctx context.Context, data []byte, version string) (string,
 	})
 
 	return generation, err
-}
-
-// do sends a request, retrying network errors, 429 and 5xx with backoff.
-func (s *Store) do(ctx context.Context, newReq func() (*http.Request, error), handle func(*http.Response) error) error {
-	wait := 200 * time.Millisecond
-
-	for try := 1; ; try++ {
-		req, err := newReq()
-		if err != nil {
-			return err
-		}
-
-		resp, err := s.client.Do(req)
-		if err == nil && !retryable(resp.StatusCode) {
-			defer func() { _ = resp.Body.Close() }()
-			return handle(resp)
-		}
-
-		if err == nil {
-			err = failed(resp)
-			_ = resp.Body.Close()
-		}
-		if try == tries || ctx.Err() != nil {
-			return err
-		}
-
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		case <-t.C:
-		}
-		wait *= 2
-	}
-}
-
-func retryable(status int) bool {
-	return status == http.StatusTooManyRequests || status >= 500
-}
-
-func failed(resp *http.Response) error {
-	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	return fmt.Errorf("%s %s: %s: %s", resp.Request.Method, resp.Request.URL.Path, resp.Status, bytes.TrimSpace(msg))
 }
