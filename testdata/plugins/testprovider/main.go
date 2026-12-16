@@ -3,6 +3,10 @@
 // through orc, asking the media server for the route's model when there is
 // one; test.async returns a job that finishes after the configured
 // delay with an output URL orc downloads.
+//
+// It treats its inputs as a service would: it "uploads" each input file
+// and "makes" a resource for each input node, reporting their IDs, and logs
+// when orc passes an ID back instead, so tests see the IDs round-trip.
 package main
 
 import (
@@ -47,20 +51,53 @@ func mediaURL(node, model string) string {
 }
 
 func (provider) Submit(req sdk.Request) (*sdk.Submission, error) {
+	made := resources(req)
+
 	switch req.Recipe {
 	case "test.sync":
 		stored, err := sdk.StoreFetch(mediaURL(req.Node, req.Model), "")
 		if err != nil {
 			return nil, err
 		}
-		return &sdk.Submission{Outputs: []sdk.Output{{Ref: stored.Ref, MediaType: stored.MediaType}}}, nil
+		return &sdk.Submission{Outputs: []sdk.Output{{Ref: stored.Ref, MediaType: stored.MediaType}}, Resources: made}, nil
 
 	case "test.async":
 		sdk.Log("info", "submitted "+req.Node)
-		return &sdk.Submission{Job: fmt.Sprintf("%d|%s", time.Now().UnixMilli(), req.Node)}, nil
+		return &sdk.Submission{Job: fmt.Sprintf("%d|%s", time.Now().UnixMilli(), req.Node), Resources: made}, nil
 	}
 
 	return nil, sdk.Errorf(sdk.CodeInvalidInput, "unknown recipe %s", req.Recipe)
+}
+
+// resources reuses the IDs orc passes for the inputs and their files, and
+// makes the ones it lacks. An input's resource is keyed by its files, so new
+// files make a new one.
+func resources(req sdk.Request) []sdk.Resource {
+	var made []sdk.Resource
+
+	for _, in := range req.Inputs {
+		var key strings.Builder
+		for _, f := range in.Files {
+			key.WriteString(f.Ref)
+			if f.ID != "" {
+				sdk.Log("info", fmt.Sprintf("reused file %s for %s", f.ID, f.Ref))
+				continue
+			}
+			id := "file-" + strings.TrimPrefix(f.Ref, "sha256:")[:12]
+			sdk.Log("info", fmt.Sprintf("uploaded %s as %s", f.Ref, id))
+			made = append(made, sdk.Resource{Of: f.Ref, ID: id})
+		}
+
+		if in.Resource != nil && in.Resource.Key == key.String() {
+			sdk.Log("info", fmt.Sprintf("reused resource %s for %s", in.Resource.ID, in.Node))
+			continue
+		}
+		id := fmt.Sprintf("res-%s-%d", in.Node, time.Now().UnixNano())
+		sdk.Log("info", fmt.Sprintf("made resource %s for %s", id, in.Node))
+		made = append(made, sdk.Resource{Of: in.Node, Key: key.String(), ID: id})
+	}
+
+	return made
 }
 
 // Poll is stateless: the job ID carries the submit time and the node.

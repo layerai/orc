@@ -8,6 +8,8 @@
   `metadata`/`spec` nesting, and no text templating inside YAML.
 - A node's hash must cover everything that changes its output, and nothing that does not
   (labels, `expires_with` and `publish_with` stay out).
+- Plugins never rely on their service storing ORC's names or keys. A plugin reports the IDs of
+  what it makes as resources; orc keeps them in the state and passes them back in requests.
 - Plugins reach the outside world only through orc's host functions, which enforce the
   permissions approved in `orc.lock`. Never give a plugin Extism's own HTTP or filesystem access,
   and never pass it a secret.

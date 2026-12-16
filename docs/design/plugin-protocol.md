@@ -271,9 +271,13 @@ to send and fetch them, and `orc` streams the data itself:
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `backend_has` | `{ "refs" }` | `{ "files": [{ "ref", "size", "media_type" }] }` for the refs the storage holds; the rest are left out |
-| `backend_put_url` | `{ "ref", "size", "media_type" }` | `{ "url", "method", "headers", "credential" }` for an upload `orc` performs, with the file as the body |
-| `backend_get_url` | `{ "ref" }` | `{ "url", "headers", "credential" }` for a download `orc` performs; `not_found` for a ref the storage does not hold |
+| `backend_has` | `{ "files": [{ "ref", "id" }] }` | `{ "files": [{ "ref", "size", "media_type", "id" }] }` for the files the storage holds; the rest are left out |
+| `backend_put_url` | `{ "ref", "size", "media_type" }` | `{ "url", "method", "headers", "credential", "id" }` for an upload `orc` performs, with the file as the body; `id` is the file's ID on the storage |
+| `backend_get_url` | `{ "ref", "id" }` | `{ "url", "headers", "credential" }` for a download `orc` performs; `not_found` for a file the storage does not hold |
+
+`id` is the storage's ID for a file, kept in the state as a [resource](#resources) of the ref:
+`orc` records the one `backend_put_url` returns once the upload succeeds, and passes it back on
+every later call. A file `backend_has` leaves out loses its ID, and the next build uploads it again.
 
 `orc` makes these requests itself, under the same rules as `orc_http`: the host must be among the
 plugin's approved hosts, redirects too, and `credential`, when set, names an approved credential
@@ -292,6 +296,38 @@ The local backend is built into `orc`. The state, which records what each output
 is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
 Blob, Postgres, Kubernetes or HTTP), never in a plugin, because a store that loses or tears a
 write loses what everyone built.
+
+## Resources
+
+A plugin never relies on its service to store ORC's names or keys for it. When it makes something
+on its service for a thing `orc` knows, it reports the ID, and `orc` passes the ID back whenever
+that thing is in a later request. A reference set made for an entity, a file uploaded for a stored
+output, an asset made for a deliverable: each is a resource.
+
+```json
+"resources": [
+  { "of": "entity.yeti", "key": "3f2a9c01b7de", "id": "44444444-..." },
+  { "of": "sha256:ab12...", "id": "22222222-..." }
+]
+```
+
+- **Reporting.** `provider_submit`, `provider_poll`, `judge_submit`, `judge_poll`,
+  `publisher_publish` and `publisher_poll` may answer with `resources`. `of` names the thing: a
+  node of the request (the node built, judged or published, and the nodes it is made from) or a
+  stored file, `sha256:<hex>`. A report about anything else, or one without an `id`, fails the
+  call and nothing of it is recorded. The backend reports a file's ID in `backend_put_url`'s `id`.
+- **Keeping.** `orc` keeps resources in the state under the thing and the plugin's name in
+  `project.yaml`, so a plugin only ever sees its own. They are in no hash: losing them rebuilds
+  nothing. They leave the state with the node they belong to.
+- **Passing back.** Every input carries `resource: { "key", "id" }` when the plugin reported one
+  for its node, every file in `files` its `id`, a judged entity its `resource`.
+- **`key`** is the plugin's own version of the thing, which `orc` keeps and never reads. A plugin
+  that would now make the resource differently (the entity's images changed) compares keys and
+  makes a new one; a change it does not care about (the entity's prompt) keeps the old one.
+- **Stale IDs.** An ID can go stale: the resource was deleted on the service, or the plugin's
+  config now points at another account. The plugin makes the resource again and reports the new
+  ID, which replaces the old one. Two builds that make the same resource at once end with two, and
+  the last report wins: the cost of not asking the service to deduplicate.
 
 ## Host functions
 

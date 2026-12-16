@@ -164,6 +164,16 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 		t.Fatal("the build recorded no outputs")
 	}
 
+	// The state keeps the plugin's ID for each output; downloads below pass
+	// it back, and the test backend refuses any other.
+	for _, entry := range st.Nodes {
+		for _, ref := range entry.Outputs {
+			if r, ok := st.Resource(ref, "store"); !ok || r.ID != "obj-"+ref[7:19] {
+				t.Errorf("%s has ID %+v, %v", ref, r, ok)
+			}
+		}
+	}
+
 	// A machine without the local copies reads the outputs from the
 	// backend, once each, and keeps them.
 	if err := os.RemoveAll(filepath.Join(root, backend.StoreDir)); err != nil {
@@ -217,5 +227,36 @@ func TestBackendPluginNeedsItsCredential(t *testing.T) {
 	_, stderr, err := run(t, "", "build", "--yes", root)
 	if err == nil || !strings.Contains(err.Error()+stderr, `credential "store" is not set`) {
 		t.Fatalf("build without the store credential: err = %v\n%s", err, stderr)
+	}
+}
+
+func TestAFileTheStorageLostIsUploadedAgain(t *testing.T) {
+	root, store := backendProject(t)
+	if _, _, err := run(t, "", "build", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// The storage loses everything; the state still names the files.
+	store.mu.Lock()
+	store.objects = map[string][]byte{}
+	puts := store.puts
+	store.mu.Unlock()
+
+	assets := strings.Replace(readFile(t, root, "assets.yaml"), "recipe: test.sync\n", "recipe: test.sync\nprompt: a new prompt\n", 1)
+	testutil.Write(t, root, "assets.yaml", assets)
+	if out, stderr, err := run(t, "", "build", "--yes", root); err != nil {
+		t.Fatalf("rebuild: %v\n%s%s", err, out, stderr)
+	}
+
+	st := readState(t, root)
+	for id, entry := range st.Nodes {
+		for _, ref := range entry.Outputs {
+			if !store.holds(ref) {
+				t.Errorf("%s output %s was not uploaded again", id, ref)
+			}
+		}
+	}
+	if store.puts == puts {
+		t.Error("nothing was uploaded again")
 	}
 }

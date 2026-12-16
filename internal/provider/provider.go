@@ -7,7 +7,11 @@
 // paying for it twice.
 package provider
 
-import "context"
+import (
+	"context"
+
+	"github.com/layerai/orc/internal/resource"
+)
 
 // Request asks for one asset instance. Model is the model the project's
 // route for the recipe names, if any; orc treats it as opaque. The JSON form
@@ -47,6 +51,10 @@ type Input struct {
 
 	// Text is a copy node's text.
 	Text string `json:"text,omitempty"`
+
+	// Resource is what this plugin made of the input before, such as an
+	// entity's reference set, when it reported one.
+	Resource *resource.Resource `json:"resource,omitempty"`
 }
 
 // File is a stored file's reference, size in bytes, and media type.
@@ -54,6 +62,10 @@ type File struct {
 	Ref       string `json:"ref"`
 	Size      int64  `json:"size"`
 	MediaType string `json:"media_type"`
+
+	// ID is the plugin's own ID for the file, from a resource it reported
+	// for the ref before, such as the file it uploaded it as.
+	ID string `json:"id,omitempty"`
 }
 
 // Output is one file a provider produced: already stored (Ref), or at a URL
@@ -68,6 +80,10 @@ type Output struct {
 type Submission struct {
 	Job     string   `json:"job,omitempty"`
 	Outputs []Output `json:"outputs,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // Job states.
@@ -84,6 +100,10 @@ type Status struct {
 
 	// PollAfterMS asks the engine to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // Provider generates assets.

@@ -15,6 +15,7 @@ import (
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/resource"
 )
 
 // ---- Wiring ----
@@ -276,8 +277,9 @@ func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store back
 
 // projectBackend returns where a project stores its outputs: the local
 // store, or a backend plugin in front of it. The plugin is loaded the first
-// time a command reads or writes an output.
-func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock) backend.Backend {
+// time a command reads or writes an output. The plugin's IDs for the files
+// it stores are kept in book, the state.
+func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock, book resource.Book) backend.Backend {
 	local := backend.NewLocal(p.Root)
 	if p.Spec.Backend == project.BackendLocal {
 		return local
@@ -297,7 +299,7 @@ func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock) backen
 			return nil, fmt.Errorf("backend: %w", err)
 		}
 
-		return loaded.Backend(local)
+		return loaded.Backend(local, book)
 	})
 }
 
