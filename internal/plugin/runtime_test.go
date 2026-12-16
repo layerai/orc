@@ -69,7 +69,7 @@ func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials,
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	runtime, err := plugin.NewRuntime(t.TempDir())
+	runtime, err := plugin.NewRuntime(testutil.CacheDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

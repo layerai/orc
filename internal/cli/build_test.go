@@ -20,7 +20,7 @@ import (
 // provider, served media by a local server.
 func providerProject(t *testing.T) (string, *httptest.Server) {
 	t.Helper()
-	t.Setenv("ORC_CACHE_DIR", t.TempDir())
+	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

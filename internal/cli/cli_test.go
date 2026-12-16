@@ -29,7 +29,7 @@ func run(t *testing.T, stdin string, args ...string) (string, string, error) {
 // plugin, its image recipes routed to it.
 func pluginProject(t *testing.T) string {
 	t.Helper()
-	t.Setenv("ORC_CACHE_DIR", t.TempDir())
+	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	root := testutil.Frostfall(t)
