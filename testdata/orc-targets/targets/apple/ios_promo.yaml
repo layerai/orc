@@ -1,9 +1,20 @@
-# A stand-in id used by the example projects. The App Store has several
-# promotional assets (in-app event cards, product page screenshots); pick the
-# real one and give it its own id before relying on this spec.
+# The App Store's Universal creative asset: one image Apple uses for the
+# product page header, search results and hero placements on the App Store and
+# Games tabs, the App Store's counterpart to Google Play's feature graphic.
+# From App Store Connect Help's creative assets specifications: "Universal
+# asset 16:9 5244 x 2950 pixels", art safe area "1402 x 962 pixels (x: 1921,
+# y: 660)", ".png" only, and "Images can't include alpha channels or
+# transparencies". The safe zone is that art safe area as insets of the frame,
+# measured from the top left and rounded up. The page gives no file size limit.
 version: orc-targets/v1
 id: ios.promo
 network: apple
-placement: Promotional art
+placement: Universal creative asset
 media: [image]
-verified: false
+aspect_ratios: ["16:9"]
+size: [5244, 2950]
+safe_zone: { top: 0.224, bottom: 0.451, left: 0.367, right: 0.367 }
+verified: true
+sources:
+  - url: https://developer.apple.com/help/app-store-connect/reference/app-information/creative-assets-specifications/
+    checked: "2026-12-15"

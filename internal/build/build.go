@@ -5,6 +5,8 @@ package build
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +25,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/targets"
 )
 
 // Options configures a build.
@@ -89,7 +92,7 @@ type Result struct {
 func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Result, error) {
 	opts.defaults()
 
-	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}}
+	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}, conformed: map[string]string{}}
 
 	if err := r.checkProviders(); err != nil {
 		return nil, err
@@ -140,6 +143,11 @@ type runner struct {
 	// stored maps a local file path to its store reference, so each input
 	// file is stored once per build.
 	stored map[string]string
+
+	// conformed maps a file's content hash and a target to the reference of
+	// the conformed file, so cells that share a file and a target (every
+	// locale of a store tile) conform it once per build.
+	conformed map[string]string
 
 	// mediaTypes maps a store reference to the media type of the local file it
 	// was stored from, named by its extension.
@@ -513,14 +521,9 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 		}
 
 		for _, data := range files {
-			conformed, err := conform.Conform(data, t)
+			ref, err := r.conform(ctx, data, t)
 			if err != nil {
 				return fmt.Errorf("conforming a file of %s to %s: %w", dep, n.Target, err)
-			}
-
-			ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(conformed.Data))
-			if err != nil {
-				return err
 			}
 			refs = append(refs, ref)
 		}
@@ -529,6 +532,29 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 	r.record(n, refs, "")
 
 	return nil
+}
+
+// conform fits one file to a target and stores the result, once per build
+// for each distinct file and target.
+func (r *runner) conform(ctx context.Context, data []byte, t *targets.Spec) (string, error) {
+	sum := sha256.Sum256(data)
+	key := hex.EncodeToString(sum[:]) + " " + t.ID
+	if ref, ok := r.conformed[key]; ok {
+		return ref, nil
+	}
+
+	conformed, err := conform.Conform(data, t)
+	if err != nil {
+		return "", err
+	}
+
+	ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(conformed.Data))
+	if err != nil {
+		return "", err
+	}
+	r.conformed[key] = ref
+
+	return ref, nil
 }
 
 // ---- Lock ----

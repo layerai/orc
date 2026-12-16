@@ -141,7 +141,7 @@ Every deliverable ships to a target, such as `meta.reels`, and every target has 
 ratios and size, file size and text limits. A project pins a release of the specs:
 
 ```yaml
-targets: { version: 0.3.0 }   # source defaults to layerai/orc-targets
+targets: { version: 0.4.0 }   # source defaults to layerai/orc-targets
 ```
 
 `orc` downloads the release once into its cache (`$ORC_CACHE_DIR`, or the user cache directory),

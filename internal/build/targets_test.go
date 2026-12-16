@@ -128,8 +128,8 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 	buildAll(t, root)
 
 	l, _ := lock.Read(root)
-	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.3.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
-		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.3.0 with a digest", l.Targets)
+	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.4.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
+		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.4.0 with a digest", l.Targets)
 	}
 
 	store := backend.NewLocal(root)
@@ -153,12 +153,12 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 	}
 
 	// The placeholder's key art is 64x64. Google Play's feature graphic
-	// takes 1024x500; the App Store spec gives no size, so it passes through.
+	// takes 1024x500, and the App Store's Universal creative asset 5244x2950.
 	if w, h := size("deliverable.store_tile[gplay.feature,en]"); w != 1024 || h != 500 {
 		t.Errorf("gplay.feature tile is %dx%d, want 1024x500", w, h)
 	}
-	if w, h := size("deliverable.store_tile[ios.promo,en]"); w != 64 || h != 64 {
-		t.Errorf("ios.promo tile is %dx%d, want the 64x64 key art unchanged", w, h)
+	if w, h := size("deliverable.store_tile[ios.promo,en]"); w != 5244 || h != 2950 {
+		t.Errorf("ios.promo tile is %dx%d, want 5244x2950", w, h)
 	}
 }
 
