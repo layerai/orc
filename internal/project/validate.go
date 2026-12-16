@@ -112,8 +112,11 @@ func (v *validator) project() {
 		v.errorf(doc, "targets.source %q must look like owner/name", s.Targets.Source)
 	}
 
-	if s.Routes.Judge != "" && s.Routes.Judge != PluginPlaceholder && !v.isPlugin(s.Routes.Judge) {
-		v.errorf(doc, "routes.judge names %q, which is not a declared plugin", s.Routes.Judge)
+	switch judge := s.Routes.Judge; {
+	case judge.Plugin == "" && judge.Model != "":
+		v.errorf(doc, "routes.judge names no plugin")
+	case judge.Plugin != "" && judge.Plugin != PluginPlaceholder && !v.isPlugin(judge.Plugin):
+		v.errorf(doc, "routes.judge names %q, which is not a declared plugin", judge.Plugin)
 	}
 
 	if len(s.Locales) == 0 {
@@ -455,7 +458,7 @@ func ResolveAxisRef(p *Project, raw string) ([]string, error) {
 }
 
 func (v *validator) tests() {
-	if len(v.p.Tests) > 0 && v.p.Spec.Routes.Judge == "" {
+	if len(v.p.Tests) > 0 && v.p.Spec.Routes.Judge.Plugin == "" {
 		v.warnf(v.p.Doc, "the project has tests but no routes.judge to run them; route them to a judge plugin, or to placeholder")
 	}
 

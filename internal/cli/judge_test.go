@@ -141,3 +141,42 @@ func readState(t *testing.T, root string) *state.State {
 
 	return st
 }
+
+func TestJudgeRouteModelReachesTheJudge(t *testing.T) {
+	root, judgments := judgeProject(t)
+	original := readFile(t, root, "project.yaml")
+	testutil.Write(t, root, "project.yaml", strings.Replace(original, "judge: checker", "judge: { plugin: checker, model: checker-v2 }", 1))
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := run(t, "", "validate", root); err != nil || strings.Contains(stderr, "does not list") {
+		t.Fatalf("validate with a listed judge model: err = %v\n%s", err, stderr)
+	}
+	if _, _, err := run(t, "", "build", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if out, stderr, err := run(t, "", "test", "--yes", root); err != nil {
+		t.Fatalf("test: %v\n%s%s", err, out, stderr)
+	}
+
+	got := judgments()
+	if len(got) != 12 {
+		t.Fatalf("the judge got %d cases, want 12", len(got))
+	}
+	for _, req := range got {
+		if req["model"] != "checker-v2" {
+			t.Fatalf("case %v reached the judge with model %v, want checker-v2", req["case"], req["model"])
+		}
+	}
+
+	// A model the judge does not list is a warning.
+	testutil.Write(t, root, "project.yaml", strings.Replace(original, "judge: checker", "judge: { plugin: checker, model: checker-v9 }", 1))
+	_, stderr, err := run(t, "", "validate", root)
+	if err != nil {
+		t.Fatalf("an unlisted judge model is a warning, not an error: %v\n%s", err, stderr)
+	}
+	if want := "routes.judge names model checker-v9, which checker does not list (it lists checker-v1, checker-v2)"; !strings.Contains(stderr, want) {
+		t.Errorf("validate does not warn %q:\n%s", want, stderr)
+	}
+}

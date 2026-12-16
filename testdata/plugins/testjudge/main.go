@@ -20,6 +20,7 @@ func init() {
 			Name:        "testjudge",
 			Version:     "0.0.1",
 			Types:       []string{"judge"},
+			Judge:       &sdk.JudgeInfo{Models: []string{"checker-v1", "checker-v2"}},
 			Permissions: sdk.Permissions{Hosts: []string{"127.0.0.1"}},
 		},
 		Judge: judge{},

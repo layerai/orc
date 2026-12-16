@@ -248,7 +248,8 @@ Placeholder stand-ins are skipped.
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The judge `routes.judge` names gives each
 case a verdict, and the state keeps it, so a case is judged again only when the test, the output
-or the judge (its release or its `config`) changes. A judge plugin gets the test, the entity it checks against, the built files
+or the judge (its release, its `config` or its model) changes. Like a build route, `routes.judge`
+can name the model to judge with: `judge: { plugin: layer, model: claude-opus-5-5 }`. A judge plugin gets the test, the entity it checks against, the built files
 and the target's spec, safe zone included. Judging runs as jobs, like builds: `orc test` says how
 many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
 its jobs. Outputs that are only placeholder stand-ins are never sent to a judge plugin.

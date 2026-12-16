@@ -147,7 +147,7 @@ func (r *Report) Due() (judge, resume int) {
 
 // Plan works out every case and where it stands, without judging anything.
 func Plan(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend) (*Report, error) {
-	report := &Report{Judge: p.Spec.Routes.Judge}
+	report := &Report{Judge: p.Spec.Routes.Judge.Plugin}
 	if len(p.Tests) == 0 {
 		return report, nil
 	}
@@ -188,7 +188,7 @@ func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state
 	if err != nil {
 		return c, err
 	}
-	c.hash = digest(caseInput{Test: testHash, Output: n.Hash, Judge: judgeName, JudgeHash: g.PluginHash(judgeName)})
+	c.hash = digest(caseInput{Test: testHash, Output: n.Hash, Judge: judgeName, JudgeHash: g.PluginHash(judgeName), JudgeModel: p.Spec.Routes.Judge.Model})
 
 	prev, known := st.Tests[c.Key]
 	switch {
@@ -462,8 +462,10 @@ type caseInput struct {
 	Output string `json:"output"`
 	Judge  string `json:"judge"`
 
-	// JudgeHash covers the judge plugin's release and config.
-	JudgeHash string `json:"judge_hash,omitempty"`
+	// JudgeHash covers the judge plugin's release and config; JudgeModel is
+	// the model routes.judge names.
+	JudgeHash  string `json:"judge_hash,omitempty"`
+	JudgeModel string `json:"judge_model,omitempty"`
 }
 
 // TestHash covers a test's type, assertion and the entity it checks against.
@@ -500,6 +502,7 @@ func (r *runner) request(ctx context.Context, c *Case) (judge.Request, error) {
 
 	req := judge.Request{
 		Case:   c.Key,
+		Model:  r.p.Spec.Routes.Judge.Model,
 		Test:   judge.Test{Name: t.Doc.Address(), Type: t.Spec.Type, Assert: t.Spec.Assert, Hash: testHash},
 		Output: judge.Output{Node: n.ID, Target: n.Target, Axes: n.Axes, Refs: []string{}, Files: []judge.File{}},
 	}

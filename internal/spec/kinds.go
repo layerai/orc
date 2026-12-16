@@ -58,10 +58,11 @@ type PluginRef struct {
 type Routes struct {
 	// Build maps recipe patterns (image.*, video.lip_sync, *) to the plugin
 	// that builds them, and optionally the model it builds them with.
-	Build map[string]BuildRoute `yaml:"build"`
+	Build map[string]Route `yaml:"build"`
 
-	// Judge names the plugin that runs model-judged tests.
-	Judge string `yaml:"judge"`
+	// Judge names the plugin that runs model-judged tests, and optionally
+	// the model it judges with.
+	Judge Route `yaml:"judge"`
 
 	// Publish maps target patterns (meta.*, liveops.banner) to plugins.
 	Publish map[string]string `yaml:"publish"`
@@ -70,17 +71,18 @@ type Routes struct {
 	Feeds map[string]string `yaml:"feeds"`
 }
 
-// BuildRoute names the plugin that builds the recipes a pattern matches and,
-// optionally, the model it uses. Written as a bare plugin name ("image.*":
-// layer) or as a map ("image.*": {plugin: layer, model: flux-1.1-pro}). The
-// model is opaque to orc: the plugin receives it with every request.
-type BuildRoute struct {
+// Route names the plugin that does a piece of work and, optionally, the
+// model it uses: the plugin that builds the recipes a build pattern matches,
+// or the judge. Written as a bare plugin name ("image.*": layer) or as a map
+// ("image.*": {plugin: layer, model: flux-1.1-pro}). The model is opaque to
+// orc: the plugin receives it with every request.
+type Route struct {
 	Plugin string `yaml:"plugin"`
 	Model  string `yaml:"model"`
 }
 
 // UnmarshalYAML reads a bare plugin name or a map, refusing unknown keys.
-func (r *BuildRoute) UnmarshalYAML(node *yaml.Node) error {
+func (r *Route) UnmarshalYAML(node *yaml.Node) error {
 	switch node.Kind {
 	case yaml.ScalarNode:
 		return node.Decode(&r.Plugin)
@@ -92,11 +94,11 @@ func (r *BuildRoute) UnmarshalYAML(node *yaml.Node) error {
 			}
 		}
 
-		type plain BuildRoute
+		type plain Route
 		return node.Decode((*plain)(r))
 	}
 
-	return fmt.Errorf("line %d: a build route must be a plugin name or a map of plugin and model", node.Line)
+	return fmt.Errorf("line %d: a route must be a plugin name or a map of plugin and model", node.Line)
 }
 
 // ---- Inputs ----

@@ -103,7 +103,7 @@ func TestValidateReportsProblems(t *testing.T) {
 	}
 }
 
-func TestValidateRequiresBuildRoute(t *testing.T) {
+func TestValidateRequiresRoute(t *testing.T) {
 	root := testutil.Frostfall(t)
 	testutil.Write(t, root, "project.yaml", `version: orc/v1
 kind: Project
@@ -122,7 +122,7 @@ axes:
 	}
 }
 
-func TestValidateChecksBuildRoutes(t *testing.T) {
+func TestValidateChecksRoutes(t *testing.T) {
 	cases := map[string]struct{ route, want string }{
 		"no plugin":     {`{ model: flux-1.1-pro }`, `routes.build["image.*"] names no plugin`},
 		"unknown field": {`{ plugin: placeholder, version: 2 }`, `unknown route field "version"`},
@@ -214,6 +214,37 @@ func TestStateSettings(t *testing.T) {
 			}
 			if tc.wantWarning != "" && !strings.Contains(got, tc.wantWarning) {
 				t.Errorf("diagnostics do not warn %q:\n%s", tc.wantWarning, got)
+			}
+		})
+	}
+}
+
+func TestValidateChecksTheJudgeRoute(t *testing.T) {
+	cases := map[string]struct{ route, want string }{
+		"no plugin":     {`{ model: checker-v2 }`, "routes.judge names no plugin"},
+		"unknown field": {`{ plugin: placeholder, threshold: 0.8 }`, `unknown route field "threshold"`},
+		"undeclared":    {`{ plugin: checker, model: checker-v2 }`, `routes.judge names "checker", which is not a declared plugin`},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := testutil.Frostfall(t)
+			testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+routes:
+  build:
+    "*": placeholder
+  judge: `+tc.route+`
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: { version: 0.4.0 }
+`)
+
+			_, diags := project.Load(root)
+			if !strings.Contains(diags.String(), tc.want) {
+				t.Errorf("diagnostics do not mention %q:\n%s", tc.want, diags)
 			}
 		})
 	}
