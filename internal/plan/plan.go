@@ -54,6 +54,9 @@ type Change struct {
 
 	// Job is the job a resume collects.
 	Job string
+
+	// Model is the model the asset's build route names, if any.
+	Model string
 }
 
 // Plan is everything a build would do, in dependency order.
@@ -106,7 +109,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		entry, known := st.Nodes[id]
 
 		if known && entry.Hash == n.Hash && entry.Job != nil {
-			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID})
+			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID, Model: n.Model})
 			continue
 		}
 
@@ -126,7 +129,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 			continue
 		}
 
-		change := Change{ID: id, Kind: n.Kind, Action: Create}
+		change := Change{ID: id, Kind: n.Kind, Action: Create, Model: n.Model}
 		if known {
 			change.Action = Rebuild
 			for _, dep := range n.Deps {
@@ -171,7 +174,11 @@ func (p *Plan) Render(w io.Writer) {
 	}
 
 	for _, c := range p.Changes {
-		fmt.Fprintf(w, "  %s %-*s  %s\n", c.Action.symbol(), width, c.ID, describe(c))
+		line := describe(c)
+		if c.Model != "" {
+			line += " with " + c.Model
+		}
+		fmt.Fprintf(w, "  %s %-*s  %s\n", c.Action.symbol(), width, c.ID, line)
 	}
 
 	if len(p.Changes) > 0 {

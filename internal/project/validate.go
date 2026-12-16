@@ -90,7 +90,15 @@ func (v *validator) project() {
 		v.warnf(doc, "the state is shared through %s, but outputs stay in the local backend: other builders will see records of outputs they cannot read", s.State.Type)
 	}
 
-	v.routeTable(doc, "build", s.Routes.Build, true)
+	build := make(map[string]string, len(s.Routes.Build))
+	for _, pattern := range Sorted(s.Routes.Build) {
+		if route := s.Routes.Build[pattern]; route.Plugin == "" {
+			v.errorf(doc, "routes.build[%q] names no plugin", pattern)
+		} else {
+			build[pattern] = route.Plugin
+		}
+	}
+	v.routeTable(doc, "build", build, true)
 	v.routeTable(doc, "publish", s.Routes.Publish, false)
 	v.routeTable(doc, "feeds", s.Routes.Feeds, false)
 

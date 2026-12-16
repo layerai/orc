@@ -348,7 +348,7 @@ func (r *runner) jobOptions() jobs.Options {
 // request builds what a provider receives, with input files stored and
 // passed by reference.
 func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, error) {
-	req := provider.Request{Node: n.ID, Recipe: n.Recipe, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
+	req := provider.Request{Node: n.ID, Recipe: n.Recipe, Model: n.Model, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
 
 	for _, dep := range n.Deps {
 		d := r.g.Nodes[dep]

@@ -56,8 +56,9 @@ type PluginRef struct {
 
 // Routes says which plugin does which work.
 type Routes struct {
-	// Build maps recipe patterns (image.*, video.lip_sync, *) to plugins.
-	Build map[string]string `yaml:"build"`
+	// Build maps recipe patterns (image.*, video.lip_sync, *) to the plugin
+	// that builds them, and optionally the model it builds them with.
+	Build map[string]BuildRoute `yaml:"build"`
 
 	// Judge names the plugin that runs model-judged tests.
 	Judge string `yaml:"judge"`
@@ -67,6 +68,35 @@ type Routes struct {
 
 	// Feeds maps URI scheme prefixes (layer://) to plugins.
 	Feeds map[string]string `yaml:"feeds"`
+}
+
+// BuildRoute names the plugin that builds the recipes a pattern matches and,
+// optionally, the model it uses. Written as a bare plugin name ("image.*":
+// layer) or as a map ("image.*": {plugin: layer, model: flux-1.1-pro}). The
+// model is opaque to orc: the plugin receives it with every request.
+type BuildRoute struct {
+	Plugin string `yaml:"plugin"`
+	Model  string `yaml:"model"`
+}
+
+// UnmarshalYAML reads a bare plugin name or a map, refusing unknown keys.
+func (r *BuildRoute) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Decode(&r.Plugin)
+
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if key := node.Content[i]; key.Value != "plugin" && key.Value != "model" {
+				return fmt.Errorf("line %d: unknown route field %q (known: model, plugin)", key.Line, key.Value)
+			}
+		}
+
+		type plain BuildRoute
+		return node.Decode((*plain)(r))
+	}
+
+	return fmt.Errorf("line %d: a build route must be a plugin name or a map of plugin and model", node.Line)
 }
 
 // ---- Inputs ----
