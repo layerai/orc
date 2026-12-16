@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/layerai/orc/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* lint QuickTime files, and pin the example to orc-targets 0.3.0 ([#21](https://github.com/layerai/orc/issues/21)) ([10c4833](https://github.com/layerai/orc/commit/10c48332ae147fc7a3cda0d259b3efbc147b73a9))
+
 ## [0.3.0](https://github.com/layerai/orc/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
