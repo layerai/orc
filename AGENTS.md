@@ -1,7 +1,9 @@
 # Working on orc
 
 - The core engine holds nothing specific to any vendor. Layer, fal, Meta and every other service
-  are plugins; never add their names, URLs or API clients here.
+  are plugins; never add their names, URLs or API clients here. State stores are the one
+  exception: each lives in its own package under `internal/statestore`, built in, never a plugin,
+  and must pass `statestore/storetest`.
 - Documents are flat: `version`, `kind`, `name`, `labels`, then the kind's own fields. No
   `metadata`/`spec` nesting, and no text templating inside YAML.
 - A node's hash must cover everything that changes its output, and nothing that does not

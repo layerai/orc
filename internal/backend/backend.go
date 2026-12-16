@@ -1,23 +1,17 @@
-// Package backend stores what builds produce, and the state that records it.
+// Package backend stores what builds produce.
 //
-// Outputs are content-addressed: storing bytes returns a reference derived
+// A backend is content-addressed: storing bytes returns a reference derived
 // from their SHA-256, so storing the same bytes twice keeps one copy and a
 // reference always names exactly one content.
 //
-// The state is one document per project, which the backend stores as opaque
-// bytes under a version. A write names the version it replaces and fails with
-// ErrStateConflict when someone else wrote in between, so builders sharing a
-// backend never lose each other's records.
+// What was built from what is the state, which a state store keeps (package
+// statestore).
 package backend
 
 import (
 	"context"
-	"errors"
 	"io"
 )
-
-// ErrStateConflict means the state changed since the version a write names.
-var ErrStateConflict = errors.New("the state changed since it was read")
 
 // Backend stores and returns build outputs.
 type Backend interface {
@@ -32,15 +26,6 @@ type Backend interface {
 
 	// Size returns the size in bytes of the content a reference names.
 	Size(ctx context.Context, ref string) (int64, error)
-
-	// ReadState returns the state document and its version, or nil and ""
-	// when the backend holds no state yet.
-	ReadState(ctx context.Context) ([]byte, string, error)
-
-	// WriteState replaces the state document and returns its new version. It
-	// writes only while the stored version is still version ("" meaning no
-	// state yet), and returns ErrStateConflict otherwise.
-	WriteState(ctx context.Context, data []byte, version string) (string, error)
 }
 
 // ReadAll returns the content a reference names.

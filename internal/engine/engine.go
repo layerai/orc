@@ -1,6 +1,6 @@
 // Package engine opens a project the way every command needs it: documents
-// read and validated, the lock, the backend and its state, the target specs,
-// and the expanded graph.
+// read and validated, the lock, the backend, the state, the target specs and
+// the expanded graph.
 package engine
 
 import (
@@ -14,6 +14,7 @@ import (
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -48,19 +49,23 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 		return nil, diags
 	}
 
-	b := Backend(p)
-	st, err := state.Load(ctx, b)
+	store, err := statestore.Open(ctx, p.Root, p.Spec.State)
 	if err != nil {
-		diags.Errorf(p.Doc.Pos.File, p.Doc.Pos.Line, "backend %s: %v", p.Spec.Backend, err)
+		diags.Errorf(p.Doc.Pos.File, p.Doc.Pos.Line, "state: %v", err)
+		return nil, diags
+	}
+	st, err := state.Load(ctx, store, p.Doc.Name)
+	if err != nil {
+		diags.Errorf(p.Doc.Pos.File, p.Doc.Pos.Line, "state in %s: %v", store, err)
 		return nil, diags
 	}
 
 	if l.Legacy != nil {
 		if err := migrate(ctx, dir, l, st); err != nil {
-			diags.Errorf(lock.FileName, 0, "moving build records to the backend: %v", err)
+			diags.Errorf(lock.FileName, 0, "moving build records to the state: %v", err)
 			return nil, diags
 		}
-		diags.Warnf(lock.FileName, 0, "moved its build records to the %s backend's state; commit the smaller %s", p.Spec.Backend, lock.FileName)
+		diags.Warnf(lock.FileName, 0, "moved its build records to the state in %s; commit the smaller %s", store, lock.FileName)
 	}
 
 	set, err := resolveTargets(ctx, p, l, opts)
@@ -80,10 +85,10 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 		return nil, diags
 	}
 
-	return &Workspace{Project: p, Lock: l, Backend: b, State: st, Targets: set, Graph: g}, diags
+	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g}, diags
 }
 
-// Backend returns the backend a project stores its outputs and state in.
+// Backend returns the backend a project stores its outputs in.
 func Backend(p *project.Project) backend.Backend {
 	// Backend plugins arrive with the plugin protocol; validate already
 	// accepts them, and until then everything is stored locally.
@@ -91,7 +96,7 @@ func Backend(p *project.Project) backend.Backend {
 }
 
 // migrate moves the build records of a format 1 lock into the state, then
-// rewrites the lock without them. A backend that already holds a state keeps
+// rewrites the lock without them. A store that already holds a state keeps
 // it: the records there are newer than any lock that still carries its own.
 func migrate(ctx context.Context, dir string, l *lock.Lock, st *state.State) error {
 	if !st.Exists() {

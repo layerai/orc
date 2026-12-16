@@ -9,6 +9,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/load"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/statestore"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -122,6 +123,9 @@ func Assemble(root string, docs []*spec.Document) (*Project, diag.Diags) {
 func applyDefaults(p *Project) {
 	if p.Spec.Backend == "" {
 		p.Spec.Backend = BackendLocal
+	}
+	if p.Spec.State.Type == "" {
+		p.Spec.State.Type = statestore.Local
 	}
 
 	if p.Spec.Targets.Version != "" && p.Spec.Targets.Source == "" {

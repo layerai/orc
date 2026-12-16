@@ -2,6 +2,7 @@ package build_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -28,11 +30,16 @@ func open(t *testing.T, root string) *engine.Workspace {
 	return w
 }
 
-// readState reads the state from the project's local backend.
+// readState reads the state from the project's local store.
 func readState(t *testing.T, root string) *state.State {
 	t.Helper()
 
-	st, err := state.Load(context.Background(), backend.NewLocal(root))
+	p, diags := project.Load(root)
+	if p == nil {
+		t.Fatal(diags)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), p.Doc.Name)
 	if err != nil {
 		t.Fatal(err)
 	}

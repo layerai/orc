@@ -11,6 +11,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/statestore"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -81,6 +82,12 @@ func (v *validator) project() {
 
 	if s.Backend != BackendLocal && !v.isPlugin(s.Backend) {
 		v.errorf(doc, "backend %q is neither local nor a declared plugin", s.Backend)
+	}
+
+	if err := statestore.Check(s.State); err != nil {
+		v.errorf(doc, "state: %v", err)
+	} else if s.State.Type != statestore.Local && s.Backend == BackendLocal {
+		v.warnf(doc, "the state is shared through %s, but outputs stay in the local backend: other builders will see records of outputs they cannot read", s.State.Type)
 	}
 
 	v.routeTable(doc, "build", s.Routes.Build, true)

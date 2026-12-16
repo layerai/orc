@@ -11,6 +11,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The pg state store's tests run against a real Postgres.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: orc
+          POSTGRES_PASSWORD: orc
+          POSTGRES_DB: orc
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U orc"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      ORC_TEST_POSTGRES: postgres://orc:orc@localhost:5432/orc?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0

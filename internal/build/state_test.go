@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -45,7 +45,7 @@ func TestBuildRecordsLiveInTheBackendNotTheLock(t *testing.T) {
 
 	// A backend without the state, like a fresh clone with the same lock,
 	// has built nothing: every output is stale again.
-	if err := os.Remove(filepath.Join(root, backend.StateFile)); err != nil {
+	if err := os.Remove(filepath.Join(root, local.DefaultPath)); err != nil {
 		t.Fatal(err)
 	}
 	if create, rebuild, retire := planFor(t, root).Counts(); create != 29 || rebuild != 0 || retire != 0 {
@@ -59,7 +59,7 @@ func writeFormat1Lock(t *testing.T, root string) {
 	t.Helper()
 
 	doc := readJSON(t, lock.Path(root))
-	st := readJSON(t, filepath.Join(root, backend.StateFile))
+	st := readJSON(t, filepath.Join(root, local.DefaultPath))
 	doc["version"] = json.RawMessage("1")
 	doc["nodes"] = st["nodes"]
 	doc["tests"] = st["tests"]
@@ -70,7 +70,7 @@ func writeFormat1Lock(t *testing.T, root string) {
 	}
 	testutil.Write(t, root, lock.FileName, string(data))
 
-	if err := os.Remove(filepath.Join(root, backend.StateFile)); err != nil {
+	if err := os.Remove(filepath.Join(root, local.DefaultPath)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -135,4 +135,39 @@ func mustJSON(t *testing.T, v any) string {
 	}
 
 	return string(data)
+}
+
+// The state settings say where the records are, not what an output is built
+// from, so they are in no hash: naming the default store changes nothing,
+// and moving the state elsewhere finds no records rather than stale ones.
+func TestStateSettingsAreInNoHash(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	projectFile := filepath.Join(root, "project.yaml")
+	data, err := os.ReadFile(projectFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.Write(t, root, "project.yaml", string(data)+"state: {type: local, path: .orc/state.json}\n")
+	if p := planFor(t, root); !p.Empty() || p.Unchanged != 29 {
+		t.Errorf("plan after naming the default store: %+v; want nothing stale", p)
+	}
+
+	testutil.Write(t, root, "project.yaml", string(data)+"state: {type: local, path: elsewhere/state.json}\n")
+	if create, rebuild, retire := planFor(t, root).Counts(); create != 29 || rebuild != 0 || retire != 0 {
+		t.Errorf("plan with the state moved = %d create, %d rebuild, %d retire; want 29, 0, 0", create, rebuild, retire)
+	}
+
+	// Moving the file along with the settings keeps every record.
+	if err := os.MkdirAll(filepath.Join(root, "elsewhere"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, local.DefaultPath), filepath.Join(root, "elsewhere/state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if p := planFor(t, root); !p.Empty() {
+		t.Errorf("plan after moving the state file with its settings: %+v; want nothing stale", p)
+	}
 }

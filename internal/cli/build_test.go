@@ -12,6 +12,7 @@ import (
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -96,7 +97,7 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 
 	// Both outputs are in the store, with what the provider generated.
 	store := backend.NewLocal(root)
-	st, err := state.Load(context.Background(), store)
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "provider-test")
 	if err != nil {
 		t.Fatal(err)
 	}

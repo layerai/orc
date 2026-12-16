@@ -2,16 +2,24 @@ package state_test
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/local"
 )
 
-func load(t *testing.T, b backend.Backend) *state.State {
+func newStore(t *testing.T) state.Store {
 	t.Helper()
 
-	st, err := state.Load(context.Background(), b)
+	return local.New(filepath.Join(t.TempDir(), "state.json"))
+}
+
+func load(t *testing.T, b state.Store) *state.State {
+	t.Helper()
+
+	st, err := state.Load(context.Background(), b, "frostfall")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +36,7 @@ func save(t *testing.T, st *state.State) {
 }
 
 func TestEmptyBackendHasNoState(t *testing.T) {
-	b := backend.NewLocal(t.TempDir())
+	b := newStore(t)
 
 	st := load(t, b)
 	if st.Exists() || len(st.Nodes) != 0 || len(st.Tests) != 0 {
@@ -42,7 +50,7 @@ func TestEmptyBackendHasNoState(t *testing.T) {
 }
 
 func TestBuildersSharingABackendKeepEachOthersRecords(t *testing.T) {
-	b := backend.NewLocal(t.TempDir())
+	b := newStore(t)
 
 	first := load(t, b)
 	first.Nodes["asset.old"] = state.Entry{Hash: "old"}
@@ -83,13 +91,13 @@ func TestBuildersSharingABackendKeepEachOthersRecords(t *testing.T) {
 }
 
 func TestSaveWithoutChangesDoesNotWrite(t *testing.T) {
-	b := backend.NewLocal(t.TempDir())
+	b := newStore(t)
 
 	st := load(t, b)
 	st.Nodes["asset.a"] = state.Entry{Hash: "a"}
 	save(t, st)
 
-	_, before, _ := b.ReadState(context.Background())
+	_, before, _ := b.Read(context.Background())
 	stale := load(t, b)
 
 	other := load(t, b)
@@ -98,10 +106,54 @@ func TestSaveWithoutChangesDoesNotWrite(t *testing.T) {
 
 	// A save with nothing to write must not overwrite the newer state.
 	save(t, stale)
-	if _, after, _ := b.ReadState(context.Background()); after == before {
+	if _, after, _ := b.Read(context.Background()); after == before {
 		t.Fatal("the other builder's save did not change the version")
 	}
 	if load(t, b).Nodes["asset.b"].Hash != "b" {
 		t.Error("an unchanged save dropped the other builder's record")
+	}
+}
+
+func TestStateRefusesAnotherProjectsRecords(t *testing.T) {
+	b := newStore(t)
+	save(t, load(t, b))
+
+	_, err := state.Load(context.Background(), b, "other")
+	if err == nil || !strings.Contains(err.Error(), `records project "frostfall", not "other"`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAnEmptyDocumentIsAnEmptyState(t *testing.T) {
+	b := newStore(t)
+	if _, err := b.Write(context.Background(), nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	st := load(t, b)
+	if !st.Exists() || len(st.Nodes) != 0 {
+		t.Fatalf("state = %+v", st)
+	}
+
+	// It saves over the empty document, not as a new one.
+	st.Nodes["asset.a"] = state.Entry{Hash: "a"}
+	save(t, st)
+	if load(t, b).Nodes["asset.a"].Hash != "a" {
+		t.Error("the save over the empty document was lost")
+	}
+}
+
+func TestSaveOutlivesACanceledCommand(t *testing.T) {
+	b := newStore(t)
+	st := load(t, b)
+	st.Nodes["asset.a"] = state.Entry{Hash: "a", Job: &state.Job{ID: "paid-for"}}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := st.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if load(t, b).Nodes["asset.a"].Job == nil {
+		t.Error("an interrupted build lost the job it submitted")
 	}
 }

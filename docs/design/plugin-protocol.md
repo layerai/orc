@@ -219,26 +219,19 @@ feed's `on_change` policy.
 
 ### Backend
 
-A backend stores outputs and the project's state, but bytes never pass through the plugin. The
-plugin tells `orc` where to send and fetch them, and `orc` streams the data itself:
+A backend stores outputs, but bytes never pass through the plugin. The plugin tells `orc` where
+to send and fetch them, and `orc` streams the data itself:
 
 | Function | Input | Output |
 | --- | --- | --- |
 | `backend_has` | refs | the refs the backend holds |
 | `backend_put_url` | ref, size, media type | `{ "url", "method", "headers" }` for an upload `orc` performs |
 | `backend_get_url` | ref | `{ "url", "headers" }` for a download `orc` performs |
-| `backend_state_get_url` | `{}` | `{ "url", "headers" }` for reading the state document |
-| `backend_state_put_url` | version | `{ "url", "method", "headers" }` for writing the state only while it is still at that version |
 
-The state is one JSON document per project. `orc` reads it with `backend_state_get_url` and takes
-the response's `ETag` as its version, where a missing document (404) has no version. To write,
-`orc` asks `backend_state_put_url` for a request conditioned on the version it read (an
-`If-Match: <version>` header, or `If-None-Match: *` when there was none), so the storage refuses a
-write over someone else's (412) and `orc` merges and tries again. S3, GCS and Azure Blob all
-support these conditions.
-
-The local backend is built into `orc`. It keeps the state in `.orc/state.json`, versioned by the
-SHA-256 of its bytes.
+The local backend is built into `orc`. The state, which records what each output was built from,
+is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
+Blob, Postgres, Kubernetes or HTTP), never in a plugin, because a store that loses or tears a
+write loses what everyone built.
 
 ## Host functions
 

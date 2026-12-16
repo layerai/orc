@@ -62,7 +62,7 @@ prompt: a white yeti with two curled horns
 
 | Kind | What it is |
 | --- | --- |
-| `Project` | The root: plugins, backend, routes, locales, declared variant axes and the pinned target specs |
+| `Project` | The root: plugins, backend, state store, routes, locales, declared variant axes and the pinned target specs |
 | `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
@@ -113,20 +113,49 @@ A project keeps two records, in two places:
 - **`orc.lock`**, in the repo: the plugins the project uses, with their checksums and the
   permissions you approved, and the release of target specs it builds against. It changes when
   the project's dependencies change, and is reviewed like any other change.
-- **The state**, in the backend: every node's hash, the outputs it produced, the provider jobs in
-  flight and the verdict of every test case. It changes on every build.
+- **The state**, in a state store: every node's hash, the outputs it produced, the provider jobs
+  in flight and the verdict of every test case. It changes on every build.
 
-The backend stores the state together with the outputs it points to, so whoever builds against a
-backend sees what everyone else built there, as with a Terraform backend. The default backend is
-`local`: outputs under `.orc/store` and the state in `.orc/state.json`, both ignored by git.
+By default the state lives in `.orc/state.json`, next to the local backend's outputs in
+`.orc/store`, both ignored by git. To share it, as with a Terraform backend, point `state` in
+`project.yaml` at a store everyone who builds the project can reach:
 
-Builders can share a backend without a lock held for the whole build. The state is saved after
-every node, naming the version it was read at; when someone else saved in between, `orc` reads the
-newer state, applies its own changes to it, record by record, and saves again. Two builds of
-different nodes keep both; for the same node, the last save wins.
+```yaml
+backend: layer
+state: {type: s3, bucket: acme-orc, key: frostfall.json, region: us-east-1}
+```
+
+State stores are built into `orc`, not plugins:
+
+| Type | Settings | Credentials |
+| --- | --- | --- |
+| `local` | `path` (default `.orc/state.json`) | none |
+| `s3` | `bucket`, `key`, `region`, `profile`, `endpoint`, `use_path_style`, `kms_key_id` | the AWS SDK chain: `AWS_*` variables, shared config, SSO, instance roles |
+| `gcs` | `bucket`, `key`, `kms_key` | Application Default Credentials; `STORAGE_EMULATOR_HOST` for an emulator |
+| `azurerm` | `storage_account`, `container`, `key`, `endpoint` | `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_KEY` (or Terraform's `ARM_*`), else Microsoft Entra ID |
+| `pg` | `key`, `conn_str` (no password), `schema` (default `orc_state`), `skip_table_creation` | `PG_CONN_STR`, `PGPASSWORD`, `~/.pgpass` and the other libpq variables |
+| `kubernetes` | `key` (ConfigMap `orc-state-<key>`), `namespace`, `config_path`, `context` | the kubeconfig, or the pod's service account |
+| `http` | `address` | `ORC_STATE_HTTP_TOKEN`, or `ORC_STATE_HTTP_USERNAME` and `ORC_STATE_HTTP_PASSWORD` |
+
+Settings say where the state is; secrets stay in the environment. `orc` rejects a password in
+`conn_str` or `address`. The `http` store speaks plain conditional HTTP: `GET` returns the state
+with an `ETag`, or 404 when there is none, and `PUT` sends `If-Match` with the `ETag` it replaces,
+or `If-None-Match: *` for the first write, expecting 412 when that no longer holds. A `kubernetes`
+state is one gzipped ConfigMap, so it holds at most 1 MiB compressed.
+
+Builders share a store without a lock held for the whole build, so there is never a lock to break
+after a crash. Every save is a compare-and-swap on the version the builder read: an S3 or Azure
+ETag, a GCS generation, a Kubernetes `resourceVersion`, a version column in Postgres. When someone
+else saved in between, `orc` reads the newer state, applies its own changes to it, record by
+record, and saves again. Two builds of different nodes keep both; for the same node, the last save
+wins. A save outlives Ctrl-C, so an interrupted build keeps what it finished and the jobs it paid
+for. Turn on versioning for a bucket that holds a state, to recover from a bad write.
+
+The state names its project, and `orc` refuses one another project wrote. Moving the state between
+stores is copying the document: `orc` has nothing to migrate, and the settings are in no hash.
 
 A lock written by an earlier `orc` also holds the build records. The first command that opens the
-project moves them into the backend's state and rewrites the lock without them.
+project moves them into the state and rewrites the lock without them.
 
 ## Plugins
 
@@ -198,7 +227,8 @@ or the judge changes.
 | --- | --- |
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
-| `plan`, `build`, `orc.lock`, the state, local backend | Works |
+| `plan`, `build`, `orc.lock`, local backend | Works |
+| State stores: local, s3, gcs, azurerm, pg, kubernetes, http | Works |
 | `placeholder` provider and judge | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
 | Building with plugin providers: jobs, polling, resume after an interruption | Works |

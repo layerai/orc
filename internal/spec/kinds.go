@@ -12,10 +12,28 @@ import (
 type Project struct {
 	Plugins map[string]PluginRef `yaml:"plugins"`
 	Backend string               `yaml:"backend"`
+	State   State                `yaml:"state"`
 	Routes  Routes               `yaml:"routes"`
 	Locales []string             `yaml:"locales"`
 	Axes    map[string][]string  `yaml:"axes"`
 	Targets TargetsRef           `yaml:"targets"`
+}
+
+// State says where the project's state lives: a store type built into orc,
+// and that store's own settings beside it.
+type State struct {
+	Type     string         `yaml:"type"`
+	Settings map[string]any `yaml:",inline"`
+}
+
+// UnmarshalYAML also reads a bare type, state: local.
+func (s *State) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		return node.Decode(&s.Type)
+	}
+
+	type plain State
+	return node.Decode((*plain)(s))
 }
 
 // TargetsRef pins the release of target specs the project's deliverables are

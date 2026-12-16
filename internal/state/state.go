@@ -1,15 +1,19 @@
 // Package state records what was built: every node's hash, the outputs it
 // produced, the provider jobs in flight and the verdict of every test case.
 //
-// The state lives in the project's backend, not in its repo. The local
-// backend keeps it in .orc/state.json; a remote backend keeps it next to the
-// outputs it names, so everyone building against that backend shares it.
+// The state lives in a state store, not in the project's repo. The local
+// store keeps it in .orc/state.json; a remote store (package statestore)
+// keeps it where everyone building the project can reach it.
 //
 // Writes are optimistic. Save sends the document with the version it was
 // read at; when another builder wrote in between, Save reads the newer state,
 // applies this builder's changes to it, entry by entry, and tries again. Two
 // builders that build different nodes keep both; for the same node, the last
-// save wins.
+// save wins. No lock is held between saves, so a builder that dies leaves
+// nothing for anyone to unlock.
+//
+// The state names the project it records, so a store's settings copied
+// between projects fail loudly instead of mixing two projects' records.
 package state
 
 import (
@@ -19,28 +23,53 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-
-	"github.com/layerai/orc/internal/backend"
+	"time"
 )
 
 // FormatVersion is the state format this engine writes.
 const FormatVersion = 1
 
+// ErrConflict means the stored state changed since the version a write
+// names.
+var ErrConflict = errors.New("the state changed since it was read")
+
+// Store keeps the state document. orc builds its stores in (package
+// statestore); they are never plugins.
+type Store interface {
+	// Read returns the document and its version, or nil and "" when the
+	// store holds none yet. A version is opaque and never "".
+	Read(ctx context.Context) ([]byte, string, error)
+
+	// Write replaces the document and returns its new version. It writes only
+	// while the stored version is still version, "" meaning none is stored,
+	// and returns ErrConflict otherwise.
+	Write(ctx context.Context, data []byte, version string) (string, error)
+}
+
 // maxSaveTries bounds how often Save retries after a conflict.
 const maxSaveTries = 10
 
+// saveTimeout bounds a save. A save outlives the command's context: an
+// interrupted build still records what it finished and the jobs it paid
+// for.
+const saveTimeout = 2 * time.Minute
+
 // State is the decoded state document.
 type State struct {
-	Version int              `json:"version"`
-	Nodes   map[string]Entry `json:"nodes"`
+	Version int `json:"version"`
+
+	// Project is the name of the project the state records.
+	Project string `json:"project"`
+
+	Nodes map[string]Entry `json:"nodes"`
 
 	// Tests maps a test case, test.<name>/<output ID>, to its last result.
 	Tests map[string]TestResult `json:"tests,omitempty"`
 
-	backend backend.Backend
+	store Store
 
-	// version is the backend's version of the document this state was read
-	// from or last saved as; "" when the backend holds none.
+	// version is the store's version of the document this state was read
+	// from or last saved as; "" when the store holds none.
 	version string
 
 	// base is that document, decoded, so Save can tell what changed.
@@ -81,25 +110,25 @@ type TestResult struct {
 	RanAt   string   `json:"ran_at,omitempty"`
 }
 
-// Load reads the state from a backend, or returns an empty state when the
-// backend holds none yet.
-func Load(ctx context.Context, b backend.Backend) (*State, error) {
-	data, version, err := b.ReadState(ctx)
+// Load reads a project's state from a store, or returns an empty state when
+// the store holds none yet. It refuses a state another project wrote.
+func Load(ctx context.Context, store Store, project string) (*State, error) {
+	data, version, err := store.Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading the state: %w", err)
 	}
 
-	s, err := decode(data)
+	s, err := decode(data, project)
 	if err != nil {
 		return nil, err
 	}
 
-	s.backend, s.version, s.base = b, version, s.clone()
+	s.store, s.version, s.base = store, version, s.clone()
 
 	return s, nil
 }
 
-// Exists reports whether the backend held a state when it was read.
+// Exists reports whether the store held a state when it was read.
 func (s *State) Exists() bool {
 	return s.version != ""
 }
@@ -108,9 +137,12 @@ func (s *State) Exists() bool {
 // conflict it merges those changes into the newer state and tries again, so
 // after Save the state also holds what others saved meanwhile.
 func (s *State) Save(ctx context.Context) error {
-	if s.backend == nil {
-		return errors.New("the state has no backend to save to")
+	if s.store == nil {
+		return errors.New("the state has no store to save to")
 	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
 
 	nodes := changes(s.base.Nodes, s.Nodes)
 	tests := changes(s.base.Tests, s.Tests)
@@ -125,20 +157,20 @@ func (s *State) Save(ctx context.Context) error {
 		}
 		data = append(data, '\n')
 
-		version, err := s.backend.WriteState(ctx, data, s.version)
+		version, err := s.store.Write(ctx, data, s.version)
 		if err == nil {
 			s.version, s.base = version, s.clone()
 			return nil
 		}
-		if !errors.Is(err, backend.ErrStateConflict) {
+		if !errors.Is(err, ErrConflict) {
 			return fmt.Errorf("saving the state: %w", err)
 		}
 
-		data, version, err = s.backend.ReadState(ctx)
+		data, version, err = s.store.Read(ctx)
 		if err != nil {
 			return fmt.Errorf("reading the state: %w", err)
 		}
-		newer, err := decode(data)
+		newer, err := decode(data, s.Project)
 		if err != nil {
 			return err
 		}
@@ -151,15 +183,20 @@ func (s *State) Save(ctx context.Context) error {
 	return fmt.Errorf("saving the state: it kept changing under %d tries", maxSaveTries)
 }
 
-func decode(data []byte) (*State, error) {
-	s := &State{Version: FormatVersion}
+// decode reads a state document. An empty document, as a store may hold
+// after someone created it by hand, is an empty state.
+func decode(data []byte, project string) (*State, error) {
+	s := &State{Version: FormatVersion, Project: project}
 
-	if data != nil {
+	if len(data) > 0 {
 		if err := json.Unmarshal(data, s); err != nil {
 			return nil, fmt.Errorf("the state is not valid: %w", err)
 		}
 		if s.Version != FormatVersion {
 			return nil, fmt.Errorf("the state has format version %d; this orc reads %d", s.Version, FormatVersion)
+		}
+		if s.Project != project {
+			return nil, fmt.Errorf("the state records project %q, not %q: point this project's state settings somewhere else", s.Project, project)
 		}
 	}
 
@@ -181,7 +218,7 @@ func (s *State) clone() *State {
 		panic(err)
 	}
 
-	c, err := decode(data)
+	c, err := decode(data, s.Project)
 	if err != nil {
 		panic(err)
 	}
