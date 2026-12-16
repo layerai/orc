@@ -15,6 +15,15 @@ type Project struct {
 	Routes  Routes               `yaml:"routes"`
 	Locales []string             `yaml:"locales"`
 	Axes    map[string][]string  `yaml:"axes"`
+	Targets TargetsRef           `yaml:"targets"`
+}
+
+// TargetsRef pins the release of target specs the project's deliverables are
+// conformed and linted against.
+type TargetsRef struct {
+	// Source is the repository, owner/name; layerai/orc-targets by default.
+	Source  string `yaml:"source"`
+	Version string `yaml:"version"`
 }
 
 // PluginRef declares a plugin the project uses, under a local name.
@@ -99,6 +108,10 @@ type Deliverable struct {
 	Matrix      Matrix     `yaml:"matrix"`
 	ExpiresWith string     `yaml:"expires_with"`
 	PublishWith string     `yaml:"publish_with"`
+
+	// Text maps the target's text fields (primary_text, headline) to the
+	// copy that fills them, in the cell's locale.
+	Text map[string]string `yaml:"text"`
 }
 
 // Test is an assertion over outputs.
@@ -109,8 +122,9 @@ type Test struct {
 	Assert   string            `yaml:"assert"`
 }
 
-// TestTypes are the built-in test types.
-var TestTypes = []string{"brand", "spec", "policy"}
+// TestTypes are the built-in test types. Checks against a target's spec are
+// not a test type: lint runs them on every deliverable.
+var TestTypes = []string{"brand", "policy"}
 
 // ---- Field shapes ----
 

@@ -1,0 +1,9 @@
+# A stand-in id used by the example projects. The App Store has several
+# promotional assets (in-app event cards, product page screenshots); pick the
+# real one and give it its own id before relying on this spec.
+version: orc-targets/v1
+id: ios.promo
+network: apple
+placement: Promotional art
+media: [image]
+verified: false

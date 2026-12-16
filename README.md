@@ -25,10 +25,14 @@ orc init testdata/frostfall
 orc validate testdata/frostfall
 orc plan testdata/frostfall
 orc build -y testdata/frostfall
+orc lint testdata/frostfall
+orc test testdata/frostfall
 ```
 
 The example routes every recipe to the built-in `placeholder` provider, which makes stand-in
-outputs, so the whole cycle runs with no account, plugin or GPU. Edit `copy.yaml` or a reference
+outputs, and its tests to the `placeholder` judge, which passes them without checking. So the
+whole cycle runs with no account, plugin or GPU. The first command downloads the target specs the
+project pins. Edit `copy.yaml` or a reference
 image and run `orc plan` again to see only the dependent outputs go stale.
 
 ## A project
@@ -48,14 +52,14 @@ prompt: a white yeti with two curled horns
 
 | Kind | What it is |
 | --- | --- |
-| `Project` | The root: plugins, backend, routes, locales and declared variant axes |
+| `Project` | The root: plugins, backend, routes, locales, declared variant axes and the pinned target specs |
 | `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
 | `Feed` | An external source that changes on its own; builds use a pinned snapshot |
 | `Asset` | An intermediate output, made once and reused; `recipe` names a task, never a model |
-| `Deliverable` | What ships; a `matrix` expands into one output per target, locale and axis value |
-| `Test` | An assertion over outputs: `brand`, `spec`, `policy`, or a free-text `assert` |
+| `Deliverable` | What ships; a `matrix` expands into one output per target, locale and axis value, and `text` maps the target's text fields to copy |
+| `Test` | A model-judged assertion over deliverables: `brand`, `policy`, or a free-text `assert`, scoped by a `selector` |
 
 References are typed addresses: `entity.yeti`, `copy.tagline`, `asset.key_art`,
 `feed.liveops.end_date`. Relative paths resolve from the file that holds them.
@@ -73,8 +77,47 @@ hashes of everything it depends on. `orc plan` compares those hashes with `orc.l
 Plan: 0 to create, 7 to rebuild, 0 to retire, 22 unchanged.
 ```
 
+A target's hash covers only the parts of its spec that change a conformed file (media, aspect
+ratios, size), so a new text limit reruns lint without rebuilding anything.
+
 Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
 `orc init` adds to `.gitignore`. The lock belongs in the repo.
+
+## Targets
+
+Every deliverable ships to a target, such as `meta.reels`, and every target has a spec in the
+[`orc-targets/v1`](https://github.com/layerai/orc-targets) format: the media it takes, its aspect
+ratios and size, file size and text limits. A project pins a release of the specs:
+
+```yaml
+targets: { version: 0.1.0 }   # source defaults to layerai/orc-targets
+```
+
+`orc` downloads the release once into its cache (`$ORC_CACHE_DIR`, or the user cache directory),
+and `orc build` records its digest in `orc.lock`; a release that changes after that is refused. Any
+`orc-targets/v1` file in the project adds a spec, or overrides the release's spec with the same
+`id`.
+
+When a deliverable is built, its files are conformed to the target: PNG and JPEG images are scaled
+and center-cropped to the target's size, or cropped to its nearest aspect ratio. Other files pass
+through unchanged; reshaping video and audio is work for a provider recipe.
+
+## Lint and tests
+
+`orc lint` checks every deliverable against its target's spec, with no plugin:
+
+- the copy each `text` field ships with: past the `hard` limit is an error, past the `truncates`
+  limit a warning that shows where the cut falls. A target can count full-width characters as two,
+  as TikTok does, and a field ships only to the targets that have it;
+- the files of its current build: media kind, size, aspect ratio and file size;
+- unverified specs, as warnings.
+
+Durations and safe zones are not checked yet. Placeholder stand-ins are skipped.
+
+`orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
+value (`{ channel: paid }`, `{ target: meta.reels }`). The plugin `routes.judge` names gives each
+case a verdict, and `orc.lock` keeps it, so a case is judged again only when the test, the output
+or the judge changes.
 
 ## What works and what is next
 

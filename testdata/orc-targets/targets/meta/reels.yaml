@@ -1,0 +1,20 @@
+# From Meta's Ads Guide for video ads on Instagram Reels (Awareness objective).
+# The guide gives primary text as a length to keep within, not a limit that
+# rejects longer text, so it is recorded where the text gets cut. It lists no
+# headline. Sizes are decimal: the guide says 4GB.
+version: orc-targets/v1
+id: meta.reels
+network: meta
+placement: Reels
+media: [video]
+aspect_ratios: ["9:16"]
+size: [1440, 2560]
+duration: { min: 0, max: 900 }
+max_bytes: 4000000000
+safe_zone: { top: 0.14, bottom: 0.35, left: 0.06, right: 0.06 }
+text:
+  primary_text: { truncates: 44 }
+verified: true
+sources:
+  - url: https://www.facebook.com/business/ads-guide/update/video/instagram-reels
+    checked: "2026-12-15"

@@ -4,6 +4,7 @@ name: ua_video
 labels: { channel: paid }
 from: [asset.hero_clip, asset.vo]
 expires_with: feed.liveops.end_date
+text: { primary_text: copy.tagline }
 matrix:
   target: [meta.reels, tiktok.in_feed, applovin.video]
   locale: project.locales

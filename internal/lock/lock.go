@@ -1,7 +1,9 @@
 // Package lock reads and writes orc.lock: what was built from what.
 //
 // The lock records every node's hash. For outputs it also records the plugin
-// that built them and the stored files they produced. It lives in the
+// that built them and the stored files they produced. It also records the
+// release of target specs the build used, and the result of every test case,
+// so a test reruns only when what it judges changed. It lives in the
 // project's repo, next to project.yaml, and is the source of truth for what
 // is up to date.
 package lock
@@ -13,6 +15,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/layerai/orc/internal/targets"
 )
 
 // FileName is the lock's name inside a project directory.
@@ -24,7 +28,24 @@ const FormatVersion = 1
 // Lock is the decoded lock file.
 type Lock struct {
 	Version int              `json:"version"`
+	Targets *targets.Pin     `json:"targets,omitempty"`
 	Nodes   map[string]Entry `json:"nodes"`
+
+	// Tests maps a test case, test.<name>/<output ID>, to its last result.
+	Tests map[string]TestResult `json:"tests,omitempty"`
+}
+
+// TestResult is one test case's verdict.
+type TestResult struct {
+	// Hash covers the test, the output it judged and the judge, so the
+	// result is reused until one of them changes.
+	Hash string `json:"hash"`
+
+	Judge   string   `json:"judge"`
+	Pass    bool     `json:"pass"`
+	Score   *float64 `json:"score,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	RanAt   string   `json:"ran_at,omitempty"`
 }
 
 // Entry is one node's record.
@@ -40,7 +61,7 @@ type Entry struct {
 
 // New returns an empty lock.
 func New() *Lock {
-	return &Lock{Version: FormatVersion, Nodes: map[string]Entry{}}
+	return &Lock{Version: FormatVersion, Nodes: map[string]Entry{}, Tests: map[string]TestResult{}}
 }
 
 // Path is the lock's path inside a project directory.
@@ -69,6 +90,9 @@ func Read(root string) (*Lock, error) {
 
 	if l.Nodes == nil {
 		l.Nodes = map[string]Entry{}
+	}
+	if l.Tests == nil {
+		l.Tests = map[string]TestResult{}
 	}
 
 	return l, nil

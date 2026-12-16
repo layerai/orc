@@ -10,8 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/layerai/orc/internal/diag"
-	"github.com/layerai/orc/internal/graph"
-	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/engine"
 )
 
 // Version is set at release time with -ldflags. A binary installed with go
@@ -58,6 +57,8 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newValidateCmd(),
 		newPlanCmd(),
 		newBuildCmd(),
+		newLintCmd(),
+		newTestCmd(),
 		newGraphCmd(),
 	)
 
@@ -73,23 +74,16 @@ func projectDir(args []string) string {
 	return "."
 }
 
-// loadGraph loads, validates and expands a project, printing diagnostics.
-func loadGraph(cmd *cobra.Command, dir string) (*project.Project, *graph.Graph, error) {
-	p, diags := project.Load(dir)
+// open loads, validates and expands a project, printing diagnostics.
+func open(cmd *cobra.Command, dir string) (*engine.Workspace, error) {
+	w, diags := engine.Open(cmd.Context(), dir, engine.Options{})
 	printDiags(cmd.ErrOrStderr(), diags)
 
-	if diags.HasErrors() || p == nil {
-		return nil, nil, errFailed
+	if w == nil {
+		return nil, errFailed
 	}
 
-	g, graphDiags := graph.Build(p)
-	printDiags(cmd.ErrOrStderr(), graphDiags)
-
-	if graphDiags.HasErrors() {
-		return nil, nil, errFailed
-	}
-
-	return p, g, nil
+	return w, nil
 }
 
 func printDiags(w io.Writer, diags diag.Diags) {

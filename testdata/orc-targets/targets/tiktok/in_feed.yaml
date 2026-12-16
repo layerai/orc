@@ -1,0 +1,23 @@
+# Media, duration and file size come from the auction In-Feed spec page
+# (updated June 2026). It gives no caption length; the reservation In-Feed page
+# (updated July 2025) says to keep captions within 100 characters, or 50 in
+# Chinese, Japanese and Korean, before "See more" covers them: full-width
+# characters count as two. Neither page gives a recommended size, only minimums
+# (540x960 for 9:16), and the safe zone ships as template files, so both are
+# left out.
+version: orc-targets/v1
+id: tiktok.in_feed
+network: tiktok
+placement: In-Feed
+media: [video]
+aspect_ratios: ["9:16", "16:9", "1:1"]
+duration: { max: 600 }
+max_bytes: 500000000
+text:
+  primary_text: { truncates: 100, full_width: 2 }
+verified: true
+sources:
+  - url: https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads
+    checked: "2026-12-15"
+  - url: https://ads.tiktok.com/resources/help/article/tiktok-reservation-in-feed-ads-reach-frequency?lang=en
+    checked: "2026-12-15"
