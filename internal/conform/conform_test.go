@@ -100,3 +100,19 @@ func TestSniffReadsISOBrands(t *testing.T) {
 		}
 	}
 }
+
+func TestConformPassesUnreadableImagesThrough(t *testing.T) {
+	// A PNG signature followed by anything else sniffs as a PNG but does
+	// not decode. Conforming leaves it for lint to report.
+	broken := []byte("\x89PNG\r\n\x1a\nnot really an image")
+
+	for _, spec := range []*targets.Spec{
+		{ID: "store.tile", Media: []string{"image"}},
+		{ID: "gplay.feature", Media: []string{"image"}, Size: []int{1024, 500}},
+	} {
+		out, err := conform.Conform(broken, spec)
+		if err != nil || !bytes.Equal(out.Data, broken) {
+			t.Errorf("%s: Conform = %q, %v; want the file unchanged", spec.ID, out.Data, err)
+		}
+	}
+}
