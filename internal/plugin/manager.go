@@ -49,10 +49,15 @@ func (m *Manager) Init(ctx context.Context, approve Approver) error {
 			return err
 		}
 
+		version := art.Version
+		if ref.Path != "" {
+			version = d.Version
+		}
+
 		entry := lock.Plugin{
 			Source:      ref.Source,
 			Path:        ref.Path,
-			Version:     art.Version,
+			Version:     version,
 			SHA256:      art.SHA256,
 			Protocol:    d.Protocol,
 			Types:       d.Types,
@@ -131,9 +136,13 @@ func (m *Manager) LoadAll(ctx context.Context) (map[string]*Loaded, error) {
 		}
 
 		// A local plugin can change between runs; a release cannot, because
-		// its checksum is pinned.
+		// its checksum is pinned. Its version is in the hash of what it
+		// builds, so a new one must reach the lock before it builds anything.
 		if !approved.Covers(d.Permissions) {
 			return nil, fmt.Errorf("plugin %s now asks for permissions that were not approved: run orc init", name)
+		}
+		if ref.Path != "" && d.Version != entry.Version {
+			return nil, fmt.Errorf("plugin %s is now version %s, but orc.lock records %s: run orc init", name, d.Version, entry.Version)
 		}
 
 		loaded[name] = &Loaded{Name: name, Plugin: p, Description: d}

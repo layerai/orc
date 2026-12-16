@@ -187,7 +187,7 @@ func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state
 	if err != nil {
 		return c, err
 	}
-	c.hash = digest(caseInput{Test: testHash, Output: n.Hash, Judge: judgeName})
+	c.hash = digest(caseInput{Test: testHash, Output: n.Hash, Judge: judgeName, JudgeHash: g.PluginHash(judgeName)})
 
 	prev, known := st.Tests[c.Key]
 	switch {
@@ -441,6 +441,9 @@ type caseInput struct {
 	Test   string `json:"test"`
 	Output string `json:"output"`
 	Judge  string `json:"judge"`
+
+	// JudgeHash covers the judge plugin's release and config.
+	JudgeHash string `json:"judge_hash,omitempty"`
 }
 
 // TestHash covers a test's type, assertion and the entity it checks against.

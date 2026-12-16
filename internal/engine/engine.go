@@ -79,7 +79,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 		return nil, diags
 	}
 
-	g, graphDiags := graph.Build(p, set)
+	g, graphDiags := graph.Build(p, set, l)
 	diags.Extend(graphDiags)
 	if graphDiags.HasErrors() {
 		return nil, diags

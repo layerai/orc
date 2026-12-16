@@ -23,9 +23,6 @@ const (
 	AssetChecksum = "plugin.wasm.sha256"
 )
 
-// LocalVersion is the version recorded for a plugin loaded from a path.
-const LocalVersion = "local"
-
 // Installer finds plugin files: from a GitHub repository's releases, cached
 // under CacheDir/plugins, or from a local path.
 type Installer struct {
@@ -130,7 +127,9 @@ func readLocal(path string) (*Artifact, error) {
 		return nil, err
 	}
 
-	return &Artifact{Version: LocalVersion, SHA256: checksum(wasm), Wasm: wasm}, nil
+	// A local file has no release version; the lock records the one its
+	// describe reports.
+	return &Artifact{SHA256: checksum(wasm), Wasm: wasm}, nil
 }
 
 // ---- Cache and download ----

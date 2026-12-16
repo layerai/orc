@@ -93,8 +93,10 @@ Documents never change directory, so relative paths keep resolving. `split` and 
 
 ## How it decides what to build
 
-Every node's hash covers its own fields, the files it reads, the plugin that builds it and the
-model its route names, and the hashes of everything it depends on. `orc plan` compares those hashes with the state:
+Every node's hash covers its own fields, the files it reads, the plugin that builds it (its
+release and its `config`) and the model its route names, and the hashes of everything it depends
+on. Upgrading or reconfiguring a plugin rebuilds what it built, and nothing else. `orc plan`
+compares those hashes with the state:
 
 ```
   ~ copy.tagline[de]                                   changed
@@ -234,7 +236,7 @@ Placeholder stand-ins are skipped.
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The judge `routes.judge` names gives each
 case a verdict, and the state keeps it, so a case is judged again only when the test, the output
-or the judge changes. A judge plugin gets the test, the entity it checks against, the built files
+or the judge (its release or its `config`) changes. A judge plugin gets the test, the entity it checks against, the built files
 and the target's spec, safe zone included. Judging runs as jobs, like builds: `orc test` says how
 many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
 its jobs. Outputs that are only placeholder stand-ins are never sent to a judge plugin.
