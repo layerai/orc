@@ -67,7 +67,7 @@ prompt: a white yeti with two curled horns
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
 | `Feed` | An external source that changes on its own; builds use a pinned snapshot |
-| `Asset` | An intermediate output, made once and reused; `recipe` names a task, never a model |
+| `Asset` | An intermediate output, made once and reused; `recipe` names a task, never a model: the project's route for the recipe picks the plugin and the model |
 | `Deliverable` | What ships; a `matrix` expands into one output per target, locale and axis value, and `text` maps the target's text fields to copy |
 | `Test` | A model-judged assertion over deliverables: `brand`, `policy`, or a free-text `assert`, scoped by a `selector` |
 
@@ -92,8 +92,8 @@ Documents never change directory, so relative paths keep resolving. `split` and 
 
 ## How it decides what to build
 
-Every node's hash covers its own fields, the files it reads, the plugin that builds it, and the
-hashes of everything it depends on. `orc plan` compares those hashes with the state:
+Every node's hash covers its own fields, the files it reads, the plugin that builds it and the
+model its route names, and the hashes of everything it depends on. `orc plan` compares those hashes with the state:
 
 ```
   ~ copy.tagline[de]                                   changed
@@ -169,6 +169,20 @@ routes:
   build:
     "image.*": layer
 ```
+
+A build route can also name the model the plugin uses for the recipes it matches. Pinning models
+in the routes keeps assets free of vendor names, so moving a recipe to another plugin or model is
+one line in `project.yaml`:
+
+```yaml
+routes:
+  build:
+    "image.*": layer
+    "image.key_art": { plugin: layer, model: flux-1.1-pro }
+```
+
+`orc` passes the model to the plugin as is, and `orc plan` shows it. It is part of the hash of
+every asset the route builds, so changing it rebuilds those assets and what is made from them.
 
 `orc init` installs each plugin and shows what it asks for: the hosts it may call and the
 credentials it needs. Once you approve, `orc.lock` records the plugin's version, checksum and

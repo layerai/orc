@@ -30,7 +30,8 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 	for _, name := range project.Sorted(p.Assets) {
 		a := p.Assets[name]
 
-		plugin, _, ok := routes.Match(p.Spec.Routes.Build, a.Spec.Recipe)
+		route, _, ok := routes.Match(p.Spec.Routes.Build, a.Spec.Recipe)
+		plugin := route.Plugin
 		if !ok || plugin == project.PluginPlaceholder {
 			continue
 		}

@@ -122,6 +122,38 @@ axes:
 	}
 }
 
+func TestValidateChecksBuildRoutes(t *testing.T) {
+	cases := map[string]struct{ route, want string }{
+		"no plugin":     {`{ model: flux-1.1-pro }`, `routes.build["image.*"] names no plugin`},
+		"unknown field": {`{ plugin: placeholder, version: 2 }`, `unknown route field "version"`},
+		"undeclared":    {`{ plugin: layer, model: flux-1.1-pro }`, `routes.build["image.*"] names "layer", which is not a declared plugin`},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := testutil.Frostfall(t)
+			testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+routes:
+  build:
+    "*": placeholder
+    "image.*": `+tc.route+`
+  judge: placeholder
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: { version: 0.4.0 }
+`)
+
+			_, diags := project.Load(root)
+			if !strings.Contains(diags.String(), tc.want) {
+				t.Errorf("diagnostics do not mention %q:\n%s", tc.want, diags)
+			}
+		})
+	}
+}
+
 func TestValidateChecksTheTargetsPin(t *testing.T) {
 	root := testutil.Frostfall(t)
 	testutil.Write(t, root, "project.yaml", `version: orc/v1

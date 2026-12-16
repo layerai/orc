@@ -55,8 +55,10 @@ type Node struct {
 	Prompt string
 	Params map[string]any
 
-	// Plugin builds an asset; Publisher ships a deliverable.
+	// Plugin builds an asset with Model, when its route names one;
+	// Publisher ships a deliverable.
 	Plugin    string
+	Model     string
 	Target    string
 	Publisher string
 
@@ -211,7 +213,7 @@ func (b *builder) targetNode(target string) string {
 func (b *builder) assets() {
 	for _, name := range project.Sorted(b.p.Assets) {
 		a := b.p.Assets[name]
-		plugin, _, _ := routes.Match(b.p.Spec.Routes.Build, a.Spec.Recipe)
+		route, _, _ := routes.Match(b.p.Spec.Routes.Build, a.Spec.Recipe)
 
 		for _, axes := range b.perInstances(a.Spec.Per) {
 			n := &Node{
@@ -223,7 +225,8 @@ func (b *builder) assets() {
 				Recipe: a.Spec.Recipe,
 				Prompt: a.Spec.Prompt,
 				Params: a.Spec.Params,
-				Plugin: plugin,
+				Plugin: route.Plugin,
+				Model:  route.Model,
 				own:    a.Spec,
 			}
 

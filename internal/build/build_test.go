@@ -155,6 +155,67 @@ func TestEntityChangeRebuildsEverythingThatUsesIt(t *testing.T) {
 	}
 }
 
+// frostfallRoutes writes the example's project with the given build routes.
+func frostfallRoutes(t *testing.T, root, build string) {
+	t.Helper()
+
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall-winter-festival
+backend: local
+routes:
+  build:
+`+build+`
+  judge: placeholder
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: {version: 0.4.0}
+`)
+}
+
+func TestRouteModelRebuildsOnlyTheRecipesItRoutes(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	// The same route as a map, with no model, leaves every output fresh.
+	frostfallRoutes(t, root, `    "*": { plugin: placeholder }`)
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("writing a route as a map rebuilds outputs: %+v", p.Changes)
+	}
+
+	// A model for image recipes rebuilds key_art and everything made from it
+	// (hero_clip, 18 ua_video cuts, 6 store tiles), but not the voice-over.
+	frostfallRoutes(t, root, `    "*": placeholder
+    "image.*": { plugin: placeholder, model: flux-1.1-pro }`)
+	p := planFor(t, root)
+
+	ids := rebuilt(p)
+	if len(ids) != 26 {
+		t.Fatalf("rebuilt %d outputs, want 26: %v", len(ids), ids)
+	}
+	for _, id := range ids {
+		if strings.HasPrefix(id, "asset.vo") {
+			t.Errorf("%s rebuilds, but its audio recipe's route did not change", id)
+		}
+	}
+
+	var out strings.Builder
+	p.Render(&out)
+	if !strings.Contains(out.String(), "asset.key_art") || !strings.Contains(out.String(), "rebuild (definition changed) with flux-1.1-pro") {
+		t.Errorf("plan does not name the model:\n%s", out.String())
+	}
+
+	buildAll(t, root)
+
+	// Changing the model rebuilds the same outputs again.
+	frostfallRoutes(t, root, `    "*": placeholder
+    "image.*": { plugin: placeholder, model: flux-2 }`)
+	if ids := rebuilt(planFor(t, root)); len(ids) != 26 {
+		t.Fatalf("a new model rebuilt %d outputs, want 26: %v", len(ids), ids)
+	}
+}
+
 func TestRemovingADeliverableRetiresIt(t *testing.T) {
 	root := testutil.Frostfall(t)
 	buildAll(t, root)

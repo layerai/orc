@@ -26,6 +26,9 @@ func providerProject(t *testing.T) (string, *httptest.Server) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		fmt.Fprintf(w, "generated for %s", r.URL.Query().Get("node"))
+		if model := r.URL.Query().Get("model"); model != "" {
+			fmt.Fprintf(w, " by %s", model)
+		}
 	}))
 	t.Cleanup(server.Close)
 
@@ -45,6 +48,7 @@ plugins:
 routes:
   build:
     "test.*": gen
+    "test.sync": { plugin: gen, model: sketch-v2 }
 locales: [en]
 `, server.URL))
 
@@ -101,7 +105,7 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for node, want := range map[string]string{"asset.sketch": "generated for asset.sketch", "asset.render": "generated for asset.render"} {
+	for node, want := range map[string]string{"asset.sketch": "generated for asset.sketch by sketch-v2", "asset.render": "generated for asset.render"} {
 		entry := st.Nodes[node]
 		if entry.Job != nil || len(entry.Outputs) != 1 || entry.Plugin != "gen" {
 			t.Fatalf("%s entry = %+v", node, entry)

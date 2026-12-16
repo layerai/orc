@@ -1,6 +1,7 @@
 // Command testprovider is the provider plugin orc's build tests run, written
 // with the SDK. test.sync finishes on submit with an output it stored
-// through orc; test.async returns a job that finishes after the configured
+// through orc, asking the media server for the route's model when there is
+// one; test.async returns a job that finishes after the configured
 // delay with an output URL orc downloads.
 package main
 
@@ -36,14 +37,19 @@ func endpoint() string {
 	return value
 }
 
-func mediaURL(node string) string {
-	return endpoint() + "/media?node=" + url.QueryEscape(node)
+func mediaURL(node, model string) string {
+	query := url.Values{"node": {node}}
+	if model != "" {
+		query.Set("model", model)
+	}
+
+	return endpoint() + "/media?" + query.Encode()
 }
 
 func (provider) Submit(req sdk.Request) (*sdk.Submission, error) {
 	switch req.Recipe {
 	case "test.sync":
-		stored, err := sdk.StoreFetch(mediaURL(req.Node), "")
+		stored, err := sdk.StoreFetch(mediaURL(req.Node, req.Model), "")
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +76,7 @@ func (provider) Poll(job string) (*sdk.Status, error) {
 		return sdk.Running(0.5, 20), nil
 	}
 
-	return sdk.Done(sdk.Output{URL: mediaURL(node), MediaType: "image/png"}), nil
+	return sdk.Done(sdk.Output{URL: mediaURL(node, ""), MediaType: "image/png"}), nil
 }
 
 func (provider) Cancel(job string) error {

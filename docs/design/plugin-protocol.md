@@ -155,13 +155,17 @@ Function names are prefixed by type. A plugin implements the functions of every 
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `provider_submit` | recipe, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
+| `provider_submit` | recipe, model, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
 | `provider_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
 | `provider_cancel` | job | `{}` |
 
 An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
 URL, `orc` downloads the file into the backend itself, within the plugin's approved hosts. A ref
 must already be in the store, usually from `orc_store_fetch`.
+
+`model` is the model the project's build route for the recipe names, or absent when it names none.
+`orc` does not interpret it: the provider maps it to a model it serves, or fails the call with
+`invalid_input` when it serves no such model.
 
 Each input carries its node and kind. Files arrive as store references (`refs`, and `views` for an
 entity's named views), which a plugin can upload with `orc_http`'s `body_ref` without reading

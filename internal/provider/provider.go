@@ -9,11 +9,13 @@ package provider
 
 import "context"
 
-// Request asks for one asset instance. The JSON form is what provider
-// plugins receive.
+// Request asks for one asset instance. Model is the model the project's
+// route for the recipe names, if any; orc treats it as opaque. The JSON form
+// is what provider plugins receive.
 type Request struct {
 	Node   string            `json:"node"`
 	Recipe string            `json:"recipe"`
+	Model  string            `json:"model,omitempty"`
 	Prompt string            `json:"prompt,omitempty"`
 	Params map[string]any    `json:"params,omitempty"`
 	Axes   map[string]string `json:"axes,omitempty"`

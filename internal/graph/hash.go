@@ -19,6 +19,7 @@ type hashInput struct {
 	Axes   map[string]string `json:"axes,omitempty"`
 	Own    any               `json:"own"`
 	Plugin string            `json:"plugin,omitempty"`
+	Model  string            `json:"model,omitempty"`
 	Files  map[string]string `json:"files,omitempty"`
 	Deps   map[string]string `json:"deps,omitempty"`
 }
@@ -27,7 +28,7 @@ func (b *builder) hash() error {
 	for _, id := range b.g.Order {
 		n := b.g.Nodes[id]
 
-		input := hashInput{Kind: n.Kind, Name: n.Name, Axes: n.Axes, Own: n.own, Plugin: n.Plugin}
+		input := hashInput{Kind: n.Kind, Name: n.Name, Axes: n.Axes, Own: n.own, Plugin: n.Plugin, Model: n.Model}
 
 		if len(n.files) > 0 {
 			input.Files = map[string]string{}

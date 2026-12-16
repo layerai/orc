@@ -18,10 +18,11 @@ func ValidPattern(pattern string) bool {
 	return body != "" && !strings.Contains(body, "*")
 }
 
-// Match returns the plugin for key and the pattern that matched.
-func Match(table map[string]string, key string) (plugin, pattern string, ok bool) {
-	if plugin, ok := table[key]; ok {
-		return plugin, key, true
+// Match returns the route for key and the pattern that matched. A route is
+// a plugin name, or a richer value such as a build route's plugin and model.
+func Match[V any](table map[string]V, key string) (route V, pattern string, ok bool) {
+	if route, ok := table[key]; ok {
+		return route, key, true
 	}
 
 	best := ""
@@ -40,9 +41,9 @@ func Match(table map[string]string, key string) (plugin, pattern string, ok bool
 		return table[best], best, true
 	}
 
-	if plugin, ok := table["*"]; ok {
-		return plugin, "*", true
+	if route, ok := table["*"]; ok {
+		return route, "*", true
 	}
 
-	return "", "", false
+	return route, "", false
 }
