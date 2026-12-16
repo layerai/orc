@@ -7,10 +7,7 @@
 // paying for it twice.
 package provider
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
 // Request asks for one asset instance. The JSON form is what provider
 // plugins receive.
@@ -95,10 +92,4 @@ type Provider interface {
 
 	// Collect stores an output and returns its store reference.
 	Collect(ctx context.Context, out Output) (string, error)
-}
-
-// Retryable is implemented by errors that may succeed when tried again.
-type Retryable interface {
-	Retryable() bool
-	RetryAfter() time.Duration
 }

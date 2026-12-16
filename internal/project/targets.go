@@ -69,7 +69,7 @@ func CheckTargets(p *Project, set *targets.Set) diag.Diags {
 
 func missingSpecHint(p *Project, set *targets.Set) string {
 	if set.Pin == nil {
-		return "pin a release of target specs in the project, such as targets: { version: 0.3.0 }, or add an " + targets.APIVersion + " file for it"
+		return "pin a release of target specs in the project, such as targets: { version: 0.4.0 }, or add an " + targets.APIVersion + " file for it"
 	}
 
 	return "it is not in " + set.Pin.String() + "; add an " + targets.APIVersion + " file for it to the project"

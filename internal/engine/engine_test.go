@@ -16,7 +16,7 @@ func TestOpenChecksDeliverablesAgainstTheirTargets(t *testing.T) {
 		"target missing from the release": {
 			"deliverables/store_tile.yaml",
 			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\ntarget: snap.story\n",
-			"target snap.story has no spec: it is not in layerai/orc-targets@0.3.0",
+			"target snap.story has no spec: it is not in layerai/orc-targets@0.4.0",
 		},
 		"text field the target lacks": {
 			"deliverables/store_tile.yaml",

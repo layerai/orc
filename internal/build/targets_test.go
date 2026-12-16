@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"os"
 	"path/filepath"
@@ -128,8 +129,8 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 	buildAll(t, root)
 
 	l, _ := lock.Read(root)
-	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.3.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
-		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.3.0 with a digest", l.Targets)
+	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.4.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
+		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.4.0 with a digest", l.Targets)
 	}
 
 	store, st := backend.NewLocal(root), readState(t, root)
@@ -153,12 +154,12 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 	}
 
 	// The placeholder's key art is 64x64. Google Play's feature graphic
-	// takes 1024x500; the App Store spec gives no size, so it passes through.
+	// takes 1024x500, and the App Store's Universal creative asset 5244x2950.
 	if w, h := size("deliverable.store_tile[gplay.feature,en]"); w != 1024 || h != 500 {
 		t.Errorf("gplay.feature tile is %dx%d, want 1024x500", w, h)
 	}
-	if w, h := size("deliverable.store_tile[ios.promo,en]"); w != 64 || h != 64 {
-		t.Errorf("ios.promo tile is %dx%d, want the 64x64 key art unchanged", w, h)
+	if w, h := size("deliverable.store_tile[ios.promo,en]"); w != 5244 || h != 2950 {
+		t.Errorf("ios.promo tile is %dx%d, want 5244x2950", w, h)
 	}
 }
 
@@ -302,10 +303,16 @@ type countingJudge struct {
 	judged []string
 }
 
-func (j *countingJudge) Judge(_ context.Context, req judge.Request) (judge.Verdict, error) {
-	j.judged = append(j.judged, req.Test+"/"+req.Output)
-	return judge.Verdict{Pass: !strings.Contains(req.Assert, "three horns")}, nil
+func (j *countingJudge) Submit(_ context.Context, req judge.Request) (*judge.Submission, error) {
+	j.judged = append(j.judged, req.Case)
+	return &judge.Submission{Verdict: &judge.Verdict{Pass: !strings.Contains(req.Test.Assert, "three horns")}}, nil
 }
+
+func (j *countingJudge) Poll(context.Context, string) (*judge.Status, error) {
+	return nil, errors.New("countingJudge has no jobs")
+}
+
+func (j *countingJudge) Cancel(context.Context, string) error { return nil }
 
 func runTests(t *testing.T, root string) (*testrun.Report, []string) {
 	t.Helper()
@@ -329,7 +336,7 @@ func TestTestResultsAreReusedUntilWhatTheyJudgeChanges(t *testing.T) {
 
 	// Nothing is built yet, so no case can be judged.
 	report, judged := runTests(t, root)
-	if _, _, unbuilt := report.Counts(); unbuilt != len(report.Cases) || len(judged) != 0 {
+	if _, _, unbuilt, _ := report.Counts(); unbuilt != len(report.Cases) || len(judged) != 0 {
 		t.Fatalf("before a build: %d of %d cases unbuilt, %d judged", unbuilt, len(report.Cases), len(judged))
 	}
 
@@ -358,7 +365,7 @@ func TestTestResultsAreReusedUntilWhatTheyJudgeChanges(t *testing.T) {
 			t.Errorf("%s was rejudged, but only yeti_horns changed", c)
 		}
 	}
-	if _, failed, _ := report.Counts(); failed != 24 {
+	if _, failed, _, _ := report.Counts(); failed != 24 {
 		t.Errorf("failed = %d, want 24", failed)
 	}
 

@@ -1,5 +1,6 @@
 // Package state records what was built: every node's hash, the outputs it
-// produced, the provider jobs in flight and the verdict of every test case.
+// produced, the provider and judge jobs in flight and the verdict of every
+// test case.
 //
 // The state lives in a state store, not in the project's repo. The local
 // store keeps it in .orc/state.json; a remote store (package statestore)
@@ -91,7 +92,7 @@ type Entry struct {
 	Job *Job `json:"job,omitempty"`
 }
 
-// Job is a provider job in flight.
+// Job is a provider or judge job in flight.
 type Job struct {
 	ID          string `json:"id"`
 	SubmittedAt string `json:"submitted_at"`
@@ -108,6 +109,10 @@ type TestResult struct {
 	Score   *float64 `json:"score,omitempty"`
 	Reasons []string `json:"reasons,omitempty"`
 	RanAt   string   `json:"ran_at,omitempty"`
+
+	// Job is a judgment submitted but not yet answered. The next run
+	// resumes it instead of submitting again; Pass means nothing until then.
+	Job *Job `json:"job,omitempty"`
 }
 
 // Load reads a project's state from a store, or returns an empty state when

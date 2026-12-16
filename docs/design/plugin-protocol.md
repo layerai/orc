@@ -172,7 +172,9 @@ the content's first bytes. Entities also carry `entity_type`, `prompt` and `pale
 `orc` records a submitted job in the state (`"job": { "id", "submitted_at" }`) before polling, so a
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
 lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
-submits a new one. Polls start two seconds apart and double up to fifteen, unless the plugin
+submits a new one. A poll error coded `rejected`, `invalid_input` or `not_found` means the job is over
+without outputs (refused, failed or unknown to the provider): `orc` removes it from the state, so the
+next build submits it again. Any other poll error keeps the job recorded, for the next build to resume. Polls start two seconds apart and double up to fifteen, unless the plugin
 returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
 Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
 
@@ -183,7 +185,23 @@ needs must be in the job ID or with the service the plugin calls.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `judge_score` | test (type and fields), output refs, the entities it uses | `{ "pass": true, "score": 0.92, "reasons": ["..."] }` |
+| `judge_submit` | the case: test (name, type or assert, hash), the entity it checks against with its files as store refs, the output's files as store refs with their text, and the target's spec | `{ "verdict": { "pass": true, "score": 0.92, "reasons": ["..."] } }`, or `{ "job": "..." }` |
+| `judge_poll` | job | `{ "state": "running" }`, `{ "state": "done", "verdict": {...} }` or an error |
+| `judge_cancel` | job | `{}` |
+
+Judging is a job, like generation: a model call that takes time and money. `orc test` submits
+every case it has to judge, records each job in the state, and then polls them, so an interrupted run
+resumes its jobs instead of paying for them twice, and a service can work on many cases at once.
+Before judging with a plugin, `orc test` says how many cases it will send and asks; `-y` skips the
+question.
+
+A case is one test applied to one built deliverable its selector matches. The engine keeps each
+verdict in the state under a hash of the test, the output and the judge, and judges a case again only
+when one of them changes. The test's own `hash` changes when its type, assertion or entity changes,
+so a judge that keeps its own copy of a test, such as a scoring rule, knows when to update it. The
+target's spec lets a judge check what lint cannot, such as whether text and logos sit inside the safe
+zone. Placeholder stand-ins are never sent to a judge plugin: a case whose files are all stand-ins
+is skipped, and stand-in files are left out of the rest.
 
 ### Publisher
 
@@ -292,8 +310,9 @@ ignore fields they do not know.
    `orc_http`, `orc_store_fetch`, `orc_log`, and a test plugin built by the tests. **Done.**
 2. Provider type end to end, and the Go SDK. **Done.**
 3. `orc-plugin-layer` as the first real plugin: backend and provider.
-4. The remaining types: publisher, judge, feed, results, targets.
-5. Conformance suite, and the JSON Schemas for other languages.
+4. Judge. **Done.**
+5. The remaining types: publisher, feed, results, targets.
+6. Conformance suite, and the JSON Schemas for other languages.
 
 ## Open questions
 

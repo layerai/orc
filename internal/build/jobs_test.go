@@ -24,6 +24,7 @@ type fakeProvider struct {
 
 	runningPolls int
 	submitErrs   []error
+	pollErrs     []error
 
 	submits  int
 	polls    int
@@ -39,6 +40,12 @@ type retryableErr struct{}
 func (retryableErr) Error() string             { return "busy" }
 func (retryableErr) Retryable() bool           { return true }
 func (retryableErr) RetryAfter() time.Duration { return 0 }
+
+// jobErr is a poll error; ended says whether it means the job is over.
+type jobErr struct{ ended bool }
+
+func (e jobErr) Error() string  { return "job error" }
+func (e jobErr) JobEnded() bool { return e.ended }
 
 func (f *fakeProvider) Submit(_ context.Context, req provider.Request) (*provider.Submission, error) {
 	f.mu.Lock()
@@ -62,6 +69,12 @@ func (f *fakeProvider) Poll(ctx context.Context, job string) (*provider.Status, 
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if len(f.pollErrs) > 0 {
+		err := f.pollErrs[0]
+		f.pollErrs = f.pollErrs[1:]
+		return nil, err
+	}
 
 	f.polls++
 	if f.polls <= f.runningPolls {
@@ -106,7 +119,7 @@ routes:
 locales: [en, de, ja]
 axes:
   opening: [reward, character]
-targets: {version: 0.3.0}
+targets: {version: 0.4.0}
 `)
 
 	return root
@@ -261,5 +274,47 @@ func TestInputsDescribeTheirFiles(t *testing.T) {
 		if f.Ref != yeti.Views[view] || f.Size != info.Size() || f.MediaType != "image/png" {
 			t.Errorf("%s file = %+v, want ref %s, size %d, image/png", view, f, yeti.Views[view], info.Size())
 		}
+	}
+}
+
+func TestEndedJobIsSubmittedAgain(t *testing.T) {
+	root := fakeProject(t)
+	fake := &fakeProvider{pollErrs: []error{jobErr{ended: true}}}
+
+	if err := runWith(context.Background(), t, root, fake); err == nil || !strings.Contains(err.Error(), "next build submits it again") {
+		t.Fatalf("err = %v", err)
+	}
+
+	l := readState(t, root)
+	if _, ok := l.Nodes["asset.key_art"]; ok {
+		t.Fatalf("the ended job stayed in the state: %+v", l.Nodes["asset.key_art"])
+	}
+
+	if err := runWith(context.Background(), t, root, fake); err != nil {
+		t.Fatal(err)
+	}
+	if fake.submits != 2 {
+		t.Errorf("submits = %d, want the ended job submitted again", fake.submits)
+	}
+}
+
+func TestFailedPollKeepsTheJob(t *testing.T) {
+	root := fakeProject(t)
+	fake := &fakeProvider{pollErrs: []error{jobErr{ended: false}}}
+
+	if err := runWith(context.Background(), t, root, fake); err == nil {
+		t.Fatal("the poll error was not returned")
+	}
+
+	l := readState(t, root)
+	if job := l.Nodes["asset.key_art"].Job; job == nil || job.ID != "job-1" {
+		t.Fatalf("the job left the state: %+v", l.Nodes["asset.key_art"])
+	}
+
+	if err := runWith(context.Background(), t, root, fake); err != nil {
+		t.Fatal(err)
+	}
+	if fake.submits != 1 {
+		t.Errorf("submits = %d, want the recorded job resumed", fake.submits)
 	}
 }
