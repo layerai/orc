@@ -8,7 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -85,7 +89,7 @@ type Result struct {
 func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Result, error) {
 	opts.defaults()
 
-	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}}
+	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}}
 
 	if err := r.checkProviders(); err != nil {
 		return nil, err
@@ -132,6 +136,10 @@ type runner struct {
 	// stored maps a local file path to its store reference, so each input
 	// file is stored once per build.
 	stored map[string]string
+
+	// mediaTypes maps a store reference to the media type of the local file it
+	// was stored from, named by its extension.
+	mediaTypes map[string]string
 }
 
 // checkProviders fails before building anything when an asset that needs
@@ -368,6 +376,12 @@ func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, 
 			}
 		}
 
+		files, err := r.describeFiles(ctx, in)
+		if err != nil {
+			return req, err
+		}
+		in.Files = files
+
 		req.Inputs = append(req.Inputs, in)
 	}
 
@@ -391,8 +405,72 @@ func (r *runner) store(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	r.stored[path] = ref
+	if mediaType := mime.TypeByExtension(strings.ToLower(filepath.Ext(path))); mediaType != "" {
+		r.mediaTypes[ref], _, _ = strings.Cut(mediaType, ";")
+	}
 
 	return ref, nil
+}
+
+// describeFiles lists the size and media type of every file an input refers
+// to, in Refs order, then its views in name order.
+func (r *runner) describeFiles(ctx context.Context, in provider.Input) ([]provider.File, error) {
+	refs := append([]string(nil), in.Refs...)
+	for _, view := range sortedKeys(in.Views) {
+		refs = append(refs, in.Views[view])
+	}
+
+	files := make([]provider.File, 0, len(refs))
+	for _, ref := range refs {
+		size, err := r.opts.Backend.Size(ctx, ref)
+		if err != nil {
+			return nil, fmt.Errorf("describing %s: %w", ref, err)
+		}
+
+		mediaType, err := r.mediaType(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, provider.File{Ref: ref, Size: size, MediaType: mediaType})
+	}
+
+	return files, nil
+}
+
+// mediaType names a stored file's media type: from the extension of the local
+// file it came from, or else from its first bytes.
+func (r *runner) mediaType(ctx context.Context, ref string) (string, error) {
+	if mediaType, ok := r.mediaTypes[ref]; ok {
+		return mediaType, nil
+	}
+
+	content, err := r.opts.Backend.Get(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = content.Close() }()
+
+	head := make([]byte, 512)
+	n, err := io.ReadFull(content, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+
+	mediaType, _, _ := strings.Cut(http.DetectContentType(head[:n]), ";")
+	r.mediaTypes[ref] = mediaType
+
+	return mediaType, nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	return keys
 }
 
 // ---- Deliverables ----

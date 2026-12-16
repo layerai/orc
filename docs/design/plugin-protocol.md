@@ -165,7 +165,9 @@ must already be in the store, usually from `orc_store_fetch`.
 
 Each input carries its node and kind. Files arrive as store references (`refs`, and `views` for an
 entity's named views), which a plugin can upload with `orc_http`'s `body_ref` without reading
-them. Entities also carry `entity_type`, `prompt` and `palette`; copy carries `text`.
+them. `files` describes each of them with its `size` and `media_type`, which upload APIs ask for
+before the content is sent. The media type comes from the local file's extension, or else from
+the content's first bytes. Entities also carry `entity_type`, `prompt` and `palette`; copy carries `text`.
 
 `orc` records a submitted job in the lock (`"job": { "id", "submitted_at" }`) before polling, so a
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
