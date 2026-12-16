@@ -51,8 +51,8 @@ homebrew_casks:
     description: "Open Runtime for Creatives: plan and build creative projects described in YAML"
     license: Apache-2.0
     commit_author:
-      name: orc-release-bot
-      email: noreply@github.com
+      name: layerai-homebrew-tap[bot]
+      email: 369664471+layerai-homebrew-tap[bot]@users.noreply.github.com
     commit_msg_template: "orc {{ .Tag }}"
     skip_upload: auto
     hooks:
