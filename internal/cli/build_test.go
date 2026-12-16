@@ -121,3 +121,33 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 		t.Errorf("plan after build:\n%s", out)
 	}
 }
+
+func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
+	root, _ := providerProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// The test provider lists sketch-v1 and sketch-v2 for test.sync, and no
+	// models for test.async.
+	_, stderr, err := run(t, "", "validate", root)
+	if err != nil || strings.Contains(stderr, "does not list") {
+		t.Fatalf("validate with a listed model: err = %v\n%s", err, stderr)
+	}
+
+	project := readFile(t, root, "project.yaml")
+	project = strings.Replace(project, "model: sketch-v2", "model: sketch-v9", 1)
+	project = strings.Replace(project, `"test.*": gen`, `"test.*": { plugin: gen, model: anything }`, 1)
+	testutil.Write(t, root, "project.yaml", project)
+
+	_, stderr, err = run(t, "", "validate", root)
+	if err != nil {
+		t.Fatalf("an unlisted model is a warning, not an error: %v\n%s", err, stderr)
+	}
+	if want := "asset.sketch: recipe test.sync is routed to gen with model sketch-v9, which it does not list for the recipe (it lists sketch-v1, sketch-v2)"; !strings.Contains(stderr, want) {
+		t.Errorf("validate does not warn %q:\n%s", want, stderr)
+	}
+	if strings.Contains(stderr, "asset.render") {
+		t.Errorf("test.async has no model list, so its model is not checked:\n%s", stderr)
+	}
+}

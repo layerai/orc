@@ -21,7 +21,7 @@ func init() {
 			Name:        "testprovider",
 			Version:     "0.0.1",
 			Types:       []string{"provider"},
-			Provider:    &sdk.ProviderInfo{Recipes: []string{"test.*"}},
+			Provider:    &sdk.ProviderInfo{Recipes: []string{"test.*"}, Models: map[string][]string{"test.sync": {"sketch-v1", "sketch-v2"}}},
 			Permissions: sdk.Permissions{Hosts: []string{"127.0.0.1"}},
 		},
 		Provider: provider{},

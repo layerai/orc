@@ -135,7 +135,10 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "name": "layer",
   "version": "0.1.0",
   "types": ["backend", "provider", "judge", "publisher", "feed", "results", "targets"],
-  "provider": { "recipes": ["image.*", "video.*", "audio.*", "3d.*"] },
+  "provider": {
+    "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
+    "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] }
+  },
   "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
   "feed": { "schemes": ["layer://"] },
   "permissions": {
@@ -150,7 +153,10 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
 checks. Config is for settings, never secrets: plugins can read their config.
 
 `orc validate` also uses `describe` to check routes: a route that sends `video.lip_sync` to a
-plugin whose recipes do not cover it is an error.
+plugin whose recipes do not cover it is an error. `provider.models` is optional and maps recipe
+patterns, matched like routes, to the models the provider serves for them. A route that names a
+model the plugin does not list for the recipe is a warning, not an error: a plugin may accept
+models it does not list, such as a trained model's ID. A recipe with no list is not checked.
 
 ## Plugin types
 

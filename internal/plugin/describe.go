@@ -36,9 +36,11 @@ type Description struct {
 	Config map[string]any `json:"config,omitempty"`
 }
 
-// ProviderInfo lists the recipe patterns a provider handles.
+// ProviderInfo lists the recipe patterns a provider handles and, optionally,
+// the models it serves for them, keyed by recipe pattern like a route table.
 type ProviderInfo struct {
-	Recipes []string `json:"recipes"`
+	Recipes []string            `json:"recipes"`
+	Models  map[string][]string `json:"models,omitempty"`
 }
 
 // PublisherInfo lists the target patterns a publisher ships to.
