@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -130,7 +131,7 @@ func (p *Plugin) Call(ctx context.Context, function string, input, output any) e
 		return err
 	}
 
-	instance, err := p.compiled.Instance(ctx, extism.PluginInstanceConfig{})
+	instance, err := p.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: moduleConfig()})
 	if err != nil {
 		return fmt.Errorf("starting plugin %s: %w", p.name, err)
 	}
@@ -168,6 +169,17 @@ func (p *Plugin) Describe(ctx context.Context) (*Description, error) {
 	}
 
 	return &d, nil
+}
+
+// moduleConfig gives each instance the real clock, sleep and crypto-grade
+// random numbers; wazero's defaults are a fixed clock and a seeded source.
+// There is still no filesystem and no environment.
+func moduleConfig() wazero.ModuleConfig {
+	return wazero.NewModuleConfig().
+		WithSysWalltime().
+		WithSysNanotime().
+		WithSysNanosleep().
+		WithRandSource(rand.Reader)
 }
 
 // stringConfig turns a project's plugin config into Extism's string map:
