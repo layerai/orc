@@ -107,7 +107,7 @@ routes:
 locales: [en, de, ja]
 axes:
   opening: [reward, character]
-targets: {version: 0.2.0}
+targets: {version: 0.3.0}
 `)
 
 	return root
