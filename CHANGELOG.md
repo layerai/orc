@@ -19,3 +19,5 @@ the `orc/v1` format.
   what.
 - The local backend in `.orc/store`, and the built-in `placeholder` provider.
 - `orc init` and `orc graph`.
+- Homebrew install: `brew install layerai/tap/orc`, published to `layerai/homebrew-tap` on each
+  release.

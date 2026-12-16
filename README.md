@@ -16,7 +16,13 @@ before every change, a lock that records the result, and plugins for everything 
 
 ## Quickstart
 
-Download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
+Install with Homebrew on macOS or Linux:
+
+```sh
+brew install layerai/tap/orc
+```
+
+Or download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
 
 ```sh
 go install github.com/layerai/orc/cmd/orc@latest
