@@ -65,6 +65,12 @@ func (n *Node) Files() []string {
 	return append([]string(nil), n.files...)
 }
 
+// Spec returns the document body behind an input node: *spec.Entity,
+// *spec.Material or *spec.Feed.
+func (n *Node) Spec() any {
+	return n.own
+}
+
 // Text returns a copy node's text.
 func (n *Node) Text() string {
 	text, _ := n.own.(string)

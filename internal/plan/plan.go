@@ -25,6 +25,9 @@ const (
 	// Retire drops an output that is no longer in the project.
 	Retire Action = "retire"
 
+	// Resume collects a job an interrupted build submitted.
+	Resume Action = "resume"
+
 	// Changed marks an input whose content changed since the last build.
 	Changed Action = "changed"
 )
@@ -48,6 +51,9 @@ type Change struct {
 
 	// Because lists the changed or new direct dependencies behind a rebuild.
 	Because []string
+
+	// Job is the job a resume collects.
+	Job string
 }
 
 // Plan is everything a build would do, in dependency order.
@@ -72,10 +78,22 @@ func (p *Plan) Counts() (create, rebuild, retire int) {
 	return create, rebuild, retire
 }
 
+// Resumes returns how many in-flight jobs a build would collect.
+func (p *Plan) Resumes() int {
+	n := 0
+	for _, c := range p.Changes {
+		if c.Action == Resume {
+			n++
+		}
+	}
+
+	return n
+}
+
 // Empty reports whether a build would do nothing.
 func (p *Plan) Empty() bool {
 	create, rebuild, retire := p.Counts()
-	return create+rebuild+retire == 0
+	return create+rebuild+retire+p.Resumes() == 0
 }
 
 // Compute diffs the graph against the lock.
@@ -86,6 +104,11 @@ func Compute(g *graph.Graph, l *lock.Lock) *Plan {
 	for _, id := range g.Order {
 		n := g.Nodes[id]
 		entry, known := l.Nodes[id]
+
+		if known && entry.Hash == n.Hash && entry.Job != nil {
+			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID})
+			continue
+		}
 
 		if known && entry.Hash == n.Hash {
 			if n.Buildable() {
@@ -155,13 +178,18 @@ func (p *Plan) Render(w io.Writer) {
 		fmt.Fprintln(w)
 	}
 
-	create, rebuild, retire := p.Counts()
-	if create+rebuild+retire == 0 {
+	if p.Empty() {
 		fmt.Fprintf(w, "No changes. %d outputs up to date.\n", p.Unchanged)
 		return
 	}
 
-	fmt.Fprintf(w, "Plan: %d to create, %d to rebuild, %d to retire, %d unchanged.\n", create, rebuild, retire, p.Unchanged)
+	create, rebuild, retire := p.Counts()
+	resume := ""
+	if n := p.Resumes(); n > 0 {
+		resume = fmt.Sprintf("%d to resume, ", n)
+	}
+
+	fmt.Fprintf(w, "Plan: %d to create, %d to rebuild, %s%d to retire, %d unchanged.\n", create, rebuild, resume, retire, p.Unchanged)
 }
 
 func describe(c Change) string {
@@ -175,6 +203,8 @@ func describe(c Change) string {
 		return "changed"
 	case Retire:
 		return "retire (no longer in the project)"
+	case Resume:
+		return "resume (job " + c.Job + " in flight)"
 	}
 
 	return "create"

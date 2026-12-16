@@ -160,9 +160,22 @@ Function names are prefixed by type. A plugin implements the functions of every 
 | `provider_cancel` | job | `{}` |
 
 An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
-URL, `orc` downloads the file into the backend itself. `orc` records submitted jobs in the lock
-before polling, so a run that crashes or is interrupted resumes the jobs instead of paying for
-them twice.
+URL, `orc` downloads the file into the backend itself, within the plugin's approved hosts. A ref
+must already be in the store, usually from `orc_store_fetch`.
+
+Each input carries its node and kind. Files arrive as store references (`refs`, and `views` for an
+entity's named views), which a plugin can upload with `orc_http`'s `body_ref` without reading
+them. Entities also carry `entity_type`, `prompt` and `palette`; copy carries `text`.
+
+`orc` records a submitted job in the lock (`"job": { "id", "submitted_at" }`) before polling, so a
+run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
+lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
+submits a new one. Polls start two seconds apart and double up to fifteen, unless the plugin
+returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
+Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
+
+Each call runs in a fresh instance, so a provider keeps nothing between calls: whatever `poll`
+needs must be in the job ID or with the service the plugin calls.
 
 ### Judge
 
@@ -258,9 +271,11 @@ ignore fields they do not know.
 
 ## Plugin SDKs
 
-- **Go:** an `orc/sdk` package in this repository wraps the Extism Go SDK. A plugin implements
-  typed interfaces (`Provider`, `Publisher`, ...) and the SDK handles JSON, errors and the host
-  function calls.
+- **Go:** `github.com/layerai/orc/sdk`, its own module in this repository's `sdk/` directory. A
+  plugin calls `sdk.Register` with its description and a `Provider` (other types follow), and the
+  SDK exports the protocol's functions, converts JSON, reports errors in the protocol's format,
+  and wraps the host functions (`sdk.HTTP`, `sdk.JSON`, `sdk.StoreFetch`, `sdk.Log`,
+  `sdk.Config`). `testdata/plugins/testprovider` is a complete provider written with it.
 - **Other languages:** the message types are published as JSON Schemas in `schema/plugin/v1/`,
   and any Extism plugin SDK can call the host functions directly.
 - `orc plugin test <file.wasm>` runs a conformance suite against a plugin: `describe` is valid,
@@ -270,7 +285,7 @@ ignore fields they do not know.
 
 1. Host runtime in `orc`: loading, compilation cache, `describe`, permissions in the lock,
    `orc_http`, `orc_store_fetch`, `orc_log`, and a test plugin built by the tests. **Done.**
-2. Provider type end to end, and the Go SDK.
+2. Provider type end to end, and the Go SDK. **Done.**
 3. `orc-plugin-layer` as the first real plugin: backend and provider.
 4. The remaining types: publisher, judge, feed, results, targets.
 5. Conformance suite, and the JSON Schemas for other languages.

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -180,13 +179,20 @@ func newBuildCmd() *cobra.Command {
 				return nil
 			}
 
-			opts := build.Options{
-				Backend:   backendFor(p),
-				Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
-				Progress:  func(id string) { fmt.Fprintf(out, "  built %s\n", id) },
+			store := backendFor(p)
+
+			providers, err := buildProviders(cmd, dir, p, store)
+			if err != nil {
+				return err
 			}
 
-			result, err := build.Run(context.Background(), p, g, l, opts)
+			opts := build.Options{
+				Backend:   store,
+				Providers: providers,
+				Progress:  func(line string) { fmt.Fprintf(out, "  %s\n", line) },
+			}
+
+			result, err := build.Run(cmd.Context(), p, g, l, opts)
 			if err != nil {
 				return err
 			}
@@ -200,6 +206,39 @@ func newBuildCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "build without asking for confirmation")
 
 	return cmd
+}
+
+// buildProviders returns the placeholder and every provider plugin the
+// project declares, after checking routes against what each plugin does.
+func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]provider.Provider, error) {
+	providers := map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}}
+
+	if len(p.Spec.Plugins) == 0 {
+		return providers, nil
+	}
+
+	loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	descriptions := map[string]*plugin.Description{}
+	for name, l := range loaded {
+		descriptions[name] = l.Description
+	}
+	routeDiags := plugin.CheckRoutes(p, descriptions)
+	printDiags(cmd.ErrOrStderr(), routeDiags)
+	if routeDiags.HasErrors() {
+		return nil, errFailed
+	}
+
+	for name, l := range loaded {
+		if pp, err := l.Provider(); err == nil {
+			providers[name] = pp
+		}
+	}
+
+	return providers, nil
 }
 
 func backendFor(p *project.Project) backend.Backend {

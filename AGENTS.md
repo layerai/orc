@@ -9,8 +9,11 @@
 - Plugins reach the outside world only through orc's host functions, which enforce the
   permissions approved in `orc.lock`. Never give a plugin Extism's own HTTP or filesystem access,
   and never pass it a secret.
-- `testdata/plugins/testplugin` is a separate Go module, compiled to WebAssembly by the tests
-  (`internal/testutil.TestPlugin`). Extend it when a host function changes.
+- `testdata/plugins/testplugin` and `testdata/plugins/testprovider` are separate Go modules,
+  compiled to WebAssembly by the tests (`internal/testutil`). Extend testplugin when a host
+  function changes, and testprovider when the provider protocol changes.
+- `sdk/` is its own module and compiles only for `GOOS=wasip1 GOARCH=wasm`. Its JSON types mirror
+  `internal/provider` and `internal/plugin`; change both sides together.
 - Every change to the format or the hashing comes with a test in `internal/build` that shows which
   outputs go stale.
 - Write American English, and never use an em dash.
