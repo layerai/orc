@@ -47,6 +47,10 @@ type TestResult struct {
 	Score   *float64 `json:"score,omitempty"`
 	Reasons []string `json:"reasons,omitempty"`
 	RanAt   string   `json:"ran_at,omitempty"`
+
+	// Job is a judgment submitted but not yet answered. The next run
+	// resumes it instead of submitting again; Pass means nothing until then.
+	Job *Job `json:"job,omitempty"`
 }
 
 // Plugin records an installed plugin and what the user approved for it.
@@ -93,7 +97,7 @@ type Entry struct {
 	Job *Job `json:"job,omitempty"`
 }
 
-// Job is a provider job in flight.
+// Job is a provider or judge job in flight.
 type Job struct {
 	ID          string `json:"id"`
 	SubmittedAt string `json:"submitted_at"`

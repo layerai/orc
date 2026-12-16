@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"os"
 	"path/filepath"
@@ -302,10 +303,16 @@ type countingJudge struct {
 	judged []string
 }
 
-func (j *countingJudge) Judge(_ context.Context, req judge.Request) (judge.Verdict, error) {
-	j.judged = append(j.judged, req.Test+"/"+req.Output)
-	return judge.Verdict{Pass: !strings.Contains(req.Assert, "three horns")}, nil
+func (j *countingJudge) Submit(_ context.Context, req judge.Request) (*judge.Submission, error) {
+	j.judged = append(j.judged, req.Case)
+	return &judge.Submission{Verdict: &judge.Verdict{Pass: !strings.Contains(req.Test.Assert, "three horns")}}, nil
 }
+
+func (j *countingJudge) Poll(context.Context, string) (*judge.Status, error) {
+	return nil, errors.New("countingJudge has no jobs")
+}
+
+func (j *countingJudge) Cancel(context.Context, string) error { return nil }
 
 func runTests(t *testing.T, root string) (*testrun.Report, []string) {
 	t.Helper()
@@ -329,7 +336,7 @@ func TestTestResultsAreReusedUntilWhatTheyJudgeChanges(t *testing.T) {
 
 	// Nothing is built yet, so no case can be judged.
 	report, judged := runTests(t, root)
-	if _, _, unbuilt := report.Counts(); unbuilt != len(report.Cases) || len(judged) != 0 {
+	if _, _, unbuilt, _ := report.Counts(); unbuilt != len(report.Cases) || len(judged) != 0 {
 		t.Fatalf("before a build: %d of %d cases unbuilt, %d judged", unbuilt, len(report.Cases), len(judged))
 	}
 
@@ -358,7 +365,7 @@ func TestTestResultsAreReusedUntilWhatTheyJudgeChanges(t *testing.T) {
 			t.Errorf("%s was rejudged, but only yeti_horns changed", c)
 		}
 	}
-	if _, failed, _ := report.Counts(); failed != 24 {
+	if _, failed, _, _ := report.Counts(); failed != 24 {
 		t.Errorf("failed = %d, want 24", failed)
 	}
 
