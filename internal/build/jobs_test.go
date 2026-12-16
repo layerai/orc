@@ -3,6 +3,8 @@ package build_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +29,7 @@ type fakeProvider struct {
 	submits  int
 	polls    int
 	canceled []string
+	requests []provider.Request
 
 	// onPoll runs before each poll answers.
 	onPoll func()
@@ -49,6 +52,7 @@ func (f *fakeProvider) Submit(_ context.Context, req provider.Request) (*provide
 	}
 
 	f.submits++
+	f.requests = append(f.requests, req)
 	return &provider.Submission{Job: "job-" + string(rune('0'+f.submits))}, nil
 }
 
@@ -229,5 +233,40 @@ func TestRetryableErrorsAreRetried(t *testing.T) {
 	}
 	if fake.submits != 0 {
 		t.Errorf("a non-retryable error was retried")
+	}
+}
+
+func TestInputsDescribeTheirFiles(t *testing.T) {
+	root := fakeProject(t)
+	fake := &fakeProvider{}
+
+	if err := runWith(context.Background(), t, root, fake); err != nil {
+		t.Fatal(err)
+	}
+
+	var yeti *provider.Input
+	for i, in := range fake.requests[0].Inputs {
+		if in.Node == "entity.yeti" {
+			yeti = &fake.requests[0].Inputs[i]
+		}
+	}
+	if yeti == nil {
+		t.Fatalf("key_art's request has no yeti input: %+v", fake.requests[0].Inputs)
+	}
+
+	// The yeti's two views, back then front, as their local files are.
+	want := map[string]string{"back": "entities/refs/yeti_back.png", "front": "entities/refs/yeti_front.png"}
+	if len(yeti.Files) != 2 {
+		t.Fatalf("files = %+v", yeti.Files)
+	}
+	for i, view := range []string{"back", "front"} {
+		f := yeti.Files[i]
+		info, err := os.Stat(filepath.Join(root, want[view]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Ref != yeti.Views[view] || f.Size != info.Size() || f.MediaType != "image/png" {
+			t.Errorf("%s file = %+v, want ref %s, size %d, image/png", view, f, yeti.Views[view], info.Size())
+		}
 	}
 }

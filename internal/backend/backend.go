@@ -20,6 +20,9 @@ type Backend interface {
 
 	// Has reports whether the backend holds the content a reference names.
 	Has(ctx context.Context, ref string) (bool, error)
+
+	// Size returns the size in bytes of the content a reference names.
+	Size(ctx context.Context, ref string) (int64, error)
 }
 
 // ReadAll returns the content a reference names.

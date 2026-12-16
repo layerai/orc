@@ -37,6 +37,10 @@ type Input struct {
 	// Views maps an entity's named views (front, back) to stored files.
 	Views map[string]string `json:"views,omitempty"`
 
+	// Files describes every file in Refs and Views: its size and media type,
+	// which services that take uploads ask for up front.
+	Files []File `json:"files,omitempty"`
+
 	// Entities carry their type, prompt and palette.
 	EntityType string   `json:"entity_type,omitempty"`
 	Prompt     string   `json:"prompt,omitempty"`
@@ -44,6 +48,13 @@ type Input struct {
 
 	// Text is a copy node's text.
 	Text string `json:"text,omitempty"`
+}
+
+// File is a stored file's reference, size in bytes, and media type.
+type File struct {
+	Ref       string `json:"ref"`
+	Size      int64  `json:"size"`
+	MediaType string `json:"media_type"`
 }
 
 // Output is one file a provider produced: already stored (Ref), or at a URL

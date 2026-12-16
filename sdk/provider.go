@@ -31,11 +31,33 @@ type Input struct {
 	Refs  []string          `json:"refs,omitempty"`
 	Views map[string]string `json:"views,omitempty"`
 
+	// Files describes every file in Refs and Views: its size and media type,
+	// which services that take uploads ask for up front.
+	Files []File `json:"files,omitempty"`
+
 	EntityType string   `json:"entity_type,omitempty"`
 	Prompt     string   `json:"prompt,omitempty"`
 	Palette    []string `json:"palette,omitempty"`
 
 	Text string `json:"text,omitempty"`
+}
+
+// File is a stored file's reference, size in bytes, and media type.
+type File struct {
+	Ref       string `json:"ref"`
+	Size      int64  `json:"size"`
+	MediaType string `json:"media_type"`
+}
+
+// File returns the description of a reference in this input.
+func (in Input) File(ref string) (File, bool) {
+	for _, f := range in.Files {
+		if f.Ref == ref {
+			return f, true
+		}
+	}
+
+	return File{}, false
 }
 
 // Output is one produced file: already stored (Ref, from StoreFetch), or at a

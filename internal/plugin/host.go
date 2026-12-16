@@ -121,7 +121,12 @@ func (h *hostFunctions) http(ctx context.Context, input []byte) any {
 			return httpResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("body_ref %s: %v", req.BodyRef, err)}}
 		}
 		defer func() { _ = stored.Close() }()
-		body = stored
+
+		size, err := h.host.Backend.Size(ctx, req.BodyRef)
+		if err != nil {
+			return httpResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("body_ref %s: %v", req.BodyRef, err)}}
+		}
+		body = sizedBody{Reader: stored, size: size}
 	case len(req.Body) > 0:
 		body = bytes.NewReader(req.Body)
 	}
@@ -223,6 +228,12 @@ func (h *hostFunctions) do(ctx context.Context, method, rawURL string, headers m
 		req.Header.Set(key, value)
 	}
 
+	// A stored body goes with its exact length: storage uploads refuse a
+	// chunked body or a missing Content-Length.
+	if sized, ok := body.(sizedBody); ok {
+		req.ContentLength = sized.size
+	}
+
 	if credential != "" {
 		if herr := h.addCredential(req, credential); herr != nil {
 			return nil, herr
@@ -315,6 +326,12 @@ func flatten(header http.Header) map[string]string {
 	}
 
 	return out
+}
+
+// sizedBody is a request body whose length is known before it is read.
+type sizedBody struct {
+	io.Reader
+	size int64
 }
 
 type countingReader struct {

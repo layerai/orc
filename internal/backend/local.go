@@ -85,6 +85,20 @@ func (l *Local) Has(_ context.Context, ref string) (bool, error) {
 	return err == nil, err
 }
 
+func (l *Local) Size(_ context.Context, ref string) (int64, error) {
+	sum, err := parseRef(ref)
+	if err != nil {
+		return 0, err
+	}
+
+	info, err := os.Stat(l.path(sum))
+	if err != nil {
+		return 0, err
+	}
+
+	return info.Size(), nil
+}
+
 // Path returns where a reference's content lives on disk.
 func (l *Local) Path(ref string) (string, error) {
 	sum, err := parseRef(ref)
