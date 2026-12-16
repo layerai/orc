@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
@@ -102,12 +103,14 @@ type Graph struct {
 
 	// Order lists node IDs so that every node comes after its dependencies.
 	Order []string
+
+	plugins map[string]string
 }
 
 // Build expands and hashes a validated project. Every target a deliverable
 // ships to must have a spec in set.
-func Build(p *project.Project, set *targets.Set) (*Graph, diag.Diags) {
-	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set}}
+func Build(p *project.Project, set *targets.Set, l *lock.Lock) (*Graph, diag.Diags) {
+	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set, plugins: pluginHashes(p, l)}}
 
 	b.inputs()
 	b.assets()

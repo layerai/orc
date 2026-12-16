@@ -80,7 +80,7 @@ func TestInitApprovesAndRecordsPlugins(t *testing.T) {
 	}
 	l, _ := lock.Read(root)
 	entry, ok := l.Plugins["test"]
-	if !ok || entry.Version != "local" || entry.Permissions.Hosts[0] != "127.0.0.1" || entry.SHA256 == "" {
+	if !ok || entry.Version != "0.0.1" || entry.Permissions.Hosts[0] != "127.0.0.1" || entry.SHA256 == "" {
 		t.Fatalf("lock entry = %+v", entry)
 	}
 
@@ -126,8 +126,37 @@ func TestPluginCall(t *testing.T) {
 	}
 
 	out, _, err = run(t, "", "plugin", "list", root)
-	if err != nil || !strings.Contains(out, "test  plugins/testplugin.wasm local  [provider]") {
+	if err != nil || !strings.Contains(out, "test  plugins/testplugin.wasm 0.0.1  [provider]") {
 		t.Fatalf("list: %v\n%s", err, out)
+	}
+}
+
+func TestLocalPluginWithANewVersionNeedsInit(t *testing.T) {
+	root := pluginProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// The lock records an older version than the file now describes, as
+	// after the plugin is rebuilt with a new version.
+	l, _ := lock.Read(root)
+	entry := l.Plugins["test"]
+	entry.Version = "0.0.0"
+	l.Plugins["test"] = entry
+	if err := lock.Write(root, l); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := run(t, "", "plugin", "call", "-C", root, "test", "echo", `{}`)
+	if err == nil || !strings.Contains(err.Error(), "plugin test is now version 0.0.1, but orc.lock records 0.0.0: run orc init") {
+		t.Fatalf("call with a stale lock: err = %v", err)
+	}
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "", "plugin", "call", "-C", root, "test", "echo", `{}`); err != nil {
+		t.Fatalf("call after init: %v", err)
 	}
 }
 

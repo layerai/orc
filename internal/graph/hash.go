@@ -12,16 +12,18 @@ import (
 )
 
 // hashInput is everything a node's hash covers, serialized as JSON. Map keys
-// are sorted by encoding/json, which keeps the serialization stable.
+// are sorted by encoding/json, which keeps the serialization stable. An
+// asset's PluginHash covers the release and config of the plugin building it.
 type hashInput struct {
-	Kind   string            `json:"kind"`
-	Name   string            `json:"name"`
-	Axes   map[string]string `json:"axes,omitempty"`
-	Own    any               `json:"own"`
-	Plugin string            `json:"plugin,omitempty"`
-	Model  string            `json:"model,omitempty"`
-	Files  map[string]string `json:"files,omitempty"`
-	Deps   map[string]string `json:"deps,omitempty"`
+	Kind       string            `json:"kind"`
+	Name       string            `json:"name"`
+	Axes       map[string]string `json:"axes,omitempty"`
+	Own        any               `json:"own"`
+	Plugin     string            `json:"plugin,omitempty"`
+	Model      string            `json:"model,omitempty"`
+	PluginHash string            `json:"plugin_hash,omitempty"`
+	Files      map[string]string `json:"files,omitempty"`
+	Deps       map[string]string `json:"deps,omitempty"`
 }
 
 func (b *builder) hash() error {
@@ -29,6 +31,9 @@ func (b *builder) hash() error {
 		n := b.g.Nodes[id]
 
 		input := hashInput{Kind: n.Kind, Name: n.Name, Axes: n.Axes, Own: n.own, Plugin: n.Plugin, Model: n.Model}
+		if n.Kind == KindAsset {
+			input.PluginHash = b.g.PluginHash(n.Plugin)
+		}
 
 		if len(n.files) > 0 {
 			input.Files = map[string]string{}

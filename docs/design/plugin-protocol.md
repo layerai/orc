@@ -79,8 +79,13 @@ constraint.
 
 While a plugin is being developed, `path` points at a local file instead of a release, relative to
 `project.yaml`. Its permissions are approved and recorded the same way; its checksum is recorded
-but not enforced, because the file changes as it is rebuilt. If a rebuilt local plugin asks for
-more than was approved, every command stops and says to run `orc init` again.
+but not enforced, because the file changes as it is rebuilt. The lock records the version its
+`describe` reports instead of a release version. If a rebuilt local plugin asks for more than was
+approved, or reports a different version, every command stops and says to run `orc init` again.
+
+What a plugin builds or judges is hashed with the plugin's identity and its `config`, so changing
+either makes that work stale. A release is identified by its checksum; a local plugin by its
+version, so rebuilding the file while iterating keeps outputs fresh until the version is bumped.
 
 ```yaml
 plugins:
