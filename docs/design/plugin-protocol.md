@@ -139,6 +139,7 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
     "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
     "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] }
   },
+  "judge": { "models": ["claude-opus-5-5", "gemini-3-pro"] },
   "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
   "feed": { "schemes": ["layer://"] },
   "permissions": {
@@ -200,9 +201,13 @@ needs must be in the job ID or with the service the plugin calls.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `judge_submit` | the case: test (name, type or assert, hash), the entity it checks against with its files as store refs, the output's files as store refs with their text, and the target's spec | `{ "verdict": { "pass": true, "score": 0.92, "reasons": ["..."] } }`, or `{ "job": "..." }` |
+| `judge_submit` | the case: model, test (name, type or assert, hash), the entity it checks against with its files as store refs, the output's files as store refs with their text, and the target's spec | `{ "verdict": { "pass": true, "score": 0.92, "reasons": ["..."] } }`, or `{ "job": "..." }` |
 | `judge_poll` | job | `{ "state": "running" }`, `{ "state": "done", "verdict": {...} }` or an error |
 | `judge_cancel` | job | `{}` |
+
+`model` is the model `routes.judge` names, or absent when it names none; like a provider's, it is
+opaque to `orc`. A judge may list the models it serves in `describe` (`judge.models`), and a
+`routes.judge` model it does not list is a warning.
 
 Judging is a job, like generation: a model call that takes time and money. `orc test` submits
 every case it has to judge, records each job in the state, and then polls them, so an interrupted run

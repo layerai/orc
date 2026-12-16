@@ -27,6 +27,7 @@ type Description struct {
 	Types    []string `json:"types"`
 
 	Provider  *ProviderInfo  `json:"provider,omitempty"`
+	Judge     *JudgeInfo     `json:"judge,omitempty"`
 	Publisher *PublisherInfo `json:"publisher,omitempty"`
 	Feed      *FeedInfo      `json:"feed,omitempty"`
 
@@ -41,6 +42,11 @@ type Description struct {
 type ProviderInfo struct {
 	Recipes []string            `json:"recipes"`
 	Models  map[string][]string `json:"models,omitempty"`
+}
+
+// JudgeInfo optionally lists the models a judge serves.
+type JudgeInfo struct {
+	Models []string `json:"models,omitempty"`
 }
 
 // PublisherInfo lists the target patterns a publisher ships to.

@@ -16,6 +16,10 @@ type JudgeRequest struct {
 	// Case names the case, test.<name>/<output>.
 	Case string `json:"case"`
 
+	// Model is the model routes.judge names, if any. orc treats it as
+	// opaque; the judge decides what it means.
+	Model string `json:"model,omitempty"`
+
 	Test JudgeTest `json:"test"`
 
 	// Entity is the entity a brand test checks against.

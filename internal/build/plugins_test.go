@@ -101,3 +101,52 @@ func TestJudgeReleaseRejudgesWithoutRebuilding(t *testing.T) {
 		t.Errorf("a new judge release leaves %d cases due, want all 12 real ones", n)
 	}
 }
+
+func TestJudgeModelRejudgesWithoutRebuilding(t *testing.T) {
+	root := judgeProject(t)
+	buildAll(t, root)
+	if _, err := judgeWith(t, root, &fakeJudge{released: true}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	due := func() int {
+		t.Helper()
+
+		w := open(t, root)
+		plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, backend.NewLocal(root))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, _ := plan.Due()
+		return n
+	}
+	original := readFile(t, root, "project.yaml")
+	setJudge := func(route string) {
+		t.Helper()
+		testutil.Write(t, root, "project.yaml", strings.Replace(original, "judge: fake", "judge: "+route, 1))
+	}
+
+	// The same route as a map, with no model, keeps every verdict.
+	setJudge("{ plugin: fake }")
+	if n := due(); n != 0 {
+		t.Fatalf("writing routes.judge as a map leaves %d cases due, want 0", n)
+	}
+
+	setJudge("{ plugin: fake, model: checker-v2 }")
+	if p := planFor(t, root); !p.Empty() {
+		t.Errorf("a judge model rebuilds outputs: %+v", p.Changes)
+	}
+	if n := due(); n != 12 {
+		t.Errorf("a judge model leaves %d cases due, want all 12 real ones", n)
+	}
+
+	fake := &fakeJudge{released: true}
+	if _, err := judgeWith(t, root, fake, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range fake.requests {
+		if req.Model != "checker-v2" {
+			t.Fatalf("%s was judged with model %q, want checker-v2", req.Case, req.Model)
+		}
+	}
+}

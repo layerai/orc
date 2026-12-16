@@ -79,8 +79,13 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 	}
 
 	// The rest of the routes and the backend.
-	if judge := p.Spec.Routes.Judge; judge != "" && judge != project.PluginPlaceholder && !implements(judge, "judge") {
-		errorf("routes.judge names %s, which is not a judge", judge)
+	if judge := p.Spec.Routes.Judge; judge.Plugin != "" && judge.Plugin != project.PluginPlaceholder {
+		if !implements(judge.Plugin, "judge") {
+			errorf("routes.judge names %s, which is not a judge", judge.Plugin)
+		} else if info := plugins[judge.Plugin].Judge; judge.Model != "" && info != nil && len(info.Models) > 0 && !slices.Contains(info.Models, judge.Model) {
+			// As for providers, a judge may serve models it does not list.
+			diags.Warnf(doc.Pos.File, doc.Pos.Line, "routes.judge names model %s, which %s does not list (it lists %s)", judge.Model, judge.Plugin, strings.Join(info.Models, ", "))
+		}
 	}
 
 	for scheme, plugin := range p.Spec.Routes.Feeds {

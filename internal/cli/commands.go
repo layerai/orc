@@ -407,7 +407,7 @@ func newTestCmd() *cobra.Command {
 			if unbuilt > 0 {
 				fmt.Fprintln(out, "Run orc build first: a test judges the current build of each output.")
 			}
-			if p.Spec.Routes.Judge == project.PluginPlaceholder {
+			if p.Spec.Routes.Judge.Plugin == project.PluginPlaceholder {
 				fmt.Fprintln(out, "Tests are routed to the placeholder judge, which passes every case without checking it.")
 			}
 
