@@ -12,6 +12,8 @@ import (
 	"context"
 
 	"github.com/layerai/orc/internal/targets"
+
+	"github.com/layerai/orc/internal/resource"
 )
 
 // Request asks to publish one deliverable instance.
@@ -49,6 +51,10 @@ type File struct {
 	Ref       string `json:"ref"`
 	Size      int64  `json:"size"`
 	MediaType string `json:"media_type"`
+
+	// ID is the plugin's own ID for the file, from a resource it reported
+	// for the ref before, such as the file it uploaded it as.
+	ID string `json:"id,omitempty"`
 }
 
 // Published is what a publisher created: its own ID for it, and where to
@@ -62,6 +68,10 @@ type Published struct {
 type Submission struct {
 	Job       string     `json:"job,omitempty"`
 	Published *Published `json:"published,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // Job states.
@@ -78,6 +88,10 @@ type Status struct {
 
 	// PollAfterMS asks the engine to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // RetireRequest asks to take down a deliverable instance that is no longer

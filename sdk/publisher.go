@@ -54,6 +54,10 @@ type Published struct {
 type PublishSubmission struct {
 	Job       string     `json:"job,omitempty"`
 	Published *Published `json:"published,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // PublishStatus reports on a job. Return an error from Poll for a refused
@@ -64,6 +68,10 @@ type PublishStatus struct {
 
 	// PollAfterMS asks orc to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // RetireRequest asks to take down a deliverable instance.

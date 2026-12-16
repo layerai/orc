@@ -11,13 +11,16 @@ import (
 	"sync"
 
 	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/resource"
 )
 
-// storedFile describes a file a backend holds.
+// storedFile describes a file a backend holds. ID is the plugin's own ID
+// for it, which orc keeps in the state and passes back.
 type storedFile struct {
 	Ref       string `json:"ref"`
-	Size      int64  `json:"size"`
-	MediaType string `json:"media_type"`
+	Size      int64  `json:"size,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	ID        string `json:"id,omitempty"`
 }
 
 // transfer is a request orc makes for a backend plugin, with a file as the
@@ -27,10 +30,14 @@ type transfer struct {
 	Method     string            `json:"method,omitempty"`
 	Headers    map[string]string `json:"headers,omitempty"`
 	Credential string            `json:"credential,omitempty"`
+
+	// ID is the plugin's ID for an uploaded file, which orc records once the
+	// upload succeeds.
+	ID string `json:"id,omitempty"`
 }
 
 type backendHasRequest struct {
-	Refs []string `json:"refs"`
+	Files []storedFile `json:"files"`
 }
 
 type backendHasResponse struct {
@@ -39,6 +46,7 @@ type backendHasResponse struct {
 
 type backendGetRequest struct {
 	Ref string `json:"ref"`
+	ID  string `json:"id,omitempty"`
 }
 
 // Backend returns a backend.Backend that stores outputs with this plugin's
@@ -46,17 +54,22 @@ type backendGetRequest struct {
 // local store, so a file is downloaded once per machine and a file this
 // process uploaded can be read back before the storage lists it. It fails
 // when the plugin does not say it is a backend.
-func (l *Loaded) Backend(cache *backend.Local) (backend.Backend, error) {
+//
+// The plugin's ID for each file it stores is kept in book, the state, under
+// the file's ref, and passed back on every later call, so the plugin never
+// has to find a file by its hash on its service.
+func (l *Loaded) Backend(cache *backend.Local, book resource.Book) (backend.Backend, error) {
 	if !slices.Contains(l.Description.Types, "backend") {
 		return nil, fmt.Errorf("plugin %s is not a backend", l.Name)
 	}
 
-	return &pluginBackend{p: l.Plugin, cache: cache, held: map[string]storedFile{}}, nil
+	return &pluginBackend{p: l.Plugin, cache: cache, book: book, held: map[string]storedFile{}}, nil
 }
 
 type pluginBackend struct {
 	p     *Plugin
 	cache *backend.Local
+	book  resource.Book
 
 	// held remembers files the storage is known to hold, from this process's
 	// uploads and lookups.
@@ -104,6 +117,12 @@ func (b *pluginBackend) Put(ctx context.Context, content io.Reader) (string, err
 		return "", err
 	}
 
+	if t.ID != "" {
+		file.ID = t.ID
+		if b.book != nil {
+			b.book.Record(ref, b.p.name, resource.Resource{ID: t.ID})
+		}
+	}
 	b.remember(file)
 
 	return ref, nil
@@ -118,7 +137,7 @@ func (b *pluginBackend) Get(ctx context.Context, ref string) (io.ReadCloser, err
 
 	if !cached {
 		var t transfer
-		if err := b.p.Call(ctx, "backend_get_url", backendGetRequest{Ref: ref}, &t); err != nil {
+		if err := b.p.Call(ctx, "backend_get_url", backendGetRequest{Ref: ref, ID: resource.ID(b.book, ref, b.p.name)}, &t); err != nil {
 			return nil, err
 		}
 		t.Method = http.MethodGet
@@ -173,7 +192,9 @@ func (b *pluginBackend) Size(ctx context.Context, ref string) (int64, error) {
 }
 
 // stat describes a file the storage holds, asking the plugin about one this
-// process has not seen.
+// process has not seen, with the plugin's ID for it when orc has one. A file
+// the plugin says it no longer has loses its ID, and the next Put uploads it
+// again.
 func (b *pluginBackend) stat(ctx context.Context, ref string) (storedFile, bool, error) {
 	b.mu.Lock()
 	f, ok := b.held[ref]
@@ -182,16 +203,28 @@ func (b *pluginBackend) stat(ctx context.Context, ref string) (storedFile, bool,
 		return f, true, nil
 	}
 
+	id := resource.ID(b.book, ref, b.p.name)
+
 	var resp backendHasResponse
-	if err := b.p.Call(ctx, "backend_has", backendHasRequest{Refs: []string{ref}}, &resp); err != nil {
+	if err := b.p.Call(ctx, "backend_has", backendHasRequest{Files: []storedFile{{Ref: ref, ID: id}}}, &resp); err != nil {
 		return storedFile{}, false, err
 	}
 
 	for _, f := range resp.Files {
 		if f.Ref == ref {
+			switch {
+			case f.ID == "":
+				f.ID = id
+			case f.ID != id && b.book != nil:
+				b.book.Record(ref, b.p.name, resource.Resource{ID: f.ID})
+			}
 			b.remember(f)
 			return f, true, nil
 		}
+	}
+
+	if id != "" && b.book != nil {
+		b.book.Forget(ref, b.p.name)
 	}
 
 	return storedFile{}, false, nil

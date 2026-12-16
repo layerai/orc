@@ -29,6 +29,7 @@ import (
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/spec"
 	"github.com/layerai/orc/internal/state"
 )
@@ -344,6 +345,9 @@ func (r *runner) submit(ctx context.Context, c *Case) error {
 	if err != nil {
 		return err
 	}
+	if err := r.accept(c, sub.Resources); err != nil {
+		return err
+	}
 
 	if sub.Verdict != nil {
 		r.record(c, *sub.Verdict)
@@ -375,6 +379,9 @@ func (r *runner) wait(ctx context.Context, c *Case) error {
 		if err != nil {
 			return false, 0, err
 		}
+		if err := r.accept(c, status.Resources); err != nil {
+			return false, 0, err
+		}
 
 		switch status.State {
 		case judge.StateDone:
@@ -404,6 +411,19 @@ func (r *runner) wait(ctx context.Context, c *Case) error {
 	r.record(c, *verdict)
 
 	return r.st.Save(ctx)
+}
+
+// accept records the resources the judge reports for a case: for the output
+// it judges, the entity it checks against, or their files.
+func (r *runner) accept(c *Case, reported []resource.Resource) error {
+	var deps []string
+	if raw := c.test.Spec.Entity; raw != "" {
+		if ref, err := spec.ParseRef(raw, spec.KindEntity); err == nil {
+			deps = append(deps, ref.Address())
+		}
+	}
+
+	return resource.Accept(r.st, r.judgeName, reported, resource.For(c.Output, deps...))
 }
 
 func (r *runner) record(c *Case, v judge.Verdict) {
@@ -508,7 +528,7 @@ func (r *runner) request(ctx context.Context, c *Case) (judge.Request, error) {
 
 		mediaType, _ := conform.Sniff(data)
 		req.Output.Refs = append(req.Output.Refs, ref)
-		req.Output.Files = append(req.Output.Files, judge.File{Ref: ref, Size: int64(len(data)), MediaType: mediaType})
+		req.Output.Files = append(req.Output.Files, judge.File{Ref: ref, Size: int64(len(data)), MediaType: mediaType, ID: resource.ID(r.st, ref, r.judgeName)})
 	}
 
 	for _, field := range project.Sorted(n.TextFields) {
@@ -529,7 +549,10 @@ func (r *runner) entity(ctx context.Context, raw string) (*judge.Entity, error) 
 	}
 	e := r.p.Entities[ref.Name]
 
-	out := &judge.Entity{Node: ref.Address(), EntityType: e.Spec.Type, Prompt: e.Spec.Prompt, Palette: e.Spec.Palette}
+	out := &judge.Entity{
+		Node: ref.Address(), EntityType: e.Spec.Type, Prompt: e.Spec.Prompt, Palette: e.Spec.Palette,
+		Resource: resource.Lookup(r.st, ref.Address(), r.judgeName),
+	}
 
 	for _, path := range e.Spec.Refs.Files {
 		file, err := r.store(ctx, r.p.DocPath(e.Doc, path))
@@ -582,5 +605,5 @@ func (r *runner) store(ctx context.Context, path string) (judge.File, error) {
 		mediaType, _ = conform.Sniff(data)
 	}
 
-	return judge.File{Ref: ref, Size: size, MediaType: mediaType}, nil
+	return judge.File{Ref: ref, Size: size, MediaType: mediaType, ID: resource.ID(r.st, ref, r.judgeName)}, nil
 }

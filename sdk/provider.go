@@ -42,13 +42,37 @@ type Input struct {
 	Palette    []string `json:"palette,omitempty"`
 
 	Text string `json:"text,omitempty"`
+
+	// Resource is what this plugin made of the input before, when it
+	// reported one.
+	Resource *Resource `json:"resource,omitempty"`
 }
 
-// File is a stored file's reference, size in bytes, and media type.
+// File is a stored file's reference, size in bytes, and media type. ID is
+// the plugin's own ID for the file, from a Resource it reported for the ref
+// before, such as the file it uploaded it as; empty when it reported none.
 type File struct {
 	Ref       string `json:"ref"`
 	Size      int64  `json:"size"`
 	MediaType string `json:"media_type"`
+	ID        string `json:"id,omitempty"`
+}
+
+// Resource is what a plugin made on its service for one thing orc knows: a
+// node, such as entity.yeti, or a stored file, sha256:<hex>. Report one in
+// Resources when you make it; orc keeps it in the project's state under the
+// thing and this plugin's name, and every later request carries it back (an
+// input's Resource, a file's ID). Never look your resources up by a name or
+// key stored on your service: a lost or stale ID means making the resource
+// again and reporting the new one.
+//
+// Of names the thing in a report; it is empty in a request. Key is your own
+// version of the thing, which orc keeps and never reads: compare it to decide
+// whether the resource still fits.
+type Resource struct {
+	Of  string `json:"of,omitempty"`
+	Key string `json:"key,omitempty"`
+	ID  string `json:"id"`
 }
 
 // File returns the description of a reference in this input.
@@ -74,6 +98,10 @@ type Output struct {
 type Submission struct {
 	Job     string   `json:"job,omitempty"`
 	Outputs []Output `json:"outputs,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // Job states.
@@ -90,6 +118,10 @@ type Status struct {
 
 	// PollAfterMS asks orc to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // Running reports a job still in progress.

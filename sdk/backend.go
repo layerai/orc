@@ -8,16 +8,24 @@ package sdk
 // PutURL and GetURL say where orc sends and fetches a file, and orc moves the
 // bytes itself, within the plugin's approved hosts. Each call runs in a fresh
 // plugin instance, so a backend keeps nothing between calls.
+//
+// Return your storage's ID for an upload in Transfer.ID. orc keeps it in the
+// project's state and passes it back as File.ID, so a backend never has to
+// find a file by its hash on its storage.
 type Backend interface {
-	// Has describes the references the storage holds, leaving out the rest.
-	Has(refs []string) ([]File, error)
+	// Has describes the files the storage holds, leaving out the rest. Each
+	// carries the ID orc recorded for it, if any; one whose ID the storage no
+	// longer knows is not held. Return a file's ID when it differs.
+	Has(files []File) ([]File, error)
 
-	// PutURL says how to upload a file the storage does not hold yet.
+	// PutURL says how to upload a file the storage does not hold yet, and
+	// the ID the file will have.
 	PutURL(f File) (*Transfer, error)
 
-	// GetURL says how to download a file the storage holds. Return a
-	// CodeNotFound error for one it does not.
-	GetURL(ref string) (*Transfer, error)
+	// GetURL says how to download a file the storage holds, given its ref
+	// and the ID orc recorded. Return a CodeNotFound error for one it does
+	// not hold.
+	GetURL(f File) (*Transfer, error)
 }
 
 // Transfer is a request orc makes for a backend: the upload of a file as the
@@ -28,18 +36,18 @@ type Transfer struct {
 	Method     string            `json:"method,omitempty"`
 	Headers    map[string]string `json:"headers,omitempty"`
 	Credential string            `json:"credential,omitempty"`
+
+	// ID is the storage's ID for an uploaded file, which orc records once
+	// the upload succeeds. Only PutURL sets it.
+	ID string `json:"id,omitempty"`
 }
 
 type backendHasRequest struct {
-	Refs []string `json:"refs"`
+	Files []File `json:"files"`
 }
 
 type backendHasResponse struct {
 	Files []File `json:"files"`
-}
-
-type backendGetRequest struct {
-	Ref string `json:"ref"`
 }
 
 // ---- Exports ----
@@ -60,7 +68,7 @@ func backendHas() int32 {
 			return backendHasResponse{}, err
 		}
 
-		files, err := b.Has(req.Refs)
+		files, err := b.Has(req.Files)
 		if files == nil {
 			files = []File{}
 		}
@@ -83,12 +91,12 @@ func backendPutURL() int32 {
 
 //go:wasmexport backend_get_url
 func backendGetURL() int32 {
-	return handle(func(req backendGetRequest) (*Transfer, error) {
+	return handle(func(req File) (*Transfer, error) {
 		b, err := registeredBackend()
 		if err != nil {
 			return nil, err
 		}
 
-		return b.GetURL(req.Ref)
+		return b.GetURL(req)
 	})
 }

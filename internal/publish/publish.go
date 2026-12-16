@@ -25,6 +25,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/testrun"
 )
@@ -355,6 +356,9 @@ func (r *runner) publish(ctx context.Context, it *Item) error {
 	if err != nil {
 		return err
 	}
+	if err := r.accept(it, sub.Resources); err != nil {
+		return err
+	}
 
 	if sub.Published != nil {
 		return r.record(ctx, it, *sub.Published)
@@ -392,6 +396,9 @@ func (r *runner) wait(ctx context.Context, it *Item) error {
 		if err != nil {
 			return false, 0, err
 		}
+		if err := r.accept(it, status.Resources); err != nil {
+			return false, 0, err
+		}
 
 		switch status.State {
 		case publisher.StateDone:
@@ -426,6 +433,12 @@ func (r *runner) wait(ctx context.Context, it *Item) error {
 	}
 
 	return r.record(ctx, it, *published)
+}
+
+// accept records the resources a publisher reports for an instance or its
+// files.
+func (r *runner) accept(it *Item, reported []resource.Resource) error {
+	return resource.Accept(r.st, it.Publisher, reported, resource.For(it.Node))
 }
 
 // record keeps a finished publication. When the instance moved to another
@@ -505,7 +518,7 @@ func (r *runner) request(ctx context.Context, it *Item) (publisher.Request, erro
 
 		mediaType, _ := conform.Sniff(data)
 		req.Refs = append(req.Refs, ref)
-		req.Files = append(req.Files, publisher.File{Ref: ref, Size: int64(len(data)), MediaType: mediaType})
+		req.Files = append(req.Files, publisher.File{Ref: ref, Size: int64(len(data)), MediaType: mediaType, ID: resource.ID(r.st, ref, it.Publisher)})
 	}
 
 	for _, field := range project.Sorted(n.TextFields) {

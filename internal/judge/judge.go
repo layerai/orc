@@ -12,6 +12,8 @@ import (
 	"context"
 
 	"github.com/layerai/orc/internal/targets"
+
+	"github.com/layerai/orc/internal/resource"
 )
 
 // Request asks for a verdict on one case: one test applied to one output.
@@ -57,6 +59,10 @@ type Entity struct {
 	Refs       []string          `json:"refs,omitempty"`
 	Views      map[string]string `json:"views,omitempty"`
 	Files      []File            `json:"files,omitempty"`
+
+	// Resource is what this plugin made of the entity before, when it
+	// reported one.
+	Resource *resource.Resource `json:"resource,omitempty"`
 }
 
 // Output is the deliverable instance a case judges.
@@ -78,6 +84,10 @@ type File struct {
 	Ref       string `json:"ref"`
 	Size      int64  `json:"size"`
 	MediaType string `json:"media_type"`
+
+	// ID is the plugin's own ID for the file, from a resource it reported
+	// for the ref before, such as the file it uploaded it as.
+	ID string `json:"id,omitempty"`
 }
 
 // Verdict is a judge's answer for one case.
@@ -91,6 +101,10 @@ type Verdict struct {
 type Submission struct {
 	Job     string   `json:"job,omitempty"`
 	Verdict *Verdict `json:"verdict,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // Job states.
@@ -106,6 +120,10 @@ type Status struct {
 
 	// PollAfterMS asks the engine to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in its
+	// request, for orc to keep and pass back.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 // Judge runs model-judged tests.

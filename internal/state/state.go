@@ -22,9 +22,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
+
+	"github.com/layerai/orc/internal/resource"
 )
 
 // FormatVersion is the state format this engine writes.
@@ -69,6 +73,14 @@ type State struct {
 
 	// Published maps a deliverable instance to where it was published.
 	Published map[string]Publication `json:"published,omitempty"`
+
+	// Resources maps an ORC thing, a node ID or a store reference, to what
+	// each plugin made of it on its service, by plugin name.
+	Resources map[string]map[string]resource.Resource `json:"resources,omitempty"`
+
+	// mu guards Resources, which plugin calls may record into while a
+	// command works.
+	mu sync.Mutex
 
 	store Store
 
@@ -173,12 +185,17 @@ func (s *State) Save(ctx context.Context) error {
 	nodes := changes(s.base.Nodes, s.Nodes)
 	tests := changes(s.base.Tests, s.Tests)
 	published := changes(s.base.Published, s.Published)
-	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && s.Exists() {
+	s.mu.Lock()
+	resources := changes(s.base.Resources, s.Resources)
+	s.mu.Unlock()
+	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(resources) == 0 && s.Exists() {
 		return nil
 	}
 
 	for range maxSaveTries {
+		s.mu.Lock()
 		data, err := json.MarshalIndent(s, "", "  ")
+		s.mu.Unlock()
 		if err != nil {
 			return err
 		}
@@ -205,6 +222,10 @@ func (s *State) Save(ctx context.Context) error {
 		apply(newer.Nodes, s.Nodes, nodes)
 		apply(newer.Tests, s.Tests, tests)
 		apply(newer.Published, s.Published, published)
+		s.mu.Lock()
+		apply(newer.Resources, s.Resources, resources)
+		s.Resources = newer.Resources
+		s.mu.Unlock()
 		s.Nodes, s.Tests, s.Published, s.version = newer.Nodes, newer.Tests, newer.Published, version
 	}
 
@@ -237,6 +258,9 @@ func decode(data []byte, project string) (*State, error) {
 	if s.Published == nil {
 		s.Published = map[string]Publication{}
 	}
+	if s.Resources == nil {
+		s.Resources = map[string]map[string]resource.Resource{}
+	}
 
 	return s, nil
 }
@@ -244,7 +268,9 @@ func decode(data []byte, project string) (*State, error) {
 // clone copies the documented fields deeply, through JSON, so later changes
 // to the state's maps and slices leave the copy alone.
 func (s *State) clone() *State {
+	s.mu.Lock()
 	data, err := json.Marshal(s)
+	s.mu.Unlock()
 	if err != nil {
 		panic(err)
 	}
@@ -287,4 +313,57 @@ func apply[V any](newer, mine map[string]V, keys []string) {
 			delete(newer, key)
 		}
 	}
+}
+
+// Resource returns what a plugin made of a thing: a node ID or a store
+// reference.
+func (s *State) Resource(of, plugin string) (resource.Resource, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.Resources[of][plugin]
+
+	return r, ok
+}
+
+// Record keeps what a plugin made of a thing, replacing what it made before.
+func (s *State) Record(of, plugin string, r resource.Resource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r.Of = ""
+	byPlugin := maps.Clone(s.Resources[of])
+	if byPlugin == nil {
+		byPlugin = map[string]resource.Resource{}
+	}
+	byPlugin[plugin] = r
+	s.Resources[of] = byPlugin
+}
+
+// Forget drops what a plugin made of a thing, such as a resource its service
+// no longer has.
+func (s *State) Forget(of, plugin string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.Resources[of][plugin]; !ok {
+		return
+	}
+
+	byPlugin := maps.Clone(s.Resources[of])
+	delete(byPlugin, plugin)
+	if len(byPlugin) == 0 {
+		delete(s.Resources, of)
+		return
+	}
+	s.Resources[of] = byPlugin
+}
+
+// ForgetThing drops every plugin's resources for a thing that left the
+// project.
+func (s *State) ForgetThing(of string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.Resources, of)
 }

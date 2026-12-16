@@ -151,3 +151,37 @@ func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
 		t.Errorf("test.async has no model list, so its model is not checked:\n%s", stderr)
 	}
 }
+
+func TestPluginResourcesRoundTrip(t *testing.T) {
+	root, _ := providerProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// The render is made from the sketch: the provider uploads the sketch's
+	// output and makes a resource for the sketch, and reports both.
+	_, stderr, err := run(t, "", "build", "--yes", root)
+	if err != nil {
+		t.Fatalf("build: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "made resource res-asset.sketch-") || !strings.Contains(stderr, "uploaded sha256:") {
+		t.Fatalf("the first build made nothing:\n%s", stderr)
+	}
+	st := readState(t, root)
+	if r, ok := st.Resource("asset.sketch", "gen"); !ok || !strings.HasPrefix(r.ID, "res-asset.sketch-") {
+		t.Errorf("the sketch's resource = %+v, %v", r, ok)
+	}
+
+	// Rebuilding only the render passes both IDs back, and nothing is made.
+	testutil.Write(t, root, "assets.yaml", strings.Replace(readFile(t, root, "assets.yaml"), "from: asset.sketch\n", "from: asset.sketch\nprompt: again\n", 1))
+	_, stderr, err = run(t, "", "build", "--yes", root)
+	if err != nil {
+		t.Fatalf("rebuild: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "reused resource res-asset.sketch-") || !strings.Contains(stderr, "reused file file-") {
+		t.Errorf("the rebuild did not get its IDs back:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "made resource") || strings.Contains(stderr, "uploaded sha256:") {
+		t.Errorf("the rebuild made resources again:\n%s", stderr)
+	}
+}

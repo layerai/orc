@@ -26,6 +26,7 @@ import (
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/spec"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/targets"
@@ -221,8 +222,14 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 		if err != nil {
 			return err
 		}
+		// A refused report fails the node, but only after a job it started is
+		// recorded, so the next build resumes it instead of paying again.
+		accepted := r.accept(n, sub.Resources)
 
 		if sub.Job == "" {
+			if accepted != nil {
+				return accepted
+			}
 			return r.collect(ctx, n, prov, sub.Outputs)
 		}
 
@@ -236,9 +243,12 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 			return err
 		}
 		r.opts.Progress(fmt.Sprintf("submitted %s (job %s)", n.ID, job))
+		if accepted != nil {
+			return accepted
+		}
 	}
 
-	outputs, err := r.wait(ctx, prov, job)
+	outputs, err := r.wait(ctx, n, prov, job)
 	if err != nil {
 		return r.jobFailed(ctx, n, job, err)
 	}
@@ -284,12 +294,15 @@ func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.P
 }
 
 // wait polls a job until it is done, and returns its outputs.
-func (r *runner) wait(ctx context.Context, prov provider.Provider, job string) ([]provider.Output, error) {
+func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider, job string) ([]provider.Output, error) {
 	var outputs []provider.Output
 
 	err := jobs.Wait(ctx, r.jobOptions(), job, func() (bool, time.Duration, error) {
 		status, err := prov.Poll(ctx, job)
 		if err != nil {
+			return false, 0, err
+		}
+		if err := r.accept(n, status.Resources); err != nil {
 			return false, 0, err
 		}
 
@@ -305,6 +318,11 @@ func (r *runner) wait(ctx context.Context, prov provider.Provider, job string) (
 	})
 
 	return outputs, err
+}
+
+// accept records the resources a provider reports while building a node.
+func (r *runner) accept(n *graph.Node, reported []resource.Resource) error {
+	return resource.Accept(r.st, n.Plugin, reported, resource.For(n.ID, n.Deps...))
 }
 
 // collect stores a provider's outputs and records the built node.
@@ -398,11 +416,12 @@ func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, 
 			}
 		}
 
-		files, err := r.describeFiles(ctx, in)
+		files, err := r.describeFiles(ctx, in, n.Plugin)
 		if err != nil {
 			return req, err
 		}
 		in.Files = files
+		in.Resource = resource.Lookup(r.st, dep, n.Plugin)
 
 		req.Inputs = append(req.Inputs, in)
 	}
@@ -435,8 +454,9 @@ func (r *runner) store(ctx context.Context, path string) (string, error) {
 }
 
 // describeFiles lists the size and media type of every file an input refers
-// to, in Refs order, then its views in name order.
-func (r *runner) describeFiles(ctx context.Context, in provider.Input) ([]provider.File, error) {
+// to, in Refs order, then its views in name order, with the plugin's own ID
+// for each one it reported before.
+func (r *runner) describeFiles(ctx context.Context, in provider.Input, plugin string) ([]provider.File, error) {
 	refs := append([]string(nil), in.Refs...)
 	for _, view := range sortedKeys(in.Views) {
 		refs = append(refs, in.Views[view])
@@ -454,7 +474,7 @@ func (r *runner) describeFiles(ctx context.Context, in provider.Input) ([]provid
 			return nil, err
 		}
 
-		files = append(files, provider.File{Ref: ref, Size: size, MediaType: mediaType})
+		files = append(files, provider.File{Ref: ref, Size: size, MediaType: mediaType, ID: resource.ID(r.st, ref, plugin)})
 	}
 
 	return files, nil
@@ -589,6 +609,7 @@ func (r *runner) retire() []string {
 		}
 
 		delete(r.st.Nodes, id)
+		r.st.ForgetThing(id)
 		kind, _, _ := strings.Cut(id, ".")
 		if kind == graph.KindAsset || kind == graph.KindDeliverable {
 			retired = append(retired, id)

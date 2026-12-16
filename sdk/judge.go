@@ -53,6 +53,10 @@ type JudgeEntity struct {
 	Refs       []string          `json:"refs,omitempty"`
 	Views      map[string]string `json:"views,omitempty"`
 	Files      []File            `json:"files,omitempty"`
+
+	// Resource is what this plugin made of the entity before, when it
+	// reported one.
+	Resource *Resource `json:"resource,omitempty"`
 }
 
 // JudgeOutput is the deliverable instance a case judges. Placeholder
@@ -116,6 +120,10 @@ type Verdict struct {
 type JudgeSubmission struct {
 	Job     string   `json:"job,omitempty"`
 	Verdict *Verdict `json:"verdict,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // JudgeStatus reports on a job. Return an error from Poll for a failed job.
@@ -125,6 +133,10 @@ type JudgeStatus struct {
 
 	// PollAfterMS asks orc to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service for things in the
+	// request, which orc keeps and passes back (see Resource).
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 // Judging reports a job still in progress.
