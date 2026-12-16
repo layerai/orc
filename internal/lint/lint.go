@@ -40,6 +40,11 @@ type Report struct {
 	// Unbuilt lists deliverables with no up-to-date build, whose files were
 	// not checked.
 	Unbuilt []string
+
+	// Errors lists each deliverable instance's errors, by node ID. Diags
+	// shows a copy error once per deliverable; Errors has it on every
+	// instance it holds back.
+	Errors map[string][]string
 }
 
 // Run lints every deliverable of a project.
@@ -80,8 +85,13 @@ type linter struct {
 	seen map[string]bool
 }
 
-func (r *linter) errorf(pos *graph.Node, format string, args ...any) {
-	r.add(diag.Error, pos.Pos.File, pos.Pos.Line, format, args...)
+func (r *linter) errorf(n *graph.Node, format string, args ...any) {
+	if r.report.Errors == nil {
+		r.report.Errors = map[string][]string{}
+	}
+	r.report.Errors[n.ID] = append(r.report.Errors[n.ID], fmt.Sprintf(format, args...))
+
+	r.add(diag.Error, n.Pos.File, n.Pos.Line, format, args...)
 }
 
 func (r *linter) warnf(pos *graph.Node, format string, args ...any) {

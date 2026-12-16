@@ -63,9 +63,11 @@ func TestBuildersSharingABackendKeepEachOthersRecords(t *testing.T) {
 	a.Nodes["asset.a"] = state.Entry{Hash: "a"}
 	a.Nodes["asset.same"] = state.Entry{Hash: "a"}
 	a.Tests["test.brand/asset.a"] = state.TestResult{Hash: "t", Pass: true}
+	a.Published["deliverable.a"] = state.Publication{Hash: "a", Publisher: "core", ExternalID: "dist/a"}
 	save(t, a)
 
 	c.Nodes["asset.c"] = state.Entry{Hash: "c"}
+	c.Published["deliverable.c"] = state.Publication{Hash: "c", Publisher: "ads", ExternalID: "ad-1"}
 	c.Nodes["asset.same"] = state.Entry{Hash: "c"}
 	delete(c.Nodes, "asset.old")
 	save(t, c)
@@ -82,6 +84,9 @@ func TestBuildersSharingABackendKeepEachOthersRecords(t *testing.T) {
 	}
 	if !got.Tests["test.brand/asset.a"].Pass {
 		t.Error("the first builder's test result was lost")
+	}
+	if got.Published["deliverable.a"].ExternalID != "dist/a" || got.Published["deliverable.c"].ExternalID != "ad-1" {
+		t.Errorf("published = %+v, want both builders' publications", got.Published)
 	}
 
 	// The second builder's state now holds the first one's records too.

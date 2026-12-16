@@ -1,0 +1,523 @@
+// Package publish ships a project's deliverables with their publishers.
+//
+// A deliverable instance is published when it is ready: its build is
+// current, lint finds no error in it, and every test that selects it has
+// been judged and passed. A deliverable that changed since it was published
+// is published again, and the publisher replaces the old version. One that
+// left the project is retired. Where each instance was published is kept in
+// the state, so a run publishes only what changed, and a publication job
+// that is interrupted is resumed.
+package publish
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/conform"
+	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/jobs"
+	"github.com/layerai/orc/internal/lint"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/testrun"
+)
+
+// Action is what a run does with a deliverable instance.
+type Action string
+
+const (
+	// Publish ships an instance that was never published.
+	Publish Action = "publish"
+
+	// Update ships an instance whose deliverable changed since it was
+	// published, replacing the published version.
+	Update Action = "update"
+
+	// Resume waits for a publication job still in flight.
+	Resume Action = "resume"
+
+	// Retire takes down an instance no longer in the project.
+	Retire Action = "retire"
+
+	// Current instances are published as they are now.
+	Current Action = "current"
+
+	// Blocked instances are not ready to publish; Reasons says why.
+	Blocked Action = "blocked"
+)
+
+// Item is one deliverable instance in a plan.
+type Item struct {
+	Node      string
+	Publisher string
+	Action    Action
+
+	// Reasons say why a blocked instance is held back.
+	Reasons []string
+
+	// Record is where the instance is published now, if anywhere.
+	Record *state.Publication
+
+	node *graph.Node
+}
+
+// Plan is everything a run would do.
+type Plan struct {
+	Items []Item
+}
+
+// Counts returns how many instances each action covers.
+func (p *Plan) Counts() map[Action]int {
+	counts := map[Action]int{}
+	for _, it := range p.Items {
+		counts[it.Action]++
+	}
+
+	return counts
+}
+
+// Pending reports whether a run would call any publisher.
+func (p *Plan) Pending() bool {
+	for _, it := range p.Items {
+		switch it.Action {
+		case Publish, Update, Resume, Retire:
+			return true
+		}
+	}
+
+	return false
+}
+
+// Publishers lists the publishers a run would call.
+func (p *Plan) Publishers() []string {
+	seen := map[string]bool{}
+	for _, it := range p.Items {
+		switch it.Action {
+		case Publish, Update, Resume, Retire:
+			seen[it.Publisher] = true
+			if it.Record != nil && it.Record.Publisher != it.Publisher {
+				seen[it.Record.Publisher] = true
+			}
+		}
+	}
+
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	return names
+}
+
+// Compute works out what a run would do, without publishing anything. With a
+// selector, only the deliverable instances it matches are planned, and
+// nothing is retired.
+func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, selector map[string]string) (*Plan, error) {
+	lintReport, err := lint.Run(ctx, p, g, st, store)
+	if err != nil {
+		return nil, err
+	}
+
+	cases := map[string][]testrun.Case{}
+	if len(p.Tests) > 0 {
+		tests, err := testrun.Plan(ctx, p, g, st, store)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range tests.Cases {
+			cases[c.Output] = append(cases[c.Output], c)
+		}
+	}
+
+	plan := &Plan{}
+
+	for _, id := range g.Order {
+		n := g.Nodes[id]
+		if n.Kind != graph.KindDeliverable || !testrun.Selects(selector, n) {
+			continue
+		}
+
+		it := Item{Node: id, Publisher: n.Publisher, node: n}
+		if rec, ok := st.Published[id]; ok {
+			it.Record = &rec
+		}
+
+		switch rec := it.Record; {
+		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher && rec.Job != nil:
+			it.Action = Resume
+		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher:
+			it.Action = Current
+		default:
+			reasons, err := blockers(ctx, st, store, n, lintReport, cases[id])
+			if err != nil {
+				return nil, err
+			}
+
+			switch {
+			case len(reasons) > 0:
+				it.Action, it.Reasons = Blocked, reasons
+			case rec == nil:
+				it.Action = Publish
+			default:
+				it.Action = Update
+			}
+		}
+
+		plan.Items = append(plan.Items, it)
+	}
+
+	if len(selector) == 0 {
+		var gone []string
+		for id := range st.Published {
+			if _, ok := g.Nodes[id]; !ok {
+				gone = append(gone, id)
+			}
+		}
+		sort.Strings(gone)
+
+		for _, id := range gone {
+			rec := st.Published[id]
+			plan.Items = append(plan.Items, Item{Node: id, Publisher: rec.Publisher, Action: Retire, Record: &rec})
+		}
+	}
+
+	return plan, nil
+}
+
+// blockers lists why an instance is not ready to publish.
+func blockers(ctx context.Context, st *state.State, store backend.Backend, n *graph.Node, lintReport *lint.Report, cases []testrun.Case) ([]string, error) {
+	built, ok := st.Nodes[n.ID]
+	if !ok || built.Hash != n.Hash || built.Job != nil {
+		return []string{"not built, or changed since its build: run orc build"}, nil
+	}
+
+	var reasons []string
+
+	if errs := lintReport.Errors[n.ID]; len(errs) > 0 {
+		reason := "lint: " + errs[0]
+		if len(errs) > 1 {
+			reason += fmt.Sprintf(" (and %d more)", len(errs)-1)
+		}
+		reasons = append(reasons, reason)
+	}
+
+	for _, c := range cases {
+		switch c.Status {
+		case testrun.Judge, testrun.Resume:
+			reasons = append(reasons, c.Test+" has not judged this build: run orc test")
+		case testrun.Judged, testrun.Cached:
+			if !c.Result.Pass {
+				reasons = append(reasons, c.Test+" failed: "+strings.Join(c.Result.Reasons, "; "))
+			}
+		}
+	}
+
+	// A plugin ships to a real destination, where a placeholder's stand-in
+	// has no place. The core publisher exports it like anything else.
+	if n.Publisher != project.PluginCore {
+		for _, ref := range built.Outputs {
+			data, err := backend.ReadAll(ctx, store, ref)
+			if err != nil {
+				return nil, err
+			}
+			if provider.IsPlaceholder(data) {
+				reasons = append(reasons, "its files are placeholder stand-ins: build it with a real provider")
+				break
+			}
+		}
+	}
+
+	return reasons, nil
+}
+
+// ---- Running ----
+
+// Options configures a run.
+type Options struct {
+	Backend    backend.Backend
+	Publishers map[string]publisher.Publisher
+
+	// Selector limits the run to the deliverable instances it matches.
+	Selector map[string]string
+
+	// Jobs configures retries and polling of publication jobs.
+	Jobs jobs.Options
+
+	// Progress reports what the run is doing, one line at a time.
+	Progress func(line string)
+
+	// Now stamps records; tests pin it.
+	Now func() time.Time
+}
+
+// Run publishes every instance that is ready and changed, retires those
+// that left the project, and records each publication, and each job while it
+// runs, in the state.
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, opts Options) (*Plan, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Progress == nil {
+		opts.Progress = func(string) {}
+	}
+	if opts.Jobs.Progress == nil {
+		opts.Jobs.Progress = opts.Progress
+	}
+	opts.Jobs.Defaults()
+
+	plan, err := Compute(ctx, p, g, st, opts.Backend, opts.Selector)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, name := range plan.Publishers() {
+		if _, ok := opts.Publishers[name]; !ok {
+			return plan, fmt.Errorf("deliverables are published by %q, which is not a publisher this orc has loaded", name)
+		}
+	}
+
+	r := &runner{g: g, st: st, opts: opts}
+
+	// Publish first, so nothing is taken down before its replacement is out.
+	for i := range plan.Items {
+		it := &plan.Items[i]
+		if it.Action != Publish && it.Action != Update {
+			continue
+		}
+
+		if err := r.publish(ctx, it); err != nil {
+			return plan, fmt.Errorf("publishing %s: %w", it.Node, err)
+		}
+	}
+
+	for i := range plan.Items {
+		it := &plan.Items[i]
+		if it.Action != Resume {
+			continue
+		}
+
+		if err := r.wait(ctx, it); err != nil {
+			return plan, fmt.Errorf("publishing %s: %w", it.Node, err)
+		}
+	}
+
+	for i := range plan.Items {
+		it := &plan.Items[i]
+		if it.Action != Retire {
+			continue
+		}
+
+		// A first publication whose job never finished has nothing out to
+		// take down.
+		if it.Record.ExternalID != "" {
+			if err := r.retire(ctx, it.Node, *it.Record); err != nil {
+				return plan, fmt.Errorf("retiring %s: %w", it.Node, err)
+			}
+		}
+		delete(st.Published, it.Node)
+		if err := st.Save(ctx); err != nil {
+			return plan, err
+		}
+	}
+
+	return plan, nil
+}
+
+type runner struct {
+	g    *graph.Graph
+	st   *state.State
+	opts Options
+}
+
+// publish sends an instance to its publisher. A publication at once is
+// recorded; a job is recorded and left for wait.
+func (r *runner) publish(ctx context.Context, it *Item) error {
+	pub := r.opts.Publishers[it.Publisher]
+
+	req, err := r.request(ctx, it)
+	if err != nil {
+		return err
+	}
+
+	var sub *publisher.Submission
+	err = jobs.Retry(ctx, r.opts.Jobs, func() (err error) {
+		sub, err = pub.Publish(ctx, req)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	if sub.Published != nil {
+		return r.record(ctx, it, *sub.Published)
+	}
+	if sub.Job == "" {
+		return fmt.Errorf("publisher %s returned neither a publication nor a job", it.Publisher)
+	}
+
+	// While the job runs, the record still names the version it replaces.
+	rec := state.Publication{Hash: it.node.Hash, Publisher: it.Publisher, Job: &state.Job{ID: sub.Job, SubmittedAt: r.now()}}
+	if req.Previous != nil {
+		rec.ExternalID, rec.URL = req.Previous.ExternalID, req.Previous.URL
+	}
+	r.st.Published[it.Node] = rec
+	it.Record = &rec
+	if err := r.st.Save(ctx); err != nil {
+		return err
+	}
+	r.opts.Progress(fmt.Sprintf("submitted %s to %s (job %s)", it.Node, it.Publisher, sub.Job))
+
+	return r.wait(ctx, it)
+}
+
+// wait polls an instance's publication job until it is done. A job the
+// publisher says is over goes back to the version it was replacing, so the
+// next run publishes again; any other failure keeps the job for the next run
+// to resume.
+func (r *runner) wait(ctx context.Context, it *Item) error {
+	pub := r.opts.Publishers[it.Publisher]
+	job := it.Record.Job.ID
+
+	var published *publisher.Published
+	err := jobs.Wait(ctx, r.opts.Jobs, job, func() (bool, time.Duration, error) {
+		status, err := pub.Poll(ctx, job)
+		if err != nil {
+			return false, 0, err
+		}
+
+		switch status.State {
+		case publisher.StateDone:
+			if status.Published == nil {
+				return false, 0, fmt.Errorf("job %s is done without a publication", job)
+			}
+			published = status.Published
+			return true, 0, nil
+		case publisher.StateRunning:
+			return false, time.Duration(status.PollAfterMS) * time.Millisecond, nil
+		}
+
+		return false, 0, fmt.Errorf("job %s is in unknown state %q", job, status.State)
+	})
+
+	if jobs.IsEnded(err) {
+		if it.Record.ExternalID == "" {
+			delete(r.st.Published, it.Node)
+		} else {
+			// The hash no longer matches, so the next run publishes again.
+			rec := *it.Record
+			rec.Job, rec.Hash = nil, ""
+			r.st.Published[it.Node] = rec
+		}
+		if serr := r.st.Save(ctx); serr != nil {
+			return errors.Join(err, serr)
+		}
+		return fmt.Errorf("%w (job %s ended; the next run publishes it again)", err, job)
+	}
+	if err != nil {
+		return err
+	}
+
+	return r.record(ctx, it, *published)
+}
+
+// record keeps a finished publication. When the instance moved to another
+// publisher, the old one takes its version down now that the new one is out.
+func (r *runner) record(ctx context.Context, it *Item, published publisher.Published) error {
+	if old := it.Record; old != nil && old.Publisher != it.Publisher && old.ExternalID != "" {
+		if err := r.retire(ctx, it.Node, *old); err != nil {
+			return fmt.Errorf("retiring the version %s published: %w", old.Publisher, err)
+		}
+	}
+
+	rec := state.Publication{
+		Hash:        it.node.Hash,
+		Publisher:   it.Publisher,
+		ExternalID:  published.ExternalID,
+		URL:         published.URL,
+		PublishedAt: r.now(),
+	}
+	r.st.Published[it.Node] = rec
+	it.Record = &rec
+
+	verb := "published"
+	if it.Action == Update {
+		verb = "updated"
+	}
+	where := published.ExternalID
+	if published.URL != "" {
+		where = published.URL
+	}
+	r.opts.Progress(fmt.Sprintf("%s %s with %s: %s", verb, it.Node, it.Publisher, where))
+
+	return r.st.Save(ctx)
+}
+
+func (r *runner) retire(ctx context.Context, node string, rec state.Publication) error {
+	pub, ok := r.opts.Publishers[rec.Publisher]
+	if !ok {
+		return fmt.Errorf("it was published by %q, which is not a publisher this orc has loaded", rec.Publisher)
+	}
+
+	err := jobs.Retry(ctx, r.opts.Jobs, func() error {
+		return pub.Retire(ctx, publisher.RetireRequest{Deliverable: node, ExternalID: rec.ExternalID})
+	})
+	if err == nil {
+		r.opts.Progress(fmt.Sprintf("retired %s from %s", node, rec.Publisher))
+	}
+
+	return err
+}
+
+func (r *runner) now() string {
+	return r.opts.Now().UTC().Format(time.RFC3339)
+}
+
+// request describes an instance for its publisher.
+func (r *runner) request(ctx context.Context, it *Item) (publisher.Request, error) {
+	n := it.node
+
+	req := publisher.Request{
+		Deliverable: n.ID,
+		Hash:        n.Hash,
+		Name:        n.Name,
+		Axes:        n.Axes,
+		Labels:      n.Labels,
+		Refs:        []string{},
+		Files:       []publisher.File{},
+	}
+	if spec, ok := r.g.Targets.Get(n.Target); ok {
+		req.Target = spec
+	}
+
+	for _, ref := range r.st.Nodes[n.ID].Outputs {
+		data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+		if err != nil {
+			return req, err
+		}
+
+		mediaType, _ := conform.Sniff(data)
+		req.Refs = append(req.Refs, ref)
+		req.Files = append(req.Files, publisher.File{Ref: ref, Size: int64(len(data)), MediaType: mediaType})
+	}
+
+	for _, field := range project.Sorted(n.TextFields) {
+		if req.Text == nil {
+			req.Text = map[string]string{}
+		}
+		req.Text[field] = r.g.Nodes[n.TextFields[field]].Text()
+	}
+
+	if rec := it.Record; rec != nil && rec.Publisher == it.Publisher && rec.ExternalID != "" {
+		req.Previous = &publisher.Published{ExternalID: rec.ExternalID, URL: rec.URL}
+	}
+
+	return req, nil
+}

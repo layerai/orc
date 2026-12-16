@@ -43,6 +43,7 @@ type Plugin struct {
 	Description Description
 	Provider    Provider
 	Judge       Judge
+	Publisher   Publisher
 }
 
 var registered *Plugin

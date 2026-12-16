@@ -34,7 +34,7 @@ jobs:
       - run: go test -race ./...
       # The target specs the example pins come from testdata, so the check
       # does not depend on GitHub serving the release.
-      - name: Example project builds, lints and tests end to end
+      - name: Example project builds, lints, tests and publishes end to end
         env:
           ORC_CACHE_DIR: ${{ runner.temp }}/orc-cache
         run: |
@@ -49,6 +49,8 @@ jobs:
           grep -q "No changes" <<< "$plan"
           ./orc lint "$RUNNER_TEMP/frostfall"
           ./orc test "$RUNNER_TEMP/frostfall"
+          ./orc publish "$RUNNER_TEMP/frostfall"
+          test -f "$RUNNER_TEMP/frostfall/dist/store_tile/gplay.feature/en/manifest.json"
 
   # The tests read testdata/orc-targets as the release the example pins. Check
   # that the published release says the same, and that the example validates
