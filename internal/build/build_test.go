@@ -9,6 +9,7 @@ import (
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/layout"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
@@ -195,5 +196,53 @@ axes:
 
 	if after, _ := lock.Read(root); len(after.Nodes) != 0 {
 		t.Errorf("a refused build wrote %d lock entries", len(after.Nodes))
+	}
+}
+
+func TestRewritingFilesLeavesEveryOutputFresh(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	steps := []struct {
+		name string
+		run  func(string) (*layout.Changes, error)
+	}{
+		{"fmt", layout.Format},
+		{"split", layout.Split},
+		{"merge", layout.Merge},
+	}
+
+	// The example has a comment-free layout; reorder keys and add comments so
+	// every step has something to rewrite.
+	testutil.Write(t, root, "entities/yeti.yaml", `# The mascot.
+name: yeti
+version: orc/v1
+prompt: a white yeti with two curled horns # keep the horns
+type: character
+kind: Entity
+refs:
+  front: refs/yeti_front.png
+  back: refs/yeti_back.png
+---
+`)
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("reordering keys and adding comments made outputs stale: %v", rebuilt(p))
+	}
+
+	for _, step := range steps {
+		changes, err := step.run(root)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if changes.Empty() {
+			t.Fatalf("%s changed nothing; the test no longer covers it", step.name)
+		}
+		if err := changes.Apply(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+
+		if p := planFor(t, root); !p.Empty() || p.Unchanged != 29 {
+			t.Fatalf("after %s, %d outputs are stale: %v", step.name, len(p.Changes), rebuilt(p))
+		}
 	}
 }
