@@ -141,7 +141,7 @@ Every deliverable ships to a target, such as `meta.reels`, and every target has 
 ratios and size, file size and text limits. A project pins a release of the specs:
 
 ```yaml
-targets: { version: 0.2.0 }   # source defaults to layerai/orc-targets
+targets: { version: 0.3.0 }   # source defaults to layerai/orc-targets
 ```
 
 `orc` downloads the release once into its cache (`$ORC_CACHE_DIR`, or the user cache directory),
@@ -161,7 +161,7 @@ through unchanged; reshaping video and audio is work for a provider recipe.
   limit a warning that shows where the cut falls. A target can count full-width characters as two,
   as TikTok does, and a field ships only to the targets that have it;
 - the files of its current build: media kind, size, aspect ratio, file size, and the duration of
-  video and audio. orc reads durations from MP4 and WAV files in pure Go; a file whose length
+  video and audio. orc reads durations from MP4, QuickTime and WAV files in pure Go; a file whose length
   it cannot read exactly is not checked;
 - unverified specs, as warnings.
 

@@ -75,3 +75,28 @@ func TestConform(t *testing.T) {
 		t.Error("an image was reshaped for a video-only target")
 	}
 }
+
+func TestSniffReadsISOBrands(t *testing.T) {
+	ftyp := func(major, compatible string) []byte {
+		box := []byte("\x00\x00\x00\x18ftyp" + major + "\x00\x00\x02\x00" + compatible)
+		return append(box, make([]byte, 16)...)
+	}
+
+	cases := []struct {
+		name            string
+		data            []byte
+		mediaType, kind string
+	}{
+		{"mp4", ftyp("isom", "mp41mp42"), "video/mp4", "video"},
+		{"quicktime", ftyp("qt  ", "qt  qt  "), "video/quicktime", "video"},
+		{"mpeg-4 audio", ftyp("M4A ", "mp42isom"), "audio/mp4", "audio"},
+		{"png", pngOf(t, 4, 4), "image/png", "image"},
+	}
+
+	for _, c := range cases {
+		mediaType, kind := conform.Sniff(c.data)
+		if mediaType != c.mediaType || kind != c.kind {
+			t.Errorf("%s: Sniff = %s, %s; want %s, %s", c.name, mediaType, kind, c.mediaType, c.kind)
+		}
+	}
+}

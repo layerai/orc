@@ -36,6 +36,17 @@ func Sniff(data []byte) (mediaType, kind string) {
 	mediaType = http.DetectContentType(data)
 	mediaType, _, _ = strings.Cut(mediaType, ";")
 
+	// http.DetectContentType knows ISO files only by an mp4 brand. Read the
+	// major brand for QuickTime movies and MPEG-4 audio.
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		switch string(data[8:12]) {
+		case "qt  ":
+			mediaType = "video/quicktime"
+		case "M4A ", "M4B ":
+			mediaType = "audio/mp4"
+		}
+	}
+
 	switch {
 	case strings.HasPrefix(mediaType, "image/"):
 		kind = targets.MediaImage

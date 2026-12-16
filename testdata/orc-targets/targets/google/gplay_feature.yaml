@@ -1,3 +1,11 @@
+# From Play Console Help's "Add preview assets to showcase your app" page,
+# Feature graphic requirements: "JPEG or 24-bit PNG (no alpha)" and
+# "Dimensions: 1024px by 500px". The page gives no file size limit for the
+# feature graphic (its limits are for the icon and screenshots), and shows the
+# cutoff zones only as red areas in an example image, without numbers, so
+# max_bytes and safe_zone are left out. The graphic carries no text field; the
+# page only asks for localized branding text and alt text, which is not one of
+# the shared text fields.
 version: orc-targets/v1
 id: gplay.feature
 network: google_play
@@ -5,4 +13,7 @@ placement: Feature graphic
 media: [image]
 aspect_ratios: ["1024:500"]
 size: [1024, 500]
-verified: false
+verified: true
+sources:
+  - url: https://support.google.com/googleplay/android-developer/answer/9866151?hl=en
+    checked: "2026-12-15"
