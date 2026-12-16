@@ -1,6 +1,6 @@
 // Package state records what was built: every node's hash, the outputs it
-// produced, the provider and judge jobs in flight and the verdict of every
-// test case.
+// produced, the provider, judge and publisher jobs in flight, the verdict of
+// every test case, and where every deliverable was published.
 //
 // The state lives in a state store, not in the project's repo. The local
 // store keeps it in .orc/state.json; a remote store (package statestore)
@@ -67,6 +67,9 @@ type State struct {
 	// Tests maps a test case, test.<name>/<output ID>, to its last result.
 	Tests map[string]TestResult `json:"tests,omitempty"`
 
+	// Published maps a deliverable instance to where it was published.
+	Published map[string]Publication `json:"published,omitempty"`
+
 	store Store
 
 	// version is the store's version of the document this state was read
@@ -115,6 +118,24 @@ type TestResult struct {
 	Job *Job `json:"job,omitempty"`
 }
 
+// Publication is a deliverable instance as its publisher shipped it.
+type Publication struct {
+	// Hash is the deliverable's hash when it was published; a different hash
+	// now means the published version is out of date.
+	Hash      string `json:"hash"`
+	Publisher string `json:"publisher"`
+
+	// ExternalID is the publisher's name for what it created, such as an ad
+	// ID; URL is where to see it.
+	ExternalID  string `json:"external_id,omitempty"`
+	URL         string `json:"url,omitempty"`
+	PublishedAt string `json:"published_at,omitempty"`
+
+	// Job is a publication submitted but not yet answered. The next run
+	// resumes it; ExternalID then still names the version it replaces.
+	Job *Job `json:"job,omitempty"`
+}
+
 // Load reads a project's state from a store, or returns an empty state when
 // the store holds none yet. It refuses a state another project wrote.
 func Load(ctx context.Context, store Store, project string) (*State, error) {
@@ -151,7 +172,8 @@ func (s *State) Save(ctx context.Context) error {
 
 	nodes := changes(s.base.Nodes, s.Nodes)
 	tests := changes(s.base.Tests, s.Tests)
-	if len(nodes) == 0 && len(tests) == 0 && s.Exists() {
+	published := changes(s.base.Published, s.Published)
+	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && s.Exists() {
 		return nil
 	}
 
@@ -182,7 +204,8 @@ func (s *State) Save(ctx context.Context) error {
 
 		apply(newer.Nodes, s.Nodes, nodes)
 		apply(newer.Tests, s.Tests, tests)
-		s.Nodes, s.Tests, s.version = newer.Nodes, newer.Tests, version
+		apply(newer.Published, s.Published, published)
+		s.Nodes, s.Tests, s.Published, s.version = newer.Nodes, newer.Tests, newer.Published, version
 	}
 
 	return fmt.Errorf("saving the state: it kept changing under %d tries", maxSaveTries)
@@ -210,6 +233,9 @@ func decode(data []byte, project string) (*State, error) {
 	}
 	if s.Tests == nil {
 		s.Tests = map[string]TestResult{}
+	}
+	if s.Published == nil {
+		s.Published = map[string]Publication{}
 	}
 
 	return s, nil

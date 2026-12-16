@@ -20,6 +20,7 @@ import (
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/publisher"
 	"github.com/layerai/orc/internal/testrun"
 )
 
@@ -42,7 +43,7 @@ func newInitCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Fprintf(cmd.OutOrStdout(), "Initialized %s: local store in .orc/, ignored by git.\n", dir)
+			fmt.Fprintf(cmd.OutOrStdout(), "Initialized %s: the local store in .orc/ and exports in dist/, both ignored by git.\n", dir)
 
 			return initPlugins(cmd, dir, yes)
 		},
@@ -53,6 +54,10 @@ func newInitCmd() *cobra.Command {
 	return cmd
 }
 
+// ignored are the paths orc writes in a project that do not belong in its
+// repo: the local store and state, and the core publisher's exports.
+var ignored = []string{".orc/", publisher.DistDir + "/"}
+
 func ensureGitignore(dir string) error {
 	path := filepath.Join(dir, ".gitignore")
 
@@ -61,18 +66,28 @@ func ensureGitignore(dir string) error {
 		return err
 	}
 
+	present := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == ".orc/" {
-			return nil
-		}
+		present[strings.TrimSpace(line)] = true
 	}
 
 	content := string(data)
-	if content != "" && !strings.HasSuffix(content, "\n") {
-		content += "\n"
+	added := false
+	for _, entry := range ignored {
+		if present[entry] {
+			continue
+		}
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += entry + "\n"
+		added = true
+	}
+	if !added {
+		return nil
 	}
 
-	return os.WriteFile(path, []byte(content+".orc/\n"), 0o644)
+	return os.WriteFile(path, []byte(content), 0o644)
 }
 
 // ---- validate ----

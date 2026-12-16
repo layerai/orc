@@ -37,6 +37,7 @@ orc plan testdata/frostfall
 orc build -y testdata/frostfall
 orc lint testdata/frostfall
 orc test testdata/frostfall
+orc publish testdata/frostfall
 ```
 
 The example routes every recipe to the built-in `placeholder` provider, which makes stand-in
@@ -238,6 +239,21 @@ and the target's spec, safe zone included. Judging runs as jobs, like builds: `o
 many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
 its jobs. Outputs that are only placeholder stand-ins are never sent to a judge plugin.
 
+## Publishing
+
+`orc publish` ships every deliverable that is ready: its build is current, lint finds no error in
+it, and every test that selects it has passed. Anything else is listed with the reason it waits,
+and the command fails so a pipeline notices. Each deliverable goes to the publisher `routes.publish`
+or its own `publish_with` names. Without one, the built-in `core` publisher exports it to `dist/`
+(files and a `manifest.json` with its ID, hash, target and text) for upload by hand.
+
+orc keeps where each deliverable was published, with the hash it was published at, so a run
+publishes only what changed: a changed deliverable goes to its publisher again, which replaces the
+old version, and one that left the project is retired. Publishers stamp each deliverable's ID and
+hash at the destination, so results can be matched back. Before calling a publisher plugin, `orc
+publish` shows its plan and asks (`-y` skips the question); `-l key=value` publishes only the
+deliverables whose label or axis matches.
+
 ## What works and what is next
 
 | Area | State |
@@ -252,7 +268,8 @@ its jobs. Outputs that are only placeholder stand-ins are never sent to a judge 
 | Go SDK for plugins (`sdk/`) | Works |
 | The Layer plugin (`orc-plugin-layer`) | Next |
 | Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
-| Publishers, feeds, results, targets and backend plugins | Planned |
+| `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
+| Feeds, results, targets and backend plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

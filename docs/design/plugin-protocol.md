@@ -211,12 +211,26 @@ is skipped, and stand-in files are left out of the rest.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `publisher_publish` | deliverable ID and hash, target, copy, output refs, axes | `{ "external_id": "...", "url": "..." }` |
-| `publisher_pause` | external ID | `{}` |
-| `publisher_retire` | external ID | `{}` |
+| `publisher_publish` | deliverable ID and hash, name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
+| `publisher_poll` | job | `{ "state": "running" }`, `{ "state": "done", "published": {...} }` or an error |
+| `publisher_retire` | deliverable ID, external ID | `{}` |
 
 The deliverable ID and hash are the join key: a publisher must stamp them where the destination
 allows (ad name, UTM parameters, metadata) so results can be matched back.
+
+Publishing is a job, since a destination may review what it gets before it goes live. `orc publish`
+ships a deliverable instance only when it is ready: its build is current, lint finds no error in it,
+and every test that selects it has been judged and passed. A publisher plugin never gets a
+placeholder's stand-ins. Where each instance was published is kept in the state with the hash it
+was published at, so a run publishes only what changed. A changed instance goes to its publisher
+again with `previous`, which the publisher replaces: in place, or by retiring it once the new
+version is out. An instance that left the project is retired, and one that moved to another
+publisher is retired from the old one once the new one has it. Before calling a plugin, `orc
+publish` shows its plan and asks; `-y` skips the question.
+
+The engine's own publisher, `core`, takes every deliverable no route sends elsewhere: it exports the
+files and a manifest with the join key, target and text to `dist/` in the project, for upload by
+hand. Pausing, and retiring a deliverable when its `expires_with` feed says so, arrive with feeds.
 
 ### Feed
 
