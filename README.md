@@ -19,8 +19,12 @@ before every change, a lock that records the result, and plugins for everything 
 Install with Homebrew on macOS or Linux:
 
 ```sh
+brew trust layerai/tap
 brew install layerai/tap/orc
 ```
+
+Homebrew 7 loads casks only from taps you trust, so skipping `brew trust` gives
+`No available formula or cask`.
 
 Or download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
 
