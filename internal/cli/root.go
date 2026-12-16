@@ -60,6 +60,9 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newBuildCmd(),
 		newGraphCmd(),
 		newPluginCmd(),
+		newFmtCmd(),
+		newSplitCmd(),
+		newMergeCmd(),
 	)
 
 	return root
