@@ -78,8 +78,12 @@ type Description struct {
 }
 
 // ProviderInfo lists the recipe patterns a provider handles, like image.*.
+// Models optionally lists the models it serves, keyed by recipe pattern
+// ({"image.*": ["flux-1.1-pro"]}), so orc validate can warn about a route
+// that names a model the provider does not list.
 type ProviderInfo struct {
-	Recipes []string `json:"recipes"`
+	Recipes []string            `json:"recipes"`
+	Models  map[string][]string `json:"models,omitempty"`
 }
 
 // PublisherInfo lists the target patterns a publisher ships to.

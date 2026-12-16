@@ -41,8 +41,16 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 			continue
 		}
 
-		if !matchesAny(plugins[plugin].Provider.Recipes, a.Spec.Recipe) {
-			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which provides only %s", a.Doc.Address(), a.Spec.Recipe, plugin, strings.Join(plugins[plugin].Provider.Recipes, ", "))
+		info := plugins[plugin].Provider
+		if !matchesAny(info.Recipes, a.Spec.Recipe) {
+			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which provides only %s", a.Doc.Address(), a.Spec.Recipe, plugin, strings.Join(info.Recipes, ", "))
+			continue
+		}
+
+		// A plugin may serve models it does not list, such as a trained
+		// model's ID, so an unlisted model is a warning.
+		if models, _, listed := routes.Match(info.Models, a.Spec.Recipe); route.Model != "" && listed && !slices.Contains(models, route.Model) {
+			diags.Warnf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s with model %s, which it does not list for the recipe (it lists %s)", a.Doc.Address(), a.Spec.Recipe, plugin, route.Model, strings.Join(models, ", "))
 		}
 	}
 
