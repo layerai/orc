@@ -2,6 +2,14 @@
 
 The ORC plugin SDK, released as github.com/layerai/orc/sdk with tags sdk/vX.Y.Z.
 
+## [0.5.0](https://github.com/layerai/orc/compare/sdk/v0.4.0...sdk/v0.5.0) (2026-12-16)
+
+
+### Features
+
+* pin models in build routes ([#33](https://github.com/layerai/orc/issues/33)) ([8c34377](https://github.com/layerai/orc/commit/8c34377eca3e8e160477291a5965cc63bc6b6767))
+* publish deliverables ([#35](https://github.com/layerai/orc/issues/35)) ([2e1b9d4](https://github.com/layerai/orc/commit/2e1b9d419b04957da37f4338ebcf4efd81cea426))
+
 ## [0.4.0](https://github.com/layerai/orc/compare/sdk/v0.3.0...sdk/v0.4.0) (2026-12-16)
 
 
