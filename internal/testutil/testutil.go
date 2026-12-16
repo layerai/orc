@@ -12,7 +12,7 @@ import (
 )
 
 // TargetsVersion is the release of target specs the example project pins.
-const TargetsVersion = "0.1.0"
+const TargetsVersion = "0.2.0"
 
 // Testdata returns the path of a directory under testdata/.
 func Testdata(name string) string {

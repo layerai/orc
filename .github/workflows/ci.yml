@@ -23,7 +23,8 @@ jobs:
           ORC_CACHE_DIR: ${{ runner.temp }}/orc-cache
         run: |
           mkdir -p "$ORC_CACHE_DIR/targets/layerai/orc-targets"
-          cp -R testdata/orc-targets "$ORC_CACHE_DIR/targets/layerai/orc-targets/0.1.0"
+          version=$(sed -n 's/^targets: {version: \(.*\)}$/\1/p' testdata/frostfall/project.yaml)
+          cp -R testdata/orc-targets "$ORC_CACHE_DIR/targets/layerai/orc-targets/$version"
           go build -o orc ./cmd/orc
           cp -R testdata/frostfall "$RUNNER_TEMP/frostfall"
           ./orc init "$RUNNER_TEMP/frostfall"
@@ -32,6 +33,22 @@ jobs:
           grep -q "No changes" <<< "$plan"
           ./orc lint "$RUNNER_TEMP/frostfall"
           ./orc test "$RUNNER_TEMP/frostfall"
+
+  # The tests read testdata/orc-targets as the release the example pins. Check
+  # that the published release says the same, and that the example validates
+  # against it when orc downloads it.
+  published-targets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: |
+          version=$(sed -n 's/^targets: {version: \(.*\)}$/\1/p' testdata/frostfall/project.yaml)
+          test -n "$version"
+          curl -fsSL "https://github.com/layerai/orc-targets/archive/refs/tags/v$version.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          diff -r "$RUNNER_TEMP/orc-targets-$version/targets" testdata/orc-targets/targets
+          go build -o orc ./cmd/orc
+          ORC_CACHE_DIR="$RUNNER_TEMP/orc-cache" ./orc validate testdata/frostfall
 
   lint:
     runs-on: ubuntu-latest

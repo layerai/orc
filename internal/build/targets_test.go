@@ -126,8 +126,8 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 	buildAll(t, root)
 
 	l, _ := lock.Read(root)
-	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.1.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
-		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.1.0 with a digest", l.Targets)
+	if l.Targets == nil || l.Targets.Source != "layerai/orc-targets" || l.Targets.Version != "0.2.0" || !strings.HasPrefix(l.Targets.Digest, "sha256:") {
+		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.2.0 with a digest", l.Targets)
 	}
 
 	store := backend.NewLocal(root)
