@@ -46,7 +46,7 @@ several documents separated by `---`. Each document is flat:
 version: orc/v1
 kind: Entity
 name: yeti
-labels: { franchise: frostfall }
+labels: {franchise: frostfall}
 type: character
 refs: { front: refs/yeti_front.png, back: refs/yeti_back.png }
 prompt: a white yeti with two curled horns
@@ -65,6 +65,22 @@ prompt: a white yeti with two curled horns
 
 References are typed addresses: `entity.yeti`, `copy.tagline`, `asset.key_art`,
 `feed.liveops.end_date`. Relative paths resolve from the file that holds them.
+
+### Tidying files
+
+How documents spread across files is up to you, and three commands rewrite files without changing
+what they mean, so no output goes stale:
+
+- `orc fmt` orders each document's keys (`version`, `kind`, `name`, `labels`, then the kind's
+  fields) and indents with two spaces, keeping comments. `orc fmt --check` fails on an
+  unformatted file without writing it.
+- `orc split` gives every document of a multi-document file its own file, named after the
+  document (`yeti.yaml`), or after its address (`entity.yeti.yaml`) when that name is taken.
+- `orc merge` combines the files of each directory into one named after the directory
+  (`assets/assets.yaml`), documents ordered by kind.
+
+Documents never change directory, so relative paths keep resolving. `split` and `merge` take
+`--dry-run` to show the changes first.
 
 ## How it decides what to build
 
@@ -90,12 +106,12 @@ Outputs are stored by content hash in a backend; the default is local, under `.o
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
 | `plan`, `build`, `orc.lock`, local backend | Works |
 | `placeholder` provider | Works |
-| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next |
+| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next; see the [design](docs/design/plugin-protocol.md) |
 | Target specs from `orc-targets`, conforming deliverables to them | Planned |
 | Running tests and lint | Planned |
 | Feed snapshots and change policies | Planned |
 | Modules | Planned |
-| `fmt`, `split`, `merge` | Planned |
+| `fmt`, `split`, `merge` | Works |
 
 ## Contributing
 

@@ -1,0 +1,271 @@
+# Plugin protocol
+
+Status: proposed. Comments welcome on the pull request that adds this file.
+
+Everything outside the core engine is a plugin: generating assets, judging them, publishing
+deliverables, resolving feeds, importing results, supplying target specs, and storing outputs.
+This document defines how `orc` finds, trusts, runs and talks to plugins.
+
+## Decision
+
+Plugins are **WebAssembly modules**, run in-process by the [Extism](https://extism.org) runtime on
+[wazero](https://wazero.io). They talk to `orc` through Extism's calling convention with JSON
+messages, and reach the outside world only through host functions that `orc` provides:
+`orc_http`, `orc_store_fetch` and `orc_log`. A plugin declares the hosts it calls and the
+credentials it needs; `orc` shows them for approval and enforces them on every call.
+
+## Goals
+
+- **One artifact per plugin release** that runs on every OS and CPU `orc` supports.
+- **Plugins are untrusted by default.** A plugin from the community can reach only the hosts it
+  declared, use only the credentials the user approved, and never read a secret.
+- **Media never passes through a plugin.** Plugins decide; `orc` moves the bytes.
+- **Plugins can be written in any language Extism supports**, not just Go.
+- **`orc` stays one static binary**, with no cgo and no plugin processes to manage.
+- **Long generations survive a crash.** A job started by one run can be picked up by the next.
+
+Non-goals for v1: plugins reading or writing the local filesystem, plugins calling each other,
+streaming responses into a plugin.
+
+## Why WebAssembly instead of gRPC
+
+| | gRPC plugins (Terraform style) | WebAssembly plugins |
+| --- | --- | --- |
+| Artifacts per release | One native binary per OS and CPU (six or more) | One `.wasm` file |
+| What a plugin can do | Anything the user can: files, network, processes | Only what host functions allow |
+| Secrets | The plugin process holds them | The host adds them; the plugin only names them |
+| Runtime | A child process per plugin, managed by `orc` | In-process, pure Go |
+| Languages | Any with gRPC support | Any with an Extism plugin SDK |
+
+A spike measured the costs that could have ruled WebAssembly out (see [Spike
+results](#spike-results)): a Go plugin is 4.5 MB, loads in 25 ms from the compilation cache, and
+calls take about a millisecond. Moving 200 MB through a host function took 0.2 s.
+
+## Runtime
+
+- **Extism Go SDK on wazero**, with wazero's compiler (not its interpreter) and an on-disk
+  compilation cache in `$XDG_CACHE_HOME/orc/compiled` (`~/.cache/orc/compiled` by default). The
+  first load of a plugin version compiles it, under a second; later loads read the cache.
+- **WASI is enabled with no preopened directories and no environment.** Plugins get a clock and
+  random numbers, nothing else from the system.
+- **Extism's built-in HTTP is disabled** by giving every plugin an empty `allowed_hosts`. It
+  cannot add credentials, reads whole responses into plugin memory, and traps the plugin on a
+  blocked request. `orc_http` replaces it.
+- **Limits per call:** a timeout (default 60 s, configurable per plugin call type) and a memory
+  cap (default 512 MB).
+- Extism's Go SDKs have not tagged a release since March 2025 but are maintained; `orc` pins a
+  commit. The host side is a thin layer over wazero, so vendoring or forking it is a real option
+  if the project stalls.
+
+## Packaging and installation
+
+A plugin is published as a GitHub release of its repository with these assets:
+
+```
+plugin.wasm
+plugin.wasm.sha256
+```
+
+A project names the plugin by repository and version constraint:
+
+```yaml
+plugins:
+  layer: { source: layerai/orc-plugin-layer, version: "~> 0.1", config: { workspace: ws_123 } }
+```
+
+`orc init`:
+
+1. Resolves the constraint to the newest matching release tag.
+2. Downloads `plugin.wasm` into `~/.cache/orc/plugins/<owner>/<repo>/<version>/` and checks it
+   against `plugin.wasm.sha256`.
+3. Calls `describe` and checks the protocol version.
+4. Shows what the plugin asks for (plugin types, hosts, credentials) and asks the user to approve
+   it, unless `--yes` is given.
+5. Records the version, the checksum and the approved permissions in `orc.lock`.
+
+On every later run, `orc` verifies the cached file against the lock's checksum. When an upgrade
+asks for new hosts or credentials, `orc init` asks again; a plugin can never widen its
+permissions silently. A public registry can replace GitHub releases later without changing the
+lock format.
+
+## Calling convention
+
+Each plugin function is an Extism export that takes one JSON document as input and returns one
+JSON document as output. On failure it returns a non-zero code and sets an error message whose
+body is a JSON error:
+
+```json
+{ "code": "rate_limited", "message": "Layer is rate limiting this workspace", "retryable": true, "retry_after_ms": 5000 }
+```
+
+`retryable` tells `orc` whether running the same call again may succeed. `code` is one of a short
+list (`invalid_input`, `unauthorized`, `not_found`, `rate_limited`, `unavailable`, `rejected`,
+`internal`), so `orc` can report errors consistently across plugins.
+
+### `describe` (every plugin)
+
+```json
+{
+  "protocol": "orc-plugin/v1",
+  "name": "layer",
+  "version": "0.1.0",
+  "types": ["backend", "provider", "judge", "publisher", "feed", "results", "targets"],
+  "provider": { "recipes": ["image.*", "video.*", "audio.*", "3d.*"] },
+  "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
+  "feed": { "schemes": ["layer://"] },
+  "permissions": {
+    "hosts": ["api.layer.ai", "*.storage.googleapis.com"],
+    "credentials": [{ "name": "layer", "description": "A Layer API key for the workspace" }]
+  },
+  "config": { "type": "object", "properties": { "workspace": { "type": "string" } }, "required": ["workspace"] }
+}
+```
+
+`config` is a JSON Schema for the plugin's `config` block in `project.yaml`, which `orc validate`
+checks. Config is for settings, never secrets: plugins can read their config.
+
+`orc validate` also uses `describe` to check routes: a route that sends `video.lip_sync` to a
+plugin whose recipes do not cover it is an error.
+
+## Plugin types
+
+Function names are prefixed by type. A plugin implements the functions of every type it lists.
+
+### Provider
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `provider_submit` | recipe, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
+| `provider_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
+| `provider_cancel` | job | `{}` |
+
+An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
+URL, `orc` downloads the file into the backend itself. `orc` records submitted jobs in the lock
+before polling, so a run that crashes or is interrupted resumes the jobs instead of paying for
+them twice.
+
+### Judge
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `judge_score` | test (type and fields), output refs, the entities it uses | `{ "pass": true, "score": 0.92, "reasons": ["..."] }` |
+
+### Publisher
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `publisher_publish` | deliverable ID and hash, target, copy, output refs, axes | `{ "external_id": "...", "url": "..." }` |
+| `publisher_pause` | external ID | `{}` |
+| `publisher_retire` | external ID | `{}` |
+
+The deliverable ID and hash are the join key: a publisher must stamp them where the destination
+allows (ad name, UTM parameters, metadata) so results can be matched back.
+
+### Feed
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `feed_resolve` | source, previous snapshot hash | `{ "snapshot": "...", "items": [...] }` |
+
+`orc` hashes the snapshot into the lock. A different snapshot is a feed change, handled by the
+feed's `on_change` policy.
+
+### Results
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `results_fetch` | external IDs, time window | rows of `{ external_id, date, metrics }` |
+
+### Targets
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `targets_list` | `{}` | target specs in the `orc-targets/v1` format |
+
+### Backend
+
+A backend stores outputs, but bytes never pass through the plugin. The plugin tells `orc` where
+to send and fetch them, and `orc` streams the data itself:
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `backend_has` | refs | the refs the backend holds |
+| `backend_put_url` | ref, size, media type | `{ "url", "method", "headers" }` for an upload `orc` performs |
+| `backend_get_url` | ref | `{ "url", "headers" }` for a download `orc` performs |
+
+The local backend is built into `orc`.
+
+## Host functions
+
+| Function | What it does |
+| --- | --- |
+| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the backend, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
+| `orc_store_fetch` | Downloads a URL straight into the backend and returns its ref. Same host and credential rules as `orc_http`. |
+| `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
+
+Credentials resolve from the environment (`ORC_CREDENTIAL_LAYER` for a credential named `layer`)
+or from `~/.config/orc/credentials.yaml`. A credential the user has not provided fails the call
+with `unauthorized`, naming the variable to set.
+
+## Concurrency
+
+Plugin instances are cheap (about a millisecond), so `orc` gives each call its own instance from
+one compiled plugin and runs calls in parallel up to a limit (`--parallelism`, default 8). A
+plugin never has to handle two calls at once.
+
+## Versioning
+
+`describe` returns the protocol version the plugin speaks. `orc` supports a range of protocol
+versions and refuses a plugin outside it with an error naming the versions it accepts. Within
+`orc-plugin/v1`, fields are only added, never removed or changed in meaning; plugins and `orc`
+ignore fields they do not know.
+
+## Plugin SDKs
+
+- **Go:** an `orc/sdk` package in this repository wraps the Extism Go SDK. A plugin implements
+  typed interfaces (`Provider`, `Publisher`, ...) and the SDK handles JSON, errors and the host
+  function calls.
+- **Other languages:** the message types are published as JSON Schemas in `schema/plugin/v1/`,
+  and any Extism plugin SDK can call the host functions directly.
+- `orc plugin test <file.wasm>` runs a conformance suite against a plugin: `describe` is valid,
+  declared functions exist, errors are well formed.
+
+## Rollout
+
+1. Host runtime in `orc`: loading, compilation cache, `describe`, permissions in the lock,
+   `orc_http`, `orc_store_fetch`, `orc_log`.
+2. Provider type end to end, with a test plugin built in CI, and the Go SDK.
+3. `orc-plugin-layer` as the first real plugin: backend and provider.
+4. The remaining types: publisher, judge, feed, results, targets.
+5. Conformance suite, and the JSON Schemas for other languages.
+
+## Open questions
+
+1. **Hosting the compilation cache in CI.** A cold compile is under a second per plugin; caching
+   `~/.cache/orc` between CI runs is probably enough.
+2. **Signing.** Checksums in the lock catch tampering after install, but not a compromised
+   release. Sigstore signing of `plugin.wasm` is the likely answer.
+3. **TinyGo.** Extism says TinyGo plugins are up to five times smaller. Worth measuring before
+   recommending a toolchain to plugin authors.
+
+## Spike results
+
+Extism Go SDK at commit `4e78694` (wazero v1.12.0), a provider plugin built with the standard Go
+toolchain, on Apple Silicon:
+
+| Measure | Result |
+| --- | --- |
+| Plugin size | 4.5 MB |
+| Compile, empty cache | 0.74 s |
+| Compile, warm cache, new process | 0.025 s |
+| New instance | 0.001 s |
+| Small call | under 3 ms |
+| 20 MB into plugin memory | 0.16 s |
+| 200 MB through a host function, never in plugin memory | 0.20 s |
+| Credential added by the host | the plugin never saw it |
+| Request to a host outside the allowlist | refused; the instance stayed usable |
+| Runaway plugin with a 2 s timeout | stopped at 2.001 s |
+| 8 instances in parallel | no failures |
+
+An earlier proof of concept used wazero's interpreter instead of its compiler: loading was fast,
+but moving 20 MB through the plugin took 18 s. The compiler with a cache is the right setting.

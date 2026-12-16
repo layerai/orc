@@ -62,14 +62,11 @@ homebrew_casks:
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/orc"]
           end
 
+# release-please writes the changelog and creates the GitHub release;
+# goreleaser only attaches the binaries to it.
 changelog:
-  use: github
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
+  disable: true
 
 release:
+  mode: keep-existing
   prerelease: auto
