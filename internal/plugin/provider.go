@@ -85,6 +85,17 @@ func (e *CallError) Retryable() bool {
 	return e.Err.Retryable
 }
 
+// JobEnded reports whether a poll error means the job is over: the provider
+// refused or failed it, or no longer knows it.
+func (e *CallError) JobEnded() bool {
+	switch e.Err.Code {
+	case CodeRejected, CodeInvalidInput, CodeNotFound:
+		return true
+	}
+
+	return false
+}
+
 // RetryAfter is how long the plugin asked to wait before retrying.
 func (e *CallError) RetryAfter() time.Duration {
 	return time.Duration(e.Err.RetryAfterMS) * time.Millisecond

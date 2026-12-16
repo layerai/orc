@@ -97,6 +97,13 @@ type Provider interface {
 	Collect(ctx context.Context, out Output) (string, error)
 }
 
+// Ended is implemented by errors from Poll that can report the job is over
+// without outputs: refused, failed or unknown to the provider. Polling it again
+// cannot succeed; only a new submission can.
+type Ended interface {
+	JobEnded() bool
+}
+
 // Retryable is implemented by errors that may succeed when tried again.
 type Retryable interface {
 	Retryable() bool

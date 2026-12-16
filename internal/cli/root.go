@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,11 +33,22 @@ func version() string {
 // Execute runs the orc command and returns the process exit code.
 func Execute() int {
 	root := newRoot(os.Stdout, os.Stderr)
-	if err := root.Execute(); err != nil {
-		return 1
+
+	return exitCode(os.Stderr, root.Execute())
+}
+
+// exitCode prints an error the command did not print itself, such as a
+// plugin's refusal or a failed write, and returns the exit code for it.
+func exitCode(stderr io.Writer, err error) int {
+	if err == nil {
+		return 0
 	}
 
-	return 0
+	if !errors.Is(err, errFailed) {
+		fmt.Fprintln(stderr, "Error:", err)
+	}
+
+	return 1
 }
 
 func newRoot(stdout, stderr io.Writer) *cobra.Command {
