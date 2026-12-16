@@ -60,7 +60,8 @@ func Sniff(data []byte) (mediaType, kind string) {
 }
 
 // Conform fits one file to a target. It returns the input unchanged when the
-// file already fits or is not something the engine reshapes.
+// file already fits, is not something the engine reshapes, or cannot be read
+// as an image.
 func Conform(data []byte, t *targets.Spec) (File, error) {
 	mediaType, kind := Sniff(data)
 	unchanged := File{Data: data, MediaType: mediaType}
@@ -72,13 +73,20 @@ func Conform(data []byte, t *targets.Spec) (File, error) {
 		return unchanged, nil
 	}
 
-	src, _, err := image.Decode(bytes.NewReader(data))
+	// Only the header is read to decide; a file that fits is never decoded.
+	// One that cannot be read passes through unchanged, and lint reports it.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return File{}, err
+		return unchanged, nil
 	}
 
-	width, height, ok := Fit(src.Bounds().Dx(), src.Bounds().Dy(), t)
+	width, height, ok := Fit(cfg.Width, cfg.Height, t)
 	if !ok {
+		return unchanged, nil
+	}
+
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
 		return unchanged, nil
 	}
 
