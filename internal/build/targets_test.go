@@ -133,11 +133,11 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.4.0 with a digest", l.Targets)
 	}
 
-	store := backend.NewLocal(root)
+	store, st := backend.NewLocal(root), readState(t, root)
 	size := func(id string) (int, int) {
 		t.Helper()
 
-		outputs := l.Nodes[id].Outputs
+		outputs := st.Nodes[id].Outputs
 		if len(outputs) != 1 {
 			t.Fatalf("%s has %d outputs, want 1", id, len(outputs))
 		}
@@ -170,7 +170,7 @@ func TestLintChecksCopyAndBuiltFiles(t *testing.T) {
 	// Before a build, lint checks copy only. The tagline is 20 characters
 	// in English: past meta.reels' truncation at 18, within every hard limit.
 	w := open(t, root)
-	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.Lock, backend.NewLocal(root))
+	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ verified: false
 	buildAll(t, root)
 
 	w = open(t, root)
-	report, err = lint.Run(context.Background(), w.Project, w.Graph, w.Lock, backend.NewLocal(root))
+	report, err = lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ matrix:
 	buildAll(t, root)
 
 	w := open(t, root)
-	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.Lock, backend.NewLocal(root))
+	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func runTests(t *testing.T, root string) (*testrun.Report, []string) {
 
 	j := &countingJudge{}
 	w := open(t, root)
-	report, err := testrun.Run(context.Background(), w.Project, w.Graph, w.Lock, testrun.Options{
+	report, err := testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{
 		Backend: backend.NewLocal(root),
 		Judges:  map[string]judge.Judge{"placeholder": j},
 		Now:     func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
@@ -385,13 +385,12 @@ text:
 		t.Fatalf("rejudged %d cases, want 3 tests on 6 German cuts: %v", len(judged), judged)
 	}
 
-	// Removing a test drops its results from the lock.
+	// Removing a test drops its results from the state.
 	testutil.Write(t, root, "tests/checks.yaml", strings.SplitN(readFile(t, root, "tests/checks.yaml"), "---", 2)[0])
 	runTests(t, root)
 
-	l, _ := lock.Read(root)
-	if len(l.Tests) != 24 {
-		t.Errorf("lock holds %d test results, want the 24 brand cases", len(l.Tests))
+	if tests := readState(t, root).Tests; len(tests) != 24 {
+		t.Errorf("the state holds %d test results, want the 24 brand cases", len(tests))
 	}
 }
 

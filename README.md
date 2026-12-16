@@ -6,10 +6,10 @@
 `orc` builds creative projects described in YAML. A project lists its identities (a brand, a
 character, a product), its copy, the assets it makes and the deliverables it ships to each
 destination. `orc plan` shows what changed since the last build; `orc build` builds only that and
-records what was built from what in `orc.lock`.
+records what was built from what in the backend's state.
 
 ORC is to creative production what Terraform is to infrastructure: a declarative project, a plan
-before every change, a lock that records the result, and plugins for everything outside the core.
+before every change, a state that records the result, and plugins for everything outside the core.
 
 > Status: early. The format and the engine change without notice until `orc/v1` is
 > frozen.
@@ -62,7 +62,7 @@ prompt: a white yeti with two curled horns
 
 | Kind | What it is |
 | --- | --- |
-| `Project` | The root: plugins, backend, routes, locales, declared variant axes and the pinned target specs |
+| `Project` | The root: plugins, backend, state store, routes, locales, declared variant axes and the pinned target specs |
 | `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
@@ -93,7 +93,7 @@ Documents never change directory, so relative paths keep resolving. `split` and 
 ## How it decides what to build
 
 Every node's hash covers its own fields, the files it reads, the plugin that builds it, and the
-hashes of everything it depends on. `orc plan` compares those hashes with `orc.lock`:
+hashes of everything it depends on. `orc plan` compares those hashes with the state:
 
 ```
   ~ copy.tagline[de]                                   changed
@@ -106,8 +106,56 @@ Plan: 0 to create, 7 to rebuild, 0 to retire, 22 unchanged.
 A target's hash covers only the parts of its spec that change a conformed file (media, aspect
 ratios, size), so a new text limit reruns lint without rebuilding anything.
 
-Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
-`orc init` adds to `.gitignore`. The lock belongs in the repo.
+## State and the lock
+
+A project keeps two records, in two places:
+
+- **`orc.lock`**, in the repo: the plugins the project uses, with their checksums and the
+  permissions you approved, and the release of target specs it builds against. It changes when
+  the project's dependencies change, and is reviewed like any other change.
+- **The state**, in a state store: every node's hash, the outputs it produced, the provider jobs
+  in flight and the verdict of every test case. It changes on every build.
+
+By default the state lives in `.orc/state.json`, next to the local backend's outputs in
+`.orc/store`, both ignored by git. To share it, as with a Terraform backend, point `state` in
+`project.yaml` at a store everyone who builds the project can reach:
+
+```yaml
+backend: layer
+state: {type: s3, bucket: acme-orc, key: frostfall.json, region: us-east-1}
+```
+
+State stores are built into `orc`, not plugins:
+
+| Type | Settings | Credentials |
+| --- | --- | --- |
+| `local` | `path` (default `.orc/state.json`) | none |
+| `s3` | `bucket`, `key`, `region`, `profile`, `endpoint`, `use_path_style`, `kms_key_id` | the AWS SDK chain: `AWS_*` variables, shared config, SSO, instance roles |
+| `gcs` | `bucket`, `key`, `kms_key` | Application Default Credentials; `STORAGE_EMULATOR_HOST` for an emulator |
+| `azurerm` | `storage_account`, `container`, `key`, `endpoint` | `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_KEY` (or Terraform's `ARM_*`), else Microsoft Entra ID: a service principal (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`), workload identity (`AZURE_FEDERATED_TOKEN_FILE`), `az login`, or a managed identity |
+| `pg` | `key`, `conn_str` (no password), `schema` (default `orc_state`), `skip_table_creation` | `PG_CONN_STR`, `PGPASSWORD`, `~/.pgpass` and the other libpq variables |
+| `kubernetes` | `key` (ConfigMap `orc-state-<key>`), `namespace`, `config_path`, `context` | the kubeconfig (tokens, client certificates, exec plugins such as EKS's, GKE's and AKS's), or the pod's service account |
+| `http` | `address` | `ORC_STATE_HTTP_TOKEN`, or `ORC_STATE_HTTP_USERNAME` and `ORC_STATE_HTTP_PASSWORD` |
+
+Settings say where the state is; secrets stay in the environment. `orc` rejects a password in
+`conn_str` or `address`. The `http` store speaks plain conditional HTTP: `GET` returns the state
+with an `ETag`, or 404 when there is none, and `PUT` sends `If-Match` with the `ETag` it replaces,
+or `If-None-Match: *` for the first write, expecting 412 when that no longer holds. A `kubernetes`
+state is one gzipped ConfigMap, so it holds at most 1 MiB compressed.
+
+Builders share a store without a lock held for the whole build, so there is never a lock to break
+after a crash. Every save is a compare-and-swap on the version the builder read: an S3 or Azure
+ETag, a GCS generation, a Kubernetes `resourceVersion`, a version column in Postgres. When someone
+else saved in between, `orc` reads the newer state, applies its own changes to it, record by
+record, and saves again. Two builds of different nodes keep both; for the same node, the last save
+wins. A save outlives Ctrl-C, so an interrupted build keeps what it finished and the jobs it paid
+for. Turn on versioning for a bucket that holds a state, to recover from a bad write.
+
+The state names its project, and `orc` refuses one another project wrote. Moving the state between
+stores is copying the document: `orc` has nothing to migrate, and the settings are in no hash.
+
+A lock written by an earlier `orc` also holds the build records. The first command that opens the
+project moves them into the state and rewrites the lock without them.
 
 ## Plugins
 
@@ -129,7 +177,7 @@ to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` o
 `~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
 
 Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
-`orc.lock`, and polls until it is done, so an interrupted build resumes its jobs instead of paying
+the state, and polls until it is done, so an interrupted build resumes its jobs instead of paying
 for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testprovider`](testdata/plugins/testprovider).
@@ -170,7 +218,7 @@ Placeholder stand-ins are skipped.
 
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The judge `routes.judge` names gives each
-case a verdict, and `orc.lock` keeps it, so a case is judged again only when the test, the output
+case a verdict, and the state keeps it, so a case is judged again only when the test, the output
 or the judge changes. A judge plugin gets the test, the entity it checks against, the built files
 and the target's spec, safe zone included. Judging runs as jobs, like builds: `orc test` says how
 many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
@@ -183,6 +231,7 @@ its jobs. Outputs that are only placeholder stand-ins are never sent to a judge 
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
 | `plan`, `build`, `orc.lock`, local backend | Works |
+| State stores: local, s3, gcs, azurerm, pg, kubernetes, http | Works |
 | `placeholder` provider and judge | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
 | Building with plugin providers: jobs, polling, resume after an interruption | Works |

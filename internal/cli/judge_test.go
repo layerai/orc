@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -98,7 +101,7 @@ func TestTestWithAPluginJudge(t *testing.T) {
 		t.Errorf("the judge got %d cases, want 12", n)
 	}
 
-	l, _ := lock.Read(root)
+	l := readState(t, root)
 	brand := l.Tests["test.brand/deliverable.store_tile[ios.promo,ja]"]
 	if !brand.Pass || brand.Judge != "checker" || brand.Job != nil || brand.Score == nil {
 		t.Fatalf("brand verdict = %+v", brand)
@@ -120,4 +123,21 @@ func TestTestWithAPluginJudge(t *testing.T) {
 		!strings.Contains(out, "Tests: 6 passed, 6 failed") {
 		t.Errorf("failing run: err = %v\n%s", err, out)
 	}
+}
+
+// readState reads the state from a project's local store.
+func readState(t *testing.T, root string) *state.State {
+	t.Helper()
+
+	p, diags := project.Load(root)
+	if p == nil {
+		t.Fatal(diags)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), p.Doc.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return st
 }

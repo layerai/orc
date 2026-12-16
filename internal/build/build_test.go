@@ -2,6 +2,7 @@ package build_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,23 +10,14 @@ import (
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/engine"
-	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/layout"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/testutil"
 )
-
-// load validates and expands the project in root.
-func load(t *testing.T, root string) (*project.Project, *graph.Graph) {
-	t.Helper()
-
-	w := open(t, root)
-
-	return w.Project, w.Graph
-}
 
 func open(t *testing.T, root string) *engine.Workspace {
 	t.Helper()
@@ -38,28 +30,37 @@ func open(t *testing.T, root string) *engine.Workspace {
 	return w
 }
 
-func planFor(t *testing.T, root string) *plan.Plan {
+// readState reads the state from the project's local store.
+func readState(t *testing.T, root string) *state.State {
 	t.Helper()
 
-	_, g := load(t, root)
-	l, err := lock.Read(root)
+	p, diags := project.Load(root)
+	if p == nil {
+		t.Fatal(diags)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), p.Doc.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return plan.Compute(g, l)
+	return st
+}
+
+func planFor(t *testing.T, root string) *plan.Plan {
+	t.Helper()
+
+	w := open(t, root)
+
+	return plan.Compute(w.Graph, w.State)
 }
 
 func buildAll(t *testing.T, root string) *build.Result {
 	t.Helper()
 
-	p, g := load(t, root)
-	l, err := lock.Read(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := open(t, root)
 
-	result, err := build.Run(context.Background(), p, g, l, build.Options{
+	result, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
 		Backend:   backend.NewLocal(root),
 		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 		Now:       func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
@@ -98,9 +99,8 @@ func TestFirstBuildCreatesEverythingOnce(t *testing.T) {
 		t.Fatalf("plan after build is not empty: %+v", p)
 	}
 
-	l, _ := lock.Read(root)
 	store := backend.NewLocal(root)
-	for id, entry := range l.Nodes {
+	for id, entry := range readState(t, root).Nodes {
 		for _, ref := range entry.Outputs {
 			if ok, _ := store.Has(context.Background(), ref); !ok {
 				t.Errorf("%s output %s is not in the store", id, ref)
@@ -189,10 +189,9 @@ axes:
 targets: { version: 0.4.0 }
 `)
 
-	p, g := load(t, root)
-	l, _ := lock.Read(root)
+	w := open(t, root)
 
-	_, err := build.Run(context.Background(), p, g, l, build.Options{
+	_, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
 		Backend:   backend.NewLocal(root),
 		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 	})
@@ -200,8 +199,8 @@ targets: { version: 0.4.0 }
 		t.Fatalf("expected a refusal naming the layer plugin, got %v", err)
 	}
 
-	if after, _ := lock.Read(root); len(after.Nodes) != 0 {
-		t.Errorf("a refused build wrote %d lock entries", len(after.Nodes))
+	if after := readState(t, root); len(after.Nodes) != 0 {
+		t.Errorf("a refused build wrote %d state entries", len(after.Nodes))
 	}
 }
 

@@ -2,9 +2,9 @@
 // deliverable instance its selector matches, each pair a case.
 //
 // Tests are judged by the judge routes.judge names. A case's verdict is kept
-// in the lock under a hash of the test, the output it judged and the judge, so
-// a run judges only the cases where one of those changed. Judging is a job:
-// a run submits every case it has to judge, records each job in the lock, and
+// in the state under a hash of the test, the output it judged and the judge,
+// so a run judges only the cases where one of those changed. Judging is a job:
+// a run submits every case it has to judge, records each job in the state, and
 // then waits for the verdicts, so an interrupted run resumes its jobs.
 package testrun
 
@@ -27,10 +27,10 @@ import (
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/state"
 )
 
 // Options configures a run.
@@ -61,7 +61,7 @@ const (
 	// Judged cases were judged in this run.
 	Judged Status = "judged"
 
-	// Cached cases reuse the verdict the lock holds.
+	// Cached cases reuse the verdict the state holds.
 	Cached Status = "cached"
 
 	// Unbuilt cases cannot be judged: their output is not built, or is out
@@ -79,7 +79,7 @@ type Case struct {
 	Test   string
 	Output string
 	Status Status
-	Result lock.TestResult
+	Result state.TestResult
 
 	test *project.Item[spec.Test]
 	node *graph.Node
@@ -87,7 +87,7 @@ type Case struct {
 	job  string
 
 	// stale is a job recorded for an older version of the case.
-	stale *lock.TestResult
+	stale *state.TestResult
 }
 
 // Failed reports whether the case keeps a run from passing.
@@ -145,7 +145,7 @@ func (r *Report) Due() (judge, resume int) {
 }
 
 // Plan works out every case and where it stands, without judging anything.
-func Plan(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, store backend.Backend) (*Report, error) {
+func Plan(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend) (*Report, error) {
 	report := &Report{Judge: p.Spec.Routes.Judge}
 	if len(p.Tests) == 0 {
 		return report, nil
@@ -163,7 +163,7 @@ func Plan(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock,
 				continue
 			}
 
-			c, err := planCase(ctx, p, g, l, store, report.Judge, t, n)
+			c, err := planCase(ctx, p, g, st, store, report.Judge, t, n)
 			if err != nil {
 				return nil, fmt.Errorf("%s on %s: %w", t.Doc.Address(), n.ID, err)
 			}
@@ -174,10 +174,10 @@ func Plan(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock,
 	return report, nil
 }
 
-func planCase(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, store backend.Backend, judgeName string, t *project.Item[spec.Test], n *graph.Node) (Case, error) {
+func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, judgeName string, t *project.Item[spec.Test], n *graph.Node) (Case, error) {
 	c := Case{Key: t.Doc.Address() + "/" + n.ID, Test: t.Doc.Address(), Output: n.ID, test: t, node: n}
 
-	built, ok := l.Nodes[n.ID]
+	built, ok := st.Nodes[n.ID]
 	if !ok || built.Hash != n.Hash || built.Job != nil {
 		c.Status = Unbuilt
 		return c, nil
@@ -189,7 +189,7 @@ func planCase(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.L
 	}
 	c.hash = digest(caseInput{Test: testHash, Output: n.Hash, Judge: judgeName})
 
-	prev, known := l.Tests[c.Key]
+	prev, known := st.Tests[c.Key]
 	switch {
 	case known && prev.Hash == c.hash && prev.Job != nil:
 		c.Status, c.job = Resume, prev.Job.ID
@@ -226,9 +226,9 @@ func planCase(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.L
 	return c, nil
 }
 
-// Run judges every case whose verdict in the lock is missing or stale, and
-// records each verdict, and each job while it runs, in the lock.
-func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Report, error) {
+// Run judges every case whose verdict in the state is missing or stale, and
+// saves each verdict, and each job while it runs, to the state.
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, opts Options) (*Report, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -240,7 +240,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	}
 	opts.Jobs.Defaults()
 
-	report, err := Plan(ctx, p, g, l, opts.Backend)
+	report, err := Plan(ctx, p, g, st, opts.Backend)
 	if err != nil || len(report.Cases) == 0 {
 		return report, err
 	}
@@ -250,7 +250,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		return nil, fmt.Errorf("tests are routed to %q, which is not a judge this orc has loaded", report.Judge)
 	}
 
-	r := &runner{p: p, g: g, l: l, opts: opts, judge: j, judgeName: report.Judge, stored: map[string]string{}}
+	r := &runner{p: p, g: g, st: st, opts: opts, judge: j, judgeName: report.Judge, stored: map[string]string{}}
 
 	// Submit every case due, so the judge can work on them together.
 	for i := range report.Cases {
@@ -260,7 +260,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		}
 
 		if err := r.submit(ctx, c); err != nil {
-			_ = lock.Write(p.Root, l)
+			_ = st.Save(ctx)
 			return report, fmt.Errorf("%s on %s: %w", c.Test, c.Output, err)
 		}
 	}
@@ -273,7 +273,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		}
 
 		if err := r.wait(ctx, c); err != nil {
-			_ = lock.Write(p.Root, l)
+			_ = st.Save(ctx)
 			return report, fmt.Errorf("%s on %s: %w", c.Test, c.Output, err)
 		}
 	}
@@ -284,13 +284,13 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	for _, c := range report.Cases {
 		keep[c.Key] = c.Status != StandIn
 	}
-	for key := range l.Tests {
+	for key := range st.Tests {
 		if !keep[key] {
-			delete(l.Tests, key)
+			delete(st.Tests, key)
 		}
 	}
 
-	return report, lock.Write(p.Root, l)
+	return report, st.Save(ctx)
 }
 
 // Selects reports whether a selector matches a deliverable instance. Each key
@@ -313,7 +313,7 @@ func Selects(selector map[string]string, n *graph.Node) bool {
 type runner struct {
 	p         *project.Project
 	g         *graph.Graph
-	l         *lock.Lock
+	st        *state.State
 	opts      Options
 	judge     judge.Judge
 	judgeName string
@@ -324,7 +324,7 @@ type runner struct {
 }
 
 // submit sends a case to the judge. A verdict at once is recorded; a job is
-// recorded in the lock and left for wait.
+// recorded in the state and left for wait.
 func (r *runner) submit(ctx context.Context, c *Case) error {
 	if c.stale != nil && c.stale.Judge == r.judgeName {
 		_ = r.judge.Cancel(ctx, c.stale.Job.ID)
@@ -347,25 +347,25 @@ func (r *runner) submit(ctx context.Context, c *Case) error {
 
 	if sub.Verdict != nil {
 		r.record(c, *sub.Verdict)
-		return lock.Write(r.p.Root, r.l)
+		return r.st.Save(ctx)
 	}
 	if sub.Job == "" {
 		return fmt.Errorf("judge %s returned neither a verdict nor a job", r.judgeName)
 	}
 
 	c.Status, c.job = Resume, sub.Job
-	r.l.Tests[c.Key] = lock.TestResult{
+	r.st.Tests[c.Key] = state.TestResult{
 		Hash:  c.hash,
 		Judge: r.judgeName,
-		Job:   &lock.Job{ID: sub.Job, SubmittedAt: r.opts.Now().UTC().Format(time.RFC3339)},
+		Job:   &state.Job{ID: sub.Job, SubmittedAt: r.opts.Now().UTC().Format(time.RFC3339)},
 	}
 	r.opts.Progress(fmt.Sprintf("submitted %s on %s (job %s)", c.Test, c.Output, sub.Job))
 
-	return lock.Write(r.p.Root, r.l)
+	return r.st.Save(ctx)
 }
 
 // wait polls a case's job until it has a verdict. A job the judge says is
-// over leaves the lock, so the next run submits the case again; any other
+// over leaves the state, so the next run submits the case again; any other
 // failure keeps it recorded for the next run to resume.
 func (r *runner) wait(ctx context.Context, c *Case) error {
 	var verdict *judge.Verdict
@@ -391,8 +391,8 @@ func (r *runner) wait(ctx context.Context, c *Case) error {
 	})
 
 	if jobs.IsEnded(err) {
-		delete(r.l.Tests, c.Key)
-		if werr := lock.Write(r.p.Root, r.l); werr != nil {
+		delete(r.st.Tests, c.Key)
+		if werr := r.st.Save(ctx); werr != nil {
 			return errors.Join(err, werr)
 		}
 		return fmt.Errorf("%w (job %s ended; the next run submits the case again)", err, c.job)
@@ -403,12 +403,12 @@ func (r *runner) wait(ctx context.Context, c *Case) error {
 
 	r.record(c, *verdict)
 
-	return lock.Write(r.p.Root, r.l)
+	return r.st.Save(ctx)
 }
 
 func (r *runner) record(c *Case, v judge.Verdict) {
 	c.Status = Judged
-	c.Result = lock.TestResult{
+	c.Result = state.TestResult{
 		Hash:    c.hash,
 		Judge:   r.judgeName,
 		Pass:    v.Pass,
@@ -416,7 +416,7 @@ func (r *runner) record(c *Case, v judge.Verdict) {
 		Reasons: v.Reasons,
 		RanAt:   r.opts.Now().UTC().Format(time.RFC3339),
 	}
-	r.l.Tests[c.Key] = c.Result
+	r.st.Tests[c.Key] = c.Result
 
 	verdict := "fail"
 	if v.Pass {
@@ -494,7 +494,7 @@ func (r *runner) request(ctx context.Context, c *Case) (judge.Request, error) {
 	}
 
 	// A real judge gets only real files; the placeholder gets everything.
-	for _, ref := range r.l.Nodes[n.ID].Outputs {
+	for _, ref := range r.st.Nodes[n.ID].Outputs {
 		data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
 		if err != nil {
 			return req, err

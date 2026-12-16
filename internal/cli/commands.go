@@ -135,7 +135,7 @@ func newPlanCmd() *cobra.Command {
 				return err
 			}
 
-			plan.Compute(w.Graph, w.Lock).Render(cmd.OutOrStdout())
+			plan.Compute(w.Graph, w.State).Render(cmd.OutOrStdout())
 
 			return nil
 		},
@@ -159,9 +159,9 @@ func newBuildCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, g, l := w.Project, w.Graph, w.Lock
+			p, g, l, st := w.Project, w.Graph, w.Lock, w.State
 
-			pl := plan.Compute(g, l)
+			pl := plan.Compute(g, st)
 			pl.Render(out)
 			if pl.Empty() {
 				return nil
@@ -172,7 +172,7 @@ func newBuildCmd() *cobra.Command {
 				return nil
 			}
 
-			store := backendFor(p)
+			store := w.Backend
 
 			providers, err := buildProviders(cmd, dir, p, store)
 			if err != nil {
@@ -185,7 +185,7 @@ func newBuildCmd() *cobra.Command {
 				Progress:  func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			}
 
-			result, err := build.Run(cmd.Context(), p, g, l, opts)
+			result, err := build.Run(cmd.Context(), p, g, l, st, opts)
 			if err != nil {
 				return err
 			}
@@ -279,7 +279,7 @@ func newLintCmd() *cobra.Command {
 				return err
 			}
 
-			report, err := lint.Run(cmd.Context(), w.Project, w.Graph, w.Lock, backendFor(w.Project))
+			report, err := lint.Run(cmd.Context(), w.Project, w.Graph, w.State, w.Backend)
 			if err != nil {
 				return err
 			}
@@ -331,9 +331,9 @@ func newTestCmd() *cobra.Command {
 				return err
 			}
 			p := w.Project
-			store := backendFor(p)
+			store := w.Backend
 
-			plan, err := testrun.Plan(cmd.Context(), p, w.Graph, w.Lock, store)
+			plan, err := testrun.Plan(cmd.Context(), p, w.Graph, w.State, store)
 			if err != nil {
 				return err
 			}
@@ -361,7 +361,7 @@ func newTestCmd() *cobra.Command {
 				return err
 			}
 
-			report, err := testrun.Run(cmd.Context(), p, w.Graph, w.Lock, testrun.Options{
+			report, err := testrun.Run(cmd.Context(), p, w.Graph, w.State, testrun.Options{
 				Backend:  store,
 				Judges:   judges,
 				Progress: func(line string) { fmt.Fprintf(out, "  %s\n", line) },
@@ -388,7 +388,7 @@ func newTestCmd() *cobra.Command {
 			if standIns > 0 {
 				fmt.Fprintf(out, ", %d skipped as placeholder stand-ins", standIns)
 			}
-			fmt.Fprintf(out, ". Judged %d, reused %d from orc.lock.\n", judged, passed+failed-judged)
+			fmt.Fprintf(out, ". Judged %d, reused %d from the state.\n", judged, passed+failed-judged)
 			if unbuilt > 0 {
 				fmt.Fprintln(out, "Run orc build first: a test judges the current build of each output.")
 			}
@@ -420,12 +420,6 @@ func describeCase(c testrun.Case) string {
 	}
 
 	return ""
-}
-
-func backendFor(p *project.Project) backend.Backend {
-	// Backend plugins arrive with the plugin protocol; validate already
-	// accepts them, and until then everything is stored locally.
-	return backend.NewLocal(p.Root)
 }
 
 // confirm asks a question and accepts only "yes".

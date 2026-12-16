@@ -169,11 +169,11 @@ them. `files` describes each of them with its `size` and `media_type`, which upl
 before the content is sent. The media type comes from the local file's extension, or else from
 the content's first bytes. Entities also carry `entity_type`, `prompt` and `palette`; copy carries `text`.
 
-`orc` records a submitted job in the lock (`"job": { "id", "submitted_at" }`) before polling, so a
+`orc` records a submitted job in the state (`"job": { "id", "submitted_at" }`) before polling, so a
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
 lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
 submits a new one. A poll error coded `rejected`, `invalid_input` or `not_found` means the job is over
-without outputs (refused, failed or unknown to the provider): `orc` removes it from the lock, so the
+without outputs (refused, failed or unknown to the provider): `orc` removes it from the state, so the
 next build submits it again. Any other poll error keeps the job recorded, for the next build to resume. Polls start two seconds apart and double up to fifteen, unless the plugin
 returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
 Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
@@ -190,13 +190,13 @@ needs must be in the job ID or with the service the plugin calls.
 | `judge_cancel` | job | `{}` |
 
 Judging is a job, like generation: a model call that takes time and money. `orc test` submits
-every case it has to judge, records each job in the lock, and then polls them, so an interrupted run
+every case it has to judge, records each job in the state, and then polls them, so an interrupted run
 resumes its jobs instead of paying for them twice, and a service can work on many cases at once.
 Before judging with a plugin, `orc test` says how many cases it will send and asks; `-y` skips the
 question.
 
 A case is one test applied to one built deliverable its selector matches. The engine keeps each
-verdict in the lock under a hash of the test, the output and the judge, and judges a case again only
+verdict in the state under a hash of the test, the output and the judge, and judges a case again only
 when one of them changes. The test's own `hash` changes when its type, assertion or entity changes,
 so a judge that keeps its own copy of a test, such as a scoring rule, knows when to update it. The
 target's spec lets a judge check what lint cannot, such as whether text and logos sit inside the safe
@@ -246,7 +246,10 @@ to send and fetch them, and `orc` streams the data itself:
 | `backend_put_url` | ref, size, media type | `{ "url", "method", "headers" }` for an upload `orc` performs |
 | `backend_get_url` | ref | `{ "url", "headers" }` for a download `orc` performs |
 
-The local backend is built into `orc`.
+The local backend is built into `orc`. The state, which records what each output was built from,
+is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
+Blob, Postgres, Kubernetes or HTTP), never in a plugin, because a store that loses or tears a
+write loses what everyone built.
 
 ## Host functions
 

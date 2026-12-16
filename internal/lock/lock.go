@@ -1,11 +1,10 @@
-// Package lock reads and writes orc.lock: what was built from what.
+// Package lock reads and writes orc.lock: what a project depends on.
 //
-// The lock records every node's hash. For outputs it also records the plugin
-// that built them and the stored files they produced. It also records the
-// release of target specs the build used, and the result of every test case,
-// so a test reruns only when what it judges changed. It lives in the
-// project's repo, next to project.yaml, and is the source of truth for what
-// is up to date.
+// The lock records every installed plugin with the permissions the user
+// approved, and the release of target specs the project uses. It lives in
+// the project's repo, next to project.yaml, so everyone builds with the same
+// plugins and specs. What was built is not here: that is the state, which
+// lives in the backend (see package state).
 package lock
 
 import (
@@ -22,35 +21,26 @@ import (
 // FileName is the lock's name inside a project directory.
 const FileName = "orc.lock"
 
-// FormatVersion is the lock format this engine writes.
-const FormatVersion = 1
+// FormatVersion is the lock format this engine writes. Format 1 also held
+// the build records that now live in the state.
+const FormatVersion = 2
 
 // Lock is the decoded lock file.
 type Lock struct {
 	Version int               `json:"version"`
 	Plugins map[string]Plugin `json:"plugins,omitempty"`
 	Targets *targets.Pin      `json:"targets,omitempty"`
-	Nodes   map[string]Entry  `json:"nodes"`
 
-	// Tests maps a test case, test.<name>/<output ID>, to its last result.
-	Tests map[string]TestResult `json:"tests,omitempty"`
+	// Legacy holds the build records of a format 1 lock until they move to
+	// the state. Write keeps them, in format 1, while they are here.
+	Legacy *Legacy `json:"-"`
 }
 
-// TestResult is one test case's verdict.
-type TestResult struct {
-	// Hash covers the test, the output it judged and the judge, so the
-	// result is reused until one of them changes.
-	Hash string `json:"hash"`
-
-	Judge   string   `json:"judge"`
-	Pass    bool     `json:"pass"`
-	Score   *float64 `json:"score,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
-	RanAt   string   `json:"ran_at,omitempty"`
-
-	// Job is a judgment submitted but not yet answered. The next run
-	// resumes it instead of submitting again; Pass means nothing until then.
-	Job *Job `json:"job,omitempty"`
+// Legacy is what a format 1 lock recorded about builds, kept as the state's
+// JSON so it moves over unchanged.
+type Legacy struct {
+	Nodes json.RawMessage `json:"nodes,omitempty"`
+	Tests json.RawMessage `json:"tests,omitempty"`
 }
 
 // Plugin records an installed plugin and what the user approved for it.
@@ -82,30 +72,9 @@ type Credential struct {
 	Prefix      string `json:"prefix,omitempty"`
 }
 
-// Entry is one node's record.
-type Entry struct {
-	Hash string `json:"hash"`
-
-	// Outputs are backend references to what the node produced.
-	Outputs []string `json:"outputs,omitempty"`
-
-	Plugin  string `json:"plugin,omitempty"`
-	BuiltAt string `json:"built_at,omitempty"`
-
-	// Job is a generation submitted but not yet collected. The next build
-	// resumes it instead of submitting again.
-	Job *Job `json:"job,omitempty"`
-}
-
-// Job is a provider or judge job in flight.
-type Job struct {
-	ID          string `json:"id"`
-	SubmittedAt string `json:"submitted_at"`
-}
-
 // New returns an empty lock.
 func New() *Lock {
-	return &Lock{Version: FormatVersion, Plugins: map[string]Plugin{}, Nodes: map[string]Entry{}, Tests: map[string]TestResult{}}
+	return &Lock{Version: FormatVersion, Plugins: map[string]Plugin{}}
 }
 
 // Path is the lock's path inside a project directory.
@@ -128,18 +97,23 @@ func Read(root string) (*Lock, error) {
 		return nil, fmt.Errorf("%s is not valid: %w", FileName, err)
 	}
 
-	if l.Version != FormatVersion {
+	switch l.Version {
+	case FormatVersion:
+	case 1:
+		var legacy Legacy
+		if err := json.Unmarshal(data, &legacy); err != nil {
+			return nil, fmt.Errorf("%s is not valid: %w", FileName, err)
+		}
+		if len(legacy.Nodes) > 0 || len(legacy.Tests) > 0 {
+			l.Legacy = &legacy
+		}
+		l.Version = FormatVersion
+	default:
 		return nil, fmt.Errorf("%s has format version %d; this orc reads %d", FileName, l.Version, FormatVersion)
 	}
 
-	if l.Nodes == nil {
-		l.Nodes = map[string]Entry{}
-	}
 	if l.Plugins == nil {
 		l.Plugins = map[string]Plugin{}
-	}
-	if l.Tests == nil {
-		l.Tests = map[string]TestResult{}
 	}
 
 	return l, nil
@@ -147,7 +121,16 @@ func Read(root string) (*Lock, error) {
 
 // Write saves the lock in root, replacing the file atomically.
 func Write(root string, l *Lock) error {
-	data, err := json.MarshalIndent(l, "", "  ")
+	var doc any = l
+	if l.Legacy != nil {
+		doc = struct {
+			*Lock
+			Version int `json:"version"`
+			*Legacy
+		}{l, 1, l.Legacy}
+	}
+
+	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}

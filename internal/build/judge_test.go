@@ -10,7 +10,6 @@ import (
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/testrun"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -88,7 +87,7 @@ func judgeWith(t *testing.T, root string, fake *fakeJudge, timeout time.Duration
 	t.Helper()
 
 	w := open(t, root)
-	return testrun.Run(context.Background(), w.Project, w.Graph, w.Lock, testrun.Options{
+	return testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{
 		Backend: backend.NewLocal(root),
 		Judges:  map[string]judge.Judge{"fake": fake},
 		Jobs:    jobs.Options{PollInterval: time.Millisecond, Timeout: timeout},
@@ -101,7 +100,7 @@ func TestRealJudgesSkipStandInsAndGetTheCase(t *testing.T) {
 	buildAll(t, root)
 
 	w := open(t, root)
-	plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.Lock, backend.NewLocal(root))
+	plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, backend.NewLocal(root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,13 +160,13 @@ func TestInterruptedTestRunResumesItsJobs(t *testing.T) {
 	buildAll(t, root)
 
 	// The judge never finishes: the run gives up, and every job stays in the
-	// lock.
+	// state.
 	fake := &fakeJudge{}
 	if _, err := judgeWith(t, root, fake, 20*time.Millisecond); err == nil || !strings.Contains(err.Error(), "next run resumes it") {
 		t.Fatalf("want a timeout that keeps the jobs, got %v", err)
 	}
 
-	l, _ := lock.Read(root)
+	l := readState(t, root)
 	jobsRecorded := 0
 	for _, result := range l.Tests {
 		if result.Job != nil {
@@ -191,7 +190,7 @@ func TestInterruptedTestRunResumesItsJobs(t *testing.T) {
 		t.Errorf("passed = %d, want 12", passed)
 	}
 
-	l, _ = lock.Read(root)
+	l = readState(t, root)
 	for key, result := range l.Tests {
 		if result.Job != nil {
 			t.Errorf("%s still has a job after its verdict", key)
@@ -235,8 +234,8 @@ func TestEndedJudgeJobIsSubmittedAgain(t *testing.T) {
 		t.Fatalf("want the ended job reported, got %v", err)
 	}
 
-	l, _ := lock.Read(root)
+	l := readState(t, root)
 	if len(l.Tests) != 11 {
-		t.Errorf("lock holds %d cases, want the other 11 jobs", len(l.Tests))
+		t.Errorf("the state holds %d cases, want the other 11 jobs", len(l.Tests))
 	}
 }

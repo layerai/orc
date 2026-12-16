@@ -21,10 +21,10 @@ import (
 	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/graph"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/media"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -43,8 +43,8 @@ type Report struct {
 }
 
 // Run lints every deliverable of a project.
-func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, store backend.Backend) (*Report, error) {
-	r := &linter{p: p, g: g, l: l, store: store, report: &Report{}, seen: map[string]bool{}}
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend) (*Report, error) {
+	r := &linter{p: p, g: g, st: st, store: store, report: &Report{}, seen: map[string]bool{}}
 
 	r.unverified()
 
@@ -71,7 +71,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 type linter struct {
 	p      *project.Project
 	g      *graph.Graph
-	l      *lock.Lock
+	st     *state.State
 	store  backend.Backend
 	report *Report
 
@@ -147,7 +147,7 @@ func (r *linter) text(n *graph.Node, t *targets.Spec) {
 // files checks what the deliverable's last build produced, when that build
 // is up to date.
 func (r *linter) files(ctx context.Context, n *graph.Node, t *targets.Spec) error {
-	entry, ok := r.l.Nodes[n.ID]
+	entry, ok := r.st.Nodes[n.ID]
 	if !ok || entry.Hash != n.Hash {
 		r.report.Unbuilt = append(r.report.Unbuilt, n.ID)
 		return nil

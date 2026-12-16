@@ -1,6 +1,8 @@
 package project_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -139,5 +141,48 @@ targets: { source: layerai, version: latest }
 		if !strings.Contains(diags.String(), want) {
 			t.Errorf("diagnostics do not mention %q:\n%s", want, diags)
 		}
+	}
+}
+
+func TestStateSettings(t *testing.T) {
+	header, err := os.ReadFile(filepath.Join(testutil.Frostfall(t), "project.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]struct {
+		state, wantError, wantWarning string
+	}{
+		"default":          {"", "", ""},
+		"bare type":        {"state: local\n", "", ""},
+		"local with path":  {"state: {type: local, path: build/state.json}\n", "", ""},
+		"unknown type":     {"state: {type: dynamo}\n", `type "dynamo" is not a state store (known: azurerm, gcs, http, kubernetes, local, pg, s3)`, ""},
+		"unknown field":    {"state: {type: s3, bucket: b, key: k, secret_key: x}\n", `state: unknown field "secret_key"`, ""},
+		"missing field":    {"state: {type: gcs, key: k}\n", "state: bucket is required", ""},
+		"password in repo": {"state: {type: pg, key: k, conn_str: \"postgres://u:pw@db/orc\"}\n", "conn_str must not hold a password", ""},
+		"shared state, local outputs": {
+			"state: {type: s3, bucket: b, key: k}\n", "",
+			"the state is shared through s3, but outputs stay in the local backend",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := testutil.Frostfall(t)
+			testutil.Write(t, root, "project.yaml", string(header)+tc.state)
+
+			_, diags := project.Load(root)
+			got := diags.String()
+
+			if tc.wantError == "" && diags.HasErrors() {
+				t.Fatalf("unexpected errors:\n%s", got)
+			}
+			if tc.wantError != "" && (!diags.HasErrors() || !strings.Contains(got, tc.wantError)) {
+				t.Errorf("diagnostics do not report %q:\n%s", tc.wantError, got)
+			}
+			if tc.wantWarning != "" && !strings.Contains(got, tc.wantWarning) {
+				t.Errorf("diagnostics do not warn %q:\n%s", tc.wantWarning, got)
+			}
+		})
 	}
 }
