@@ -117,6 +117,11 @@ permissions, and `orc` enforces them on every call. A plugin never sees a creden
 to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` or
 `~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
 
+Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
+`orc.lock`, and polls until it is done, so an interrupted build resumes its jobs instead of paying
+for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk); a complete example is
+[`testdata/plugins/testprovider`](testdata/plugins/testprovider).
+
 ## What works and what is next
 
 | Area | State |
@@ -126,7 +131,9 @@ to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` o
 | `plan`, `build`, `orc.lock`, local backend | Works |
 | `placeholder` provider | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
-| Building with plugin providers | Next |
+| Building with plugin providers: jobs, polling, resume after an interruption | Works |
+| Go SDK for plugins (`sdk/`) | Works |
+| The Layer plugin (`orc-plugin-layer`) | Next |
 | Publishers, judges, feeds, results, targets and backend plugins | Planned |
 | Target specs from `orc-targets`, conforming deliverables to them | Planned |
 | Running tests and lint | Planned |

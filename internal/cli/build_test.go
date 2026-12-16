@@ -1,0 +1,107 @@
+package cli
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/testutil"
+)
+
+// providerProject is a small project whose assets are built by the SDK test
+// provider, served media by a local server.
+func providerProject(t *testing.T) (string, *httptest.Server) {
+	t.Helper()
+	t.Setenv("ORC_CACHE_DIR", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		fmt.Fprintf(w, "generated for %s", r.URL.Query().Get("node"))
+	}))
+	t.Cleanup(server.Close)
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "plugins"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "plugins", "testprovider.wasm"), testutil.TestProvider(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	testutil.Write(t, root, "project.yaml", fmt.Sprintf(`version: orc/v1
+kind: Project
+name: provider-test
+plugins:
+  gen: { path: plugins/testprovider.wasm, config: { endpoint: %q, delay_ms: 30 } }
+routes:
+  build:
+    "test.*": gen
+locales: [en]
+`, server.URL))
+
+	testutil.Write(t, root, "assets.yaml", `version: orc/v1
+kind: Asset
+name: sketch
+recipe: test.sync
+---
+version: orc/v1
+kind: Asset
+name: render
+recipe: test.async
+from: asset.sketch
+`)
+
+	testutil.Write(t, root, "deliverables.yaml", `version: orc/v1
+kind: Deliverable
+name: poster
+from: asset.render
+target: meta.feed
+`)
+
+	return root, server
+}
+
+func TestBuildWithAPluginProvider(t *testing.T) {
+	root, _ := providerProject(t)
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	out, stderr, err := run(t, "", "build", "--yes", root)
+	if err != nil {
+		t.Fatalf("build: %v\n%s%s", err, out, stderr)
+	}
+	if !strings.Contains(out, "submitted asset.render (job ") || !strings.Contains(out, "Build complete: 3 built") {
+		t.Errorf("build output:\n%s", out)
+	}
+	if !strings.Contains(stderr, "[gen] info: submitted asset.render") {
+		t.Errorf("the plugin's log line is missing:\n%s", stderr)
+	}
+
+	// Both outputs are in the store, with what the provider generated.
+	l, _ := lock.Read(root)
+	store := backend.NewLocal(root)
+	for node, want := range map[string]string{"asset.sketch": "generated for asset.sketch", "asset.render": "generated for asset.render"} {
+		entry := l.Nodes[node]
+		if entry.Job != nil || len(entry.Outputs) != 1 || entry.Plugin != "gen" {
+			t.Fatalf("%s entry = %+v", node, entry)
+		}
+
+		path, _ := store.Path(entry.Outputs[0])
+		if content, _ := os.ReadFile(path); string(content) != want {
+			t.Errorf("%s stored %q, want %q", node, content, want)
+		}
+	}
+
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "No changes. 3 outputs up to date.") {
+		t.Errorf("plan after build:\n%s", out)
+	}
+}

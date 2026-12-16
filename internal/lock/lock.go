@@ -66,6 +66,16 @@ type Entry struct {
 
 	Plugin  string `json:"plugin,omitempty"`
 	BuiltAt string `json:"built_at,omitempty"`
+
+	// Job is a generation submitted but not yet collected. The next build
+	// resumes it instead of submitting again.
+	Job *Job `json:"job,omitempty"`
+}
+
+// Job is a provider job in flight.
+type Job struct {
+	ID          string `json:"id"`
+	SubmittedAt string `json:"submitted_at"`
 }
 
 // New returns an empty lock.

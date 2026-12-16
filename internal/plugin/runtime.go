@@ -78,6 +78,7 @@ type Options struct {
 type Plugin struct {
 	name     string
 	compiled *extism.CompiledPlugin
+	host     *hostFunctions
 }
 
 // Load compiles a plugin, or reads it from the compilation cache.
@@ -115,7 +116,7 @@ func (r *Runtime) Load(ctx context.Context, wasm []byte, opts Options, host *Hos
 		return nil, fmt.Errorf("loading plugin %s: %w", opts.Name, err)
 	}
 
-	return &Plugin{name: opts.Name, compiled: compiled}, nil
+	return &Plugin{name: opts.Name, compiled: compiled, host: h}, nil
 }
 
 // Close releases the compiled plugin.

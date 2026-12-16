@@ -57,7 +57,7 @@ func buildAll(t *testing.T, root string) *build.Result {
 
 	result, err := build.Run(context.Background(), p, g, l, build.Options{
 		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 		Now:       func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -188,9 +188,9 @@ axes:
 
 	_, err := build.Run(context.Background(), p, g, l, build.Options{
 		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 	})
-	if err == nil || !strings.Contains(err.Error(), `routed to plugin "layer"`) {
+	if err == nil || !strings.Contains(err.Error(), `routed to "layer", which is not a loaded provider`) {
 		t.Fatalf("expected a refusal naming the layer plugin, got %v", err)
 	}
 

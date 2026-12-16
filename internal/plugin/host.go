@@ -151,6 +151,12 @@ func (h *hostFunctions) storeFetch(ctx context.Context, input []byte) any {
 		return storeFetchResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
 	}
 
+	return h.fetchToStore(ctx, req)
+}
+
+// fetchToStore downloads a URL into the backend under the plugin's approved
+// hosts and credentials.
+func (h *hostFunctions) fetchToStore(ctx context.Context, req storeFetchRequest) storeFetchResponse {
 	resp, herr := h.do(ctx, http.MethodGet, req.URL, req.Headers, req.Credential, nil)
 	if herr != nil {
 		return storeFetchResponse{Error: herr}
