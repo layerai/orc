@@ -159,10 +159,13 @@ through unchanged; reshaping video and audio is work for a provider recipe.
 - the copy each `text` field ships with: past the `hard` limit is an error, past the `truncates`
   limit a warning that shows where the cut falls. A target can count full-width characters as two,
   as TikTok does, and a field ships only to the targets that have it;
-- the files of its current build: media kind, size, aspect ratio and file size;
+- the files of its current build: media kind, size, aspect ratio, file size, and the duration of
+  video and audio. orc reads durations from MP4 and WAV files in pure Go; a file whose length
+  it cannot read exactly is not checked;
 - unverified specs, as warnings.
 
-Durations and safe zones are not checked yet. Placeholder stand-ins are skipped.
+Safe zones are not checked: that needs to know where text sits in a frame, which is a judge's job.
+Placeholder stand-ins are skipped.
 
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The plugin `routes.judge` names gives each
@@ -184,7 +187,8 @@ or the judge changes.
 | Publishers, judges, feeds, results, targets and backend plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
-| Lint of video durations and safe zones | Planned |
+| Lint of video and audio durations | Works |
+| Safe zones, checked by a judge | Planned |
 | Feed snapshots and change policies | Planned |
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Works |
