@@ -1,0 +1,330 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	extism "github.com/extism/go-sdk"
+)
+
+// MaxHTTPResponseBytes caps a response orc_http returns into plugin memory.
+// Larger content belongs in the store, through orc_store_fetch.
+const MaxHTTPResponseBytes = 8 << 20
+
+// ---- Wire types ----
+
+// httpRequest is orc_http's input.
+type httpRequest struct {
+	Method  string            `json:"method"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
+
+	// Body is sent as is; BodyRef streams a stored output as the body instead.
+	Body    []byte `json:"body,omitempty"`
+	BodyRef string `json:"body_ref,omitempty"`
+
+	// Credential names an approved credential the host adds as a header.
+	Credential string `json:"credential,omitempty"`
+}
+
+// httpResponse is orc_http's output.
+type httpResponse struct {
+	Status  int               `json:"status,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    []byte            `json:"body,omitempty"`
+	Error   *Error            `json:"error,omitempty"`
+}
+
+// storeFetchRequest is orc_store_fetch's input.
+type storeFetchRequest struct {
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Credential string            `json:"credential,omitempty"`
+}
+
+// storeFetchResponse is orc_store_fetch's output.
+type storeFetchResponse struct {
+	Ref       string `json:"ref,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	Error     *Error `json:"error,omitempty"`
+}
+
+// logRequest is orc_log's input.
+type logRequest struct {
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
+
+// ---- Registration ----
+
+// hostFunctions serves one plugin's host calls under its approved permissions.
+// A failure is returned to the plugin as a JSON error, never as a trap, so the
+// plugin can decide what to do about it.
+type hostFunctions struct {
+	name        string
+	permissions Permissions
+	host        *Host
+}
+
+func (h *hostFunctions) functions() []extism.HostFunction {
+	ptr := []extism.ValueType{extism.ValueTypePTR}
+
+	return []extism.HostFunction{
+		extism.NewHostFunctionWithStack("orc_http", h.jsonCall(h.http), ptr, ptr),
+		extism.NewHostFunctionWithStack("orc_store_fetch", h.jsonCall(h.storeFetch), ptr, ptr),
+		extism.NewHostFunctionWithStack("orc_log", h.log, ptr, nil),
+	}
+}
+
+// jsonCall adapts a JSON-in, JSON-out handler to Extism's calling convention.
+func (h *hostFunctions) jsonCall(handle func(ctx context.Context, input []byte) any) extism.HostFunctionStackCallback {
+	return func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+		input, err := p.ReadBytes(stack[0])
+
+		var result any
+		if err != nil {
+			result = httpResponse{Error: &Error{Code: CodeInvalidInput, Message: "reading the request: " + err.Error()}}
+		} else {
+			result = handle(ctx, input)
+		}
+
+		out, _ := json.Marshal(result)
+		offset, err := p.WriteBytes(out)
+		if err != nil {
+			offset = 0
+		}
+		stack[0] = offset
+	}
+}
+
+// ---- orc_http ----
+
+func (h *hostFunctions) http(ctx context.Context, input []byte) any {
+	var req httpRequest
+	if err := json.Unmarshal(input, &req); err != nil {
+		return httpResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
+	}
+
+	var body io.Reader
+	switch {
+	case req.BodyRef != "":
+		stored, err := h.host.Backend.Get(ctx, req.BodyRef)
+		if err != nil {
+			return httpResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("body_ref %s: %v", req.BodyRef, err)}}
+		}
+		defer func() { _ = stored.Close() }()
+		body = stored
+	case len(req.Body) > 0:
+		body = bytes.NewReader(req.Body)
+	}
+
+	resp, herr := h.do(ctx, req.Method, req.URL, req.Headers, req.Credential, body)
+	if herr != nil {
+		return httpResponse{Error: herr}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	content, err := io.ReadAll(io.LimitReader(resp.Body, MaxHTTPResponseBytes+1))
+	if err != nil {
+		return httpResponse{Error: &Error{Code: CodeUnavailable, Message: err.Error(), Retryable: true}}
+	}
+	if len(content) > MaxHTTPResponseBytes {
+		return httpResponse{Error: &Error{Code: CodeTooLarge, Message: fmt.Sprintf("the response is over %d bytes; use orc_store_fetch for large content", MaxHTTPResponseBytes)}}
+	}
+
+	return httpResponse{Status: resp.StatusCode, Headers: flatten(resp.Header), Body: content}
+}
+
+// ---- orc_store_fetch ----
+
+func (h *hostFunctions) storeFetch(ctx context.Context, input []byte) any {
+	var req storeFetchRequest
+	if err := json.Unmarshal(input, &req); err != nil {
+		return storeFetchResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
+	}
+
+	return h.fetchToStore(ctx, req)
+}
+
+// fetchToStore downloads a URL into the backend under the plugin's approved
+// hosts and credentials.
+func (h *hostFunctions) fetchToStore(ctx context.Context, req storeFetchRequest) storeFetchResponse {
+	resp, herr := h.do(ctx, http.MethodGet, req.URL, req.Headers, req.Credential, nil)
+	if herr != nil {
+		return storeFetchResponse{Error: herr}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return storeFetchResponse{Error: statusError(resp.StatusCode)}
+	}
+
+	counted := &countingReader{r: resp.Body}
+	ref, err := h.host.Backend.Put(ctx, counted)
+	if err != nil {
+		return storeFetchResponse{Error: &Error{Code: CodeUnavailable, Message: "storing the download: " + err.Error(), Retryable: true}}
+	}
+
+	return storeFetchResponse{Ref: ref, Size: counted.n, MediaType: resp.Header.Get("Content-Type")}
+}
+
+// ---- orc_log ----
+
+func (h *hostFunctions) log(_ context.Context, p *extism.CurrentPlugin, stack []uint64) {
+	input, err := p.ReadBytes(stack[0])
+	if err != nil || h.host.Log == nil {
+		return
+	}
+
+	var line logRequest
+	if json.Unmarshal(input, &line) != nil {
+		return
+	}
+
+	level := line.Level
+	if level == "" {
+		level = "info"
+	}
+
+	fmt.Fprintf(h.host.Log, "[%s] %s: %s\n", h.name, level, strings.TrimRight(line.Message, "\n"))
+}
+
+// ---- Requests ----
+
+// do makes a request after checking the URL's host against the approved
+// hosts, and adds the named credential. Redirects are checked the same way.
+func (h *hostFunctions) do(ctx context.Context, method, rawURL string, headers map[string]string, credential string, body io.Reader) (*http.Response, *Error) {
+	target, err := url.Parse(rawURL)
+	if err != nil || (target.Scheme != "https" && target.Scheme != "http") {
+		return nil, &Error{Code: CodeInvalidInput, Message: fmt.Sprintf("%q is not an http(s) URL", rawURL)}
+	}
+
+	if !h.permissions.HostAllowed(target.Hostname()) {
+		return nil, &Error{Code: CodeForbidden, Message: fmt.Sprintf("host %s is not among the hosts this plugin was approved for", target.Hostname())}
+	}
+
+	if method == "" {
+		method = http.MethodGet
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
+	if err != nil {
+		return nil, &Error{Code: CodeInvalidInput, Message: err.Error()}
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+
+	if credential != "" {
+		if herr := h.addCredential(req, credential); herr != nil {
+			return nil, herr
+		}
+	}
+
+	resp, err := h.client().Do(req)
+	if err != nil {
+		var forbidden *Error
+		if errors.As(err, &forbidden) {
+			return nil, forbidden
+		}
+		return nil, &Error{Code: CodeUnavailable, Message: err.Error(), Retryable: true}
+	}
+
+	return resp, nil
+}
+
+func (h *hostFunctions) addCredential(req *http.Request, name string) *Error {
+	credential, ok := h.permissions.Credential(name)
+	if !ok {
+		return &Error{Code: CodeForbidden, Message: fmt.Sprintf("credential %q is not among the credentials this plugin was approved for", name)}
+	}
+
+	if h.host.Credentials == nil {
+		return &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not available", name)}
+	}
+
+	secret, found, err := h.host.Credentials.Lookup(name)
+	if err != nil {
+		return &Error{Code: CodeInternal, Message: err.Error()}
+	}
+	if !found {
+		return &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not set: %s", name, h.host.Credentials.Hint(name))}
+	}
+
+	header, value := credential.HeaderValue(secret)
+	req.Header.Set(header, value)
+
+	return nil
+}
+
+// client returns the host's HTTP client with a redirect policy that keeps
+// every hop inside the approved hosts.
+func (h *hostFunctions) client() *http.Client {
+	base := h.host.HTTP
+	if base == nil {
+		base = http.DefaultClient
+	}
+
+	client := *base
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		if !h.permissions.HostAllowed(req.URL.Hostname()) {
+			return &Error{Code: CodeForbidden, Message: fmt.Sprintf("a redirect to %s left the hosts this plugin was approved for", req.URL.Hostname())}
+		}
+		return nil
+	}
+
+	return &client
+}
+
+// ---- Helpers ----
+
+func statusError(status int) *Error {
+	e := &Error{Code: CodeUnavailable, Message: fmt.Sprintf("the server returned %d", status)}
+
+	switch {
+	case status == http.StatusUnauthorized:
+		e.Code = CodeUnauthorized
+	case status == http.StatusForbidden:
+		e.Code = CodeForbidden
+	case status == http.StatusNotFound:
+		e.Code = CodeNotFound
+	case status == http.StatusTooManyRequests:
+		e.Code, e.Retryable = CodeRateLimited, true
+	case status >= 500:
+		e.Retryable = true
+	}
+
+	return e
+}
+
+func flatten(header http.Header) map[string]string {
+	out := make(map[string]string, len(header))
+	for key, values := range header {
+		out[strings.ToLower(key)] = strings.Join(values, ", ")
+	}
+
+	return out
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+
+	return n, err
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/layout"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
@@ -60,7 +61,7 @@ func buildAll(t *testing.T, root string) *build.Result {
 
 	result, err := build.Run(context.Background(), p, g, l, build.Options{
 		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 		Now:       func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -193,13 +194,61 @@ targets: { version: 0.1.0 }
 
 	_, err := build.Run(context.Background(), p, g, l, build.Options{
 		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
 	})
-	if err == nil || !strings.Contains(err.Error(), `routed to plugin "layer"`) {
+	if err == nil || !strings.Contains(err.Error(), `routed to "layer", which is not a loaded provider`) {
 		t.Fatalf("expected a refusal naming the layer plugin, got %v", err)
 	}
 
 	if after, _ := lock.Read(root); len(after.Nodes) != 0 {
 		t.Errorf("a refused build wrote %d lock entries", len(after.Nodes))
+	}
+}
+
+func TestRewritingFilesLeavesEveryOutputFresh(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	steps := []struct {
+		name string
+		run  func(string) (*layout.Changes, error)
+	}{
+		{"fmt", layout.Format},
+		{"split", layout.Split},
+		{"merge", layout.Merge},
+	}
+
+	// The example has a comment-free layout; reorder keys and add comments so
+	// every step has something to rewrite.
+	testutil.Write(t, root, "entities/yeti.yaml", `# The mascot.
+name: yeti
+version: orc/v1
+prompt: a white yeti with two curled horns # keep the horns
+type: character
+kind: Entity
+refs:
+  front: refs/yeti_front.png
+  back: refs/yeti_back.png
+---
+`)
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("reordering keys and adding comments made outputs stale: %v", rebuilt(p))
+	}
+
+	for _, step := range steps {
+		changes, err := step.run(root)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if changes.Empty() {
+			t.Fatalf("%s changed nothing; the test no longer covers it", step.name)
+		}
+		if err := changes.Apply(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+
+		if p := planFor(t, root); !p.Empty() || p.Unchanged != 29 {
+			t.Fatalf("after %s, %d outputs are stale: %v", step.name, len(p.Changes), rebuilt(p))
+		}
 	}
 }

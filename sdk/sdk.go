@@ -1,0 +1,194 @@
+// Package sdk is the Go SDK for writing ORC plugins.
+//
+// A plugin registers what it is and the handlers for the plugin types it
+// implements; the SDK exports the functions orc calls, converts JSON, and
+// reports errors in the protocol's format. Build a plugin with:
+//
+//	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o plugin.wasm .
+//
+// A minimal provider:
+//
+//	func init() {
+//		sdk.Register(sdk.Plugin{
+//			Description: sdk.Description{
+//				Name: "example", Version: "0.1.0", Types: []string{"provider"},
+//				Provider:    &sdk.ProviderInfo{Recipes: []string{"image.*"}},
+//				Permissions: sdk.Permissions{Hosts: []string{"api.example.com"}},
+//			},
+//			Provider: exampleProvider{},
+//		})
+//	}
+//
+//	func main() {}
+//
+// See docs/design/plugin-protocol.md in the orc repository.
+package sdk
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/extism/go-pdk"
+)
+
+// ProtocolVersion is the plugin protocol this SDK speaks.
+const ProtocolVersion = "orc-plugin/v1"
+
+// ---- Registration ----
+
+// Plugin is what a plugin registers: its description, and a handler for each
+// plugin type it implements.
+type Plugin struct {
+	Description Description
+	Provider    Provider
+}
+
+var registered *Plugin
+
+// Register sets the plugin's description and handlers. Call it once, from an
+// init function in package main.
+func Register(p Plugin) {
+	if p.Description.Protocol == "" {
+		p.Description.Protocol = ProtocolVersion
+	}
+
+	registered = &p
+}
+
+// ---- Description ----
+
+// Description is what the plugin tells orc about itself.
+type Description struct {
+	Protocol string   `json:"protocol"`
+	Name     string   `json:"name"`
+	Version  string   `json:"version"`
+	Types    []string `json:"types"`
+
+	Provider  *ProviderInfo  `json:"provider,omitempty"`
+	Publisher *PublisherInfo `json:"publisher,omitempty"`
+	Feed      *FeedInfo      `json:"feed,omitempty"`
+
+	Permissions Permissions `json:"permissions"`
+
+	// Config is a JSON Schema for the plugin's config block in project.yaml.
+	Config map[string]any `json:"config,omitempty"`
+}
+
+// ProviderInfo lists the recipe patterns a provider handles, like image.*.
+type ProviderInfo struct {
+	Recipes []string `json:"recipes"`
+}
+
+// PublisherInfo lists the target patterns a publisher ships to.
+type PublisherInfo struct {
+	Targets []string `json:"targets"`
+}
+
+// FeedInfo lists the URI schemes a feed plugin resolves.
+type FeedInfo struct {
+	Schemes []string `json:"schemes"`
+}
+
+// Permissions are the hosts the plugin calls and the credentials it needs.
+// The user approves them on orc init, and orc enforces them.
+type Permissions struct {
+	Hosts       []string     `json:"hosts,omitempty"`
+	Credentials []Credential `json:"credentials,omitempty"`
+}
+
+// Credential is a secret orc adds to the plugin's requests as a header. The
+// plugin names it in HTTPRequest.Credential and never sees it.
+type Credential struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+
+	// Header defaults to Authorization, with the value "Bearer <secret>".
+	Header string `json:"header,omitempty"`
+	Prefix string `json:"prefix,omitempty"`
+}
+
+// ---- Errors ----
+
+// Error codes, shared with orc.
+const (
+	CodeInvalidInput = "invalid_input"
+	CodeUnauthorized = "unauthorized"
+	CodeForbidden    = "forbidden"
+	CodeNotFound     = "not_found"
+	CodeRateLimited  = "rate_limited"
+	CodeUnavailable  = "unavailable"
+	CodeTimeout      = "timeout"
+	CodeRejected     = "rejected"
+	CodeTooLarge     = "too_large"
+	CodeInternal     = "internal"
+)
+
+// Error is an error orc understands. Return one from a handler to choose its
+// code and whether orc retries; any other error is reported as internal.
+type Error struct {
+	Code         string `json:"code"`
+	Message      string `json:"message"`
+	Retryable    bool   `json:"retryable,omitempty"`
+	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
+}
+
+func (e *Error) Error() string {
+	return e.Code + ": " + e.Message
+}
+
+// Errorf returns an Error with a code.
+func Errorf(code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// RetryableErrorf returns an Error orc retries, after retryAfterMS when set.
+func RetryableErrorf(code string, retryAfterMS int, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Retryable: true, RetryAfterMS: retryAfterMS}
+}
+
+// ---- Exports ----
+
+//go:wasmexport describe
+func describe() int32 {
+	if registered == nil {
+		return fail(Errorf(CodeInternal, "the plugin did not call sdk.Register"))
+	}
+
+	return output(registered.Description)
+}
+
+// handle decodes the input into In, runs fn, and writes its result.
+func handle[In, Out any](fn func(In) (Out, error)) int32 {
+	var in In
+	if err := pdk.InputJSON(&in); err != nil {
+		return fail(Errorf(CodeInvalidInput, "decoding the input: %v", err))
+	}
+
+	out, err := fn(in)
+	if err != nil {
+		return fail(err)
+	}
+
+	return output(out)
+}
+
+func output(v any) int32 {
+	if err := pdk.OutputJSON(v); err != nil {
+		return fail(Errorf(CodeInternal, "encoding the output: %v", err))
+	}
+
+	return 0
+}
+
+func fail(err error) int32 {
+	var e *Error
+	if !errors.As(err, &e) {
+		e = &Error{Code: CodeInternal, Message: err.Error()}
+	}
+
+	data, _ := json.Marshal(e)
+	pdk.SetErrorString(string(data))
+
+	return 1
+}

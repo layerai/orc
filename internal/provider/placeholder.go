@@ -5,45 +5,55 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"strings"
+
+	"github.com/layerai/orc/internal/backend"
 )
 
 // Placeholder is a built-in provider that makes stand-in outputs without
 // generating anything: a flat-colored PNG for image recipes, a small JSON
 // description for everything else. The output is deterministic for a given
 // request, so a project can be built, planned and tested end to end with no
-// plugin, account or GPU.
-type Placeholder struct{}
+// plugin, account or GPU. It finishes on Submit, so it never has a job.
+type Placeholder struct {
+	Backend backend.Backend
+}
 
 const placeholderSize = 64
 
-func (Placeholder) Generate(_ context.Context, req Request) ([]Output, error) {
-	description, err := json.MarshalIndent(placeholderDescription(req), "", "  ")
+func (p Placeholder) Submit(ctx context.Context, req Request) (*Submission, error) {
+	data, mediaType, err := placeholderOutput(req)
 	if err != nil {
 		return nil, err
 	}
 
-	if !strings.HasPrefix(req.Recipe, "image.") {
-		return []Output{{Data: description, MediaType: "application/json"}}, nil
-	}
-
-	img := image.NewRGBA(image.Rect(0, 0, placeholderSize, placeholderSize))
-	fill := colorFor(description)
-	for y := 0; y < placeholderSize; y++ {
-		for x := 0; x < placeholderSize; x++ {
-			img.Set(x, y, fill)
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	ref, err := p.Backend.Put(ctx, bytes.NewReader(data))
+	if err != nil {
 		return nil, err
 	}
 
-	return []Output{{Data: buf.Bytes(), MediaType: "image/png"}}, nil
+	return &Submission{Outputs: []Output{{Ref: ref, MediaType: mediaType}}}, nil
+}
+
+func (Placeholder) Poll(context.Context, string) (*Status, error) {
+	return nil, errors.New("the placeholder provider has no jobs")
+}
+
+func (Placeholder) Cancel(context.Context, string) error {
+	return nil
+}
+
+func (Placeholder) Collect(_ context.Context, out Output) (string, error) {
+	if out.Ref == "" {
+		return "", fmt.Errorf("the placeholder provider returned an output with no reference")
+	}
+
+	return out.Ref, nil
 }
 
 type description struct {
@@ -55,13 +65,35 @@ type description struct {
 	Inputs      []string          `json:"inputs,omitempty"`
 }
 
-func placeholderDescription(req Request) description {
-	d := description{Placeholder: true, Node: req.NodeID, Recipe: req.Recipe, Prompt: req.Prompt, Axes: req.Axes}
+func placeholderOutput(req Request) ([]byte, string, error) {
+	d := description{Placeholder: true, Node: req.Node, Recipe: req.Recipe, Prompt: req.Prompt, Axes: req.Axes}
 	for _, in := range req.Inputs {
-		d.Inputs = append(d.Inputs, in.NodeID)
+		d.Inputs = append(d.Inputs, in.Node)
 	}
 
-	return d
+	text, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return nil, "", err
+	}
+
+	if !strings.HasPrefix(req.Recipe, "image.") {
+		return text, "application/json", nil
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, placeholderSize, placeholderSize))
+	fill := colorFor(text)
+	for y := range placeholderSize {
+		for x := range placeholderSize {
+			img.Set(x, y, fill)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, "", err
+	}
+
+	return buf.Bytes(), "image/png", nil
 }
 
 func colorFor(seed []byte) color.RGBA {

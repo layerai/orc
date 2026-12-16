@@ -16,7 +16,13 @@ before every change, a lock that records the result, and plugins for everything 
 
 ## Quickstart
 
-Download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
+Install with Homebrew on macOS or Linux:
+
+```sh
+brew install layerai/tap/orc
+```
+
+Or download a binary from [Releases](https://github.com/layerai/orc/releases), or install with Go:
 
 ```sh
 go install github.com/layerai/orc/cmd/orc@latest
@@ -32,8 +38,8 @@ orc test testdata/frostfall
 The example routes every recipe to the built-in `placeholder` provider, which makes stand-in
 outputs, and its tests to the `placeholder` judge, which passes them without checking. So the
 whole cycle runs with no account, plugin or GPU. The first command downloads the target specs the
-project pins. Edit `copy.yaml` or a reference
-image and run `orc plan` again to see only the dependent outputs go stale.
+project pins. Edit `copy.yaml` or a reference image and run `orc plan` again to see only the
+dependent outputs go stale.
 
 ## A project
 
@@ -44,7 +50,7 @@ several documents separated by `---`. Each document is flat:
 version: orc/v1
 kind: Entity
 name: yeti
-labels: { franchise: frostfall }
+labels: {franchise: frostfall}
 type: character
 refs: { front: refs/yeti_front.png, back: refs/yeti_back.png }
 prompt: a white yeti with two curled horns
@@ -64,6 +70,22 @@ prompt: a white yeti with two curled horns
 References are typed addresses: `entity.yeti`, `copy.tagline`, `asset.key_art`,
 `feed.liveops.end_date`. Relative paths resolve from the file that holds them.
 
+### Tidying files
+
+How documents spread across files is up to you, and three commands rewrite files without changing
+what they mean, so no output goes stale:
+
+- `orc fmt` orders each document's keys (`version`, `kind`, `name`, `labels`, then the kind's
+  fields) and indents with two spaces, keeping comments. `orc fmt --check` fails on an
+  unformatted file without writing it.
+- `orc split` gives every document of a multi-document file its own file, named after the
+  document (`yeti.yaml`), or after its address (`entity.yeti.yaml`) when that name is taken.
+- `orc merge` combines the files of each directory into one named after the directory
+  (`assets/assets.yaml`), documents ordered by kind.
+
+Documents never change directory, so relative paths keep resolving. `split` and `merge` take
+`--dry-run` to show the changes first.
+
 ## How it decides what to build
 
 Every node's hash covers its own fields, the files it reads, the plugin that builds it, and the
@@ -82,6 +104,30 @@ ratios, size), so a new text limit reruns lint without rebuilding anything.
 
 Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
 `orc init` adds to `.gitignore`. The lock belongs in the repo.
+
+## Plugins
+
+Everything outside the core is a plugin: a WebAssembly module, run in a sandbox, that reaches the
+outside world only through `orc`. A project declares its plugins and routes work to them:
+
+```yaml
+plugins:
+  layer: { source: layerai/orc-plugin-layer, version: "~> 0.1" }
+routes:
+  build:
+    "image.*": layer
+```
+
+`orc init` installs each plugin and shows what it asks for: the hosts it may call and the
+credentials it needs. Once you approve, `orc.lock` records the plugin's version, checksum and
+permissions, and `orc` enforces them on every call. A plugin never sees a credential: `orc` adds it
+to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` or
+`~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
+
+Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
+`orc.lock`, and polls until it is done, so an interrupted build resumes its jobs instead of paying
+for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk); a complete example is
+[`testdata/plugins/testprovider`](testdata/plugins/testprovider).
 
 ## Targets
 
@@ -126,13 +172,18 @@ or the judge changes.
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
 | `plan`, `build`, `orc.lock`, local backend | Works |
-| `placeholder` provider | Works |
-| Plugin protocol (providers, judges, publishers, feeds, results, targets, backends) | Next; see the [design](docs/design/plugin-protocol.md) |
-| Target specs from `orc-targets`, conforming deliverables to them | Planned |
-| Running tests and lint | Planned |
+| `placeholder` provider and judge | Works |
+| Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
+| Building with plugin providers: jobs, polling, resume after an interruption | Works |
+| Go SDK for plugins (`sdk/`) | Works |
+| The Layer plugin (`orc-plugin-layer`) | Next |
+| Publishers, judges, feeds, results, targets and backend plugins | Planned |
+| Target specs from `orc-targets`, conforming images to them | Works |
+| `lint` against target specs, `test` with cached verdicts | Works |
+| Lint of video durations and safe zones | Planned |
 | Feed snapshots and change policies | Planned |
 | Modules | Planned |
-| `fmt`, `split`, `merge` | Planned |
+| `fmt`, `split`, `merge` | Works |
 
 ## Contributing
 

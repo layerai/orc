@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +17,7 @@ import (
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/plan"
+	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/testrun"
@@ -26,9 +26,11 @@ import (
 // ---- init ----
 
 func newInitCmd() *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+
+	cmd := &cobra.Command{
 		Use:   "init [dir]",
-		Short: "Prepare a project directory: the local store and its .gitignore entry",
+		Short: "Prepare a project: the local store, and the plugins it declares, each approved once",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
@@ -42,9 +44,13 @@ func newInitCmd() *cobra.Command {
 
 			fmt.Fprintf(cmd.OutOrStdout(), "Initialized %s: local store in .orc/, ignored by git.\n", dir)
 
-			return nil
+			return initPlugins(cmd, dir, yes)
 		},
 	}
+
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "approve what plugins ask for without prompting")
+
+	return cmd
 }
 
 func ensureGitignore(dir string) error {
@@ -77,11 +83,31 @@ func newValidateCmd() *cobra.Command {
 		Short: "Check a project's documents, references and routes",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			w, err := open(cmd, projectDir(args))
+			dir := projectDir(args)
+
+			w, err := open(cmd, dir)
 			if err != nil {
 				return err
 			}
-			g := w.Graph
+			p, g := w.Project, w.Graph
+
+			if len(p.Spec.Plugins) > 0 {
+				loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+				if err != nil {
+					return err
+				}
+
+				descriptions := map[string]*plugin.Description{}
+				for name, l := range loaded {
+					descriptions[name] = l.Description
+				}
+
+				routeDiags := plugin.CheckRoutes(p, descriptions)
+				printDiags(cmd.ErrOrStderr(), routeDiags)
+				if routeDiags.HasErrors() {
+					return errFailed
+				}
+			}
 
 			outputs := 0
 			for _, n := range g.Nodes {
@@ -126,9 +152,10 @@ func newBuildCmd() *cobra.Command {
 		Short: "Build what the plan lists and record it in orc.lock",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			dir := projectDir(args)
 			out := cmd.OutOrStdout()
 
-			w, err := open(cmd, projectDir(args))
+			w, err := open(cmd, dir)
 			if err != nil {
 				return err
 			}
@@ -145,13 +172,20 @@ func newBuildCmd() *cobra.Command {
 				return nil
 			}
 
-			opts := build.Options{
-				Backend:   backendFor(p),
-				Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{}},
-				Progress:  func(id string) { fmt.Fprintf(out, "  built %s\n", id) },
+			store := backendFor(p)
+
+			providers, err := buildProviders(cmd, dir, p, store)
+			if err != nil {
+				return err
 			}
 
-			result, err := build.Run(context.Background(), p, g, l, opts)
+			opts := build.Options{
+				Backend:   store,
+				Providers: providers,
+				Progress:  func(line string) { fmt.Fprintf(out, "  %s\n", line) },
+			}
+
+			result, err := build.Run(cmd.Context(), p, g, l, opts)
 			if err != nil {
 				return err
 			}
@@ -165,6 +199,39 @@ func newBuildCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "build without asking for confirmation")
 
 	return cmd
+}
+
+// buildProviders returns the placeholder and every provider plugin the
+// project declares, after checking routes against what each plugin does.
+func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]provider.Provider, error) {
+	providers := map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}}
+
+	if len(p.Spec.Plugins) == 0 {
+		return providers, nil
+	}
+
+	loaded, err := loadPlugins(cmd.Context(), cmd, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	descriptions := map[string]*plugin.Description{}
+	for name, l := range loaded {
+		descriptions[name] = l.Description
+	}
+	routeDiags := plugin.CheckRoutes(p, descriptions)
+	printDiags(cmd.ErrOrStderr(), routeDiags)
+	if routeDiags.HasErrors() {
+		return nil, errFailed
+	}
+
+	for name, l := range loaded {
+		if pp, err := l.Provider(); err == nil {
+			providers[name] = pp
+		}
+	}
+
+	return providers, nil
 }
 
 // ---- lint ----

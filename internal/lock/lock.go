@@ -27,9 +27,10 @@ const FormatVersion = 1
 
 // Lock is the decoded lock file.
 type Lock struct {
-	Version int              `json:"version"`
-	Targets *targets.Pin     `json:"targets,omitempty"`
-	Nodes   map[string]Entry `json:"nodes"`
+	Version int               `json:"version"`
+	Plugins map[string]Plugin `json:"plugins,omitempty"`
+	Targets *targets.Pin      `json:"targets,omitempty"`
+	Nodes   map[string]Entry  `json:"nodes"`
 
 	// Tests maps a test case, test.<name>/<output ID>, to its last result.
 	Tests map[string]TestResult `json:"tests,omitempty"`
@@ -48,6 +49,35 @@ type TestResult struct {
 	RanAt   string   `json:"ran_at,omitempty"`
 }
 
+// Plugin records an installed plugin and what the user approved for it.
+type Plugin struct {
+	Source  string `json:"source,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+
+	Protocol string   `json:"protocol"`
+	Types    []string `json:"types"`
+
+	// Permissions are the hosts and credentials the user approved. The host
+	// enforces these, not whatever a later build of the plugin asks for.
+	Permissions Permissions `json:"permissions"`
+}
+
+// Permissions are a plugin's approved hosts and credentials.
+type Permissions struct {
+	Hosts       []string     `json:"hosts,omitempty"`
+	Credentials []Credential `json:"credentials,omitempty"`
+}
+
+// Credential is an approved credential and how the host sends it.
+type Credential struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Header      string `json:"header,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
+}
+
 // Entry is one node's record.
 type Entry struct {
 	Hash string `json:"hash"`
@@ -57,11 +87,21 @@ type Entry struct {
 
 	Plugin  string `json:"plugin,omitempty"`
 	BuiltAt string `json:"built_at,omitempty"`
+
+	// Job is a generation submitted but not yet collected. The next build
+	// resumes it instead of submitting again.
+	Job *Job `json:"job,omitempty"`
+}
+
+// Job is a provider job in flight.
+type Job struct {
+	ID          string `json:"id"`
+	SubmittedAt string `json:"submitted_at"`
 }
 
 // New returns an empty lock.
 func New() *Lock {
-	return &Lock{Version: FormatVersion, Nodes: map[string]Entry{}, Tests: map[string]TestResult{}}
+	return &Lock{Version: FormatVersion, Plugins: map[string]Plugin{}, Nodes: map[string]Entry{}, Tests: map[string]TestResult{}}
 }
 
 // Path is the lock's path inside a project directory.
@@ -90,6 +130,9 @@ func Read(root string) (*Lock, error) {
 
 	if l.Nodes == nil {
 		l.Nodes = map[string]Entry{}
+	}
+	if l.Plugins == nil {
+		l.Plugins = map[string]Plugin{}
 	}
 	if l.Tests == nil {
 		l.Tests = map[string]TestResult{}

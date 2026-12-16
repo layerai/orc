@@ -195,3 +195,31 @@ func sortedKeys[V any](m map[string]V) []string {
 func cleanYAMLError(err error) string {
 	return strings.TrimPrefix(err.Error(), "yaml: unmarshal errors:\n  ")
 }
+
+// KeyOrder is the canonical order of a document's top-level keys: the header
+// keys, then the kind's fields in the order its struct declares them. For an
+// unknown kind it is the header keys alone. Keys it does not list, such as an
+// asset's recipe parameters, follow in the order written.
+func KeyOrder(kind Kind) []string {
+	keys := []string{"version", "kind", "name", "labels"}
+
+	body := newBody(kind)
+	if body == nil {
+		return keys
+	}
+
+	t := reflect.TypeOf(body).Elem()
+	for i := range t.NumField() {
+		name, options, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		if name != "" && name != "-" && !strings.Contains(options, "inline") {
+			keys = append(keys, name)
+		}
+	}
+
+	return keys
+}
+
+// ValidName reports whether name is a valid document name.
+func ValidName(name string) bool {
+	return namePattern.MatchString(name)
+}

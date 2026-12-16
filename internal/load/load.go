@@ -36,7 +36,7 @@ type Result struct {
 func Dir(root string) (*Result, diag.Diags) {
 	var diags diag.Diags
 
-	files, err := yamlFiles(root)
+	files, err := Files(root)
 	if err != nil {
 		diags.Errorf(root, 0, "reading project directory: %v", err)
 		return &Result{}, diags
@@ -85,8 +85,7 @@ func File(root, path string) (*Result, diag.Diags) {
 			break
 		}
 
-		// A document holding only comments decodes to an empty node.
-		if len(node.Content) == 0 {
+		if Empty(&node) {
 			continue
 		}
 
@@ -111,7 +110,9 @@ func File(root, path string) (*Result, diag.Diags) {
 	return result, diags
 }
 
-func yamlFiles(root string) ([]string, error) {
+// Files returns every YAML file under root, sorted, skipping hidden
+// directories and node_modules.
+func Files(root string) ([]string, error) {
 	var files []string
 
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -137,4 +138,17 @@ func yamlFiles(root string) ([]string, error) {
 	sort.Strings(files)
 
 	return files, err
+}
+
+// Empty reports whether a decoded document holds nothing but comments. A file
+// that holds only comments decodes to a node with no content; a document after
+// a --- decodes to an empty null scalar.
+func Empty(doc *yaml.Node) bool {
+	if len(doc.Content) == 0 {
+		return true
+	}
+
+	root := doc.Content[0]
+
+	return root.Kind == yaml.ScalarNode && root.Tag == "!!null" && root.Value == ""
 }

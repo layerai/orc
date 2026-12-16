@@ -82,7 +82,7 @@ func TestDeliverableTextRebuildsOnlyTargetsThatTakeIt(t *testing.T) {
 
 	// ua_video ships the tagline as primary text. Meta and TikTok take it;
 	// AppLovin has no text fields, so dropping it leaves those cuts alone.
-	testutil.Write(t, root, "deliverables/ua_video.yaml", strings.Replace(readFile(t, root, "deliverables/ua_video.yaml"), "text: { primary_text: copy.tagline }\n", "", 1))
+	testutil.Write(t, root, "deliverables/ua_video.yaml", strings.Replace(readFile(t, root, "deliverables/ua_video.yaml"), "text: {primary_text: copy.tagline}\n", "", 1))
 
 	ids := rebuilt(planFor(t, root))
 	if len(ids) != 12 {

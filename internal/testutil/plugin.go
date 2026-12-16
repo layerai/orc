@@ -1,0 +1,64 @@
+package testutil
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+)
+
+type built struct {
+	once sync.Once
+	wasm []byte
+	err  error
+}
+
+var plugins = map[string]*built{"testplugin": {}, "testprovider": {}}
+
+// TestPlugin returns testdata/plugins/testplugin, which exercises every host
+// function, compiled to WebAssembly once per test binary.
+func TestPlugin(t *testing.T) []byte {
+	return buildOnce(t, "testplugin")
+}
+
+// TestProvider returns testdata/plugins/testprovider, a provider written with
+// the SDK, compiled to WebAssembly once per test binary.
+func TestProvider(t *testing.T) []byte {
+	return buildOnce(t, "testprovider")
+}
+
+func buildOnce(t *testing.T, name string) []byte {
+	t.Helper()
+
+	b := plugins[name]
+	b.once.Do(func() { b.wasm, b.err = buildPlugin(name) })
+	if b.err != nil {
+		t.Fatalf("building %s: %v", name, b.err)
+	}
+
+	return b.wasm
+}
+
+func buildPlugin(name string) ([]byte, error) {
+	_, file, _, _ := runtime.Caller(0)
+	src := filepath.Join(filepath.Dir(file), "..", "..", "testdata", "plugins", name)
+
+	dir, err := os.MkdirTemp("", "orc-"+name+"-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	out := filepath.Join(dir, name+".wasm")
+	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", out, ".")
+	cmd.Dir = src
+	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%w\n%s", err, output)
+	}
+
+	return os.ReadFile(out)
+}

@@ -5,6 +5,7 @@ package build
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -17,18 +18,59 @@ import (
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/spec"
 )
 
 // Options configures a build.
 type Options struct {
-	Backend   backend.Backend
+	Backend backend.Backend
+
+	// Providers maps a build route's plugin name to what runs it.
 	Providers map[string]provider.Provider
 
-	// Progress is called after each output is built.
-	Progress func(id string)
+	// Progress reports what the build is doing, one line at a time.
+	Progress func(line string)
+
+	// PollInterval is the first wait between polls of a job; it doubles up to
+	// MaxPollInterval unless the provider asks for a specific wait.
+	PollInterval    time.Duration
+	MaxPollInterval time.Duration
+
+	// JobTimeout bounds how long one job is polled. A job that runs out stays
+	// recorded in the lock, and the next build resumes it.
+	JobTimeout time.Duration
+
+	// Retries is how many times a retryable provider error is retried, and
+	// RetryDelay the first wait between tries.
+	Retries    int
+	RetryDelay time.Duration
 
 	// Now stamps lock entries; tests pin it.
 	Now func() time.Time
+}
+
+func (o *Options) defaults() {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.PollInterval == 0 {
+		o.PollInterval = 2 * time.Second
+	}
+	if o.MaxPollInterval == 0 {
+		o.MaxPollInterval = 15 * time.Second
+	}
+	if o.JobTimeout == 0 {
+		o.JobTimeout = 30 * time.Minute
+	}
+	if o.Retries == 0 {
+		o.Retries = 3
+	}
+	if o.RetryDelay == 0 {
+		o.RetryDelay = time.Second
+	}
+	if o.Progress == nil {
+		o.Progress = func(string) {}
+	}
 }
 
 // Result says what a build did.
@@ -37,14 +79,13 @@ type Result struct {
 	Retired []string
 }
 
-// Run builds every output whose hash differs from the lock and writes the
-// lock after each one, so an interrupted build keeps what it finished.
+// Run builds every output whose hash differs from the lock, or whose job is
+// still in flight, and writes the lock after each step, so an interrupted
+// build keeps what it finished and the jobs it started.
 func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Result, error) {
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
+	opts.defaults()
 
-	r := &runner{p: p, g: g, l: l, opts: opts}
+	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}}
 
 	if err := r.checkProviders(); err != nil {
 		return nil, err
@@ -58,7 +99,9 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
-		if entry, ok := l.Nodes[id]; ok && entry.Hash == n.Hash {
+		entry, known := l.Nodes[id]
+
+		if known && entry.Hash == n.Hash && entry.Job == nil {
 			continue
 		}
 
@@ -76,9 +119,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		if err := lock.Write(p.Root, l); err != nil {
 			return result, err
 		}
-		if opts.Progress != nil {
-			opts.Progress(id)
-		}
+		r.opts.Progress("built " + id)
 	}
 
 	result.Retired = r.retire()
@@ -91,10 +132,14 @@ type runner struct {
 	g    *graph.Graph
 	l    *lock.Lock
 	opts Options
+
+	// stored maps a local file path to its store reference, so each input
+	// file is stored once per build.
+	stored map[string]string
 }
 
-// checkProviders fails before building anything when an asset routes to a
-// plugin the engine cannot run.
+// checkProviders fails before building anything when an asset that needs
+// building routes to a provider that is not loaded.
 func (r *runner) checkProviders() error {
 	for _, id := range r.g.Order {
 		n := r.g.Nodes[id]
@@ -103,7 +148,7 @@ func (r *runner) checkProviders() error {
 		}
 
 		if _, ok := r.opts.Providers[n.Plugin]; !ok {
-			return fmt.Errorf("%s is routed to plugin %q, which this orc cannot run yet: plugins arrive with the plugin protocol; route it to placeholder to build stand-ins", id, n.Plugin)
+			return fmt.Errorf("%s is routed to %q, which is not a loaded provider: declare it under plugins and run orc init", id, n.Plugin)
 		}
 	}
 
@@ -121,26 +166,123 @@ func (r *runner) buildNode(ctx context.Context, n *graph.Node) error {
 	return nil
 }
 
+// ---- Assets ----
+
 func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
-	req := provider.Request{
-		NodeID: n.ID,
-		Recipe: n.Recipe,
-		Prompt: n.Prompt,
-		Params: n.Params,
-		Axes:   n.Axes,
-		Inputs: r.inputs(n),
+	prov := r.opts.Providers[n.Plugin]
+	job := r.recordedJob(ctx, n, prov)
+
+	if job == "" {
+		req, err := r.request(ctx, n)
+		if err != nil {
+			return err
+		}
+
+		var sub *provider.Submission
+		err = r.retry(ctx, func() (err error) {
+			sub, err = prov.Submit(ctx, req)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+
+		if sub.Job == "" {
+			return r.collect(ctx, n, prov, sub.Outputs)
+		}
+
+		job = sub.Job
+		r.l.Nodes[n.ID] = lock.Entry{
+			Hash:   n.Hash,
+			Plugin: n.Plugin,
+			Job:    &lock.Job{ID: job, SubmittedAt: r.opts.Now().UTC().Format(time.RFC3339)},
+		}
+		if err := lock.Write(r.p.Root, r.l); err != nil {
+			return err
+		}
+		r.opts.Progress(fmt.Sprintf("submitted %s (job %s)", n.ID, job))
 	}
 
-	outputs, err := r.opts.Providers[n.Plugin].Generate(ctx, req)
+	outputs, err := r.wait(ctx, n, prov, job)
 	if err != nil {
 		return err
 	}
 
-	var refs []string
-	for _, out := range outputs {
-		ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(out.Data))
-		if err != nil {
+	return r.collect(ctx, n, prov, outputs)
+}
+
+// recordedJob returns the job the lock holds for this node when it can be
+// resumed. A job for an older version of the node is canceled, best effort.
+func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.Provider) string {
+	entry, ok := r.l.Nodes[n.ID]
+	if !ok || entry.Job == nil {
+		return ""
+	}
+
+	if entry.Hash == n.Hash && entry.Plugin == n.Plugin {
+		r.opts.Progress(fmt.Sprintf("resuming %s (job %s, submitted %s)", n.ID, entry.Job.ID, entry.Job.SubmittedAt))
+		return entry.Job.ID
+	}
+
+	if old, ok := r.opts.Providers[entry.Plugin]; ok && old == prov {
+		_ = prov.Cancel(ctx, entry.Job.ID)
+		r.opts.Progress(fmt.Sprintf("canceled %s (job %s): its inputs changed", n.ID, entry.Job.ID))
+	}
+
+	return ""
+}
+
+// wait polls a job until it is done, waiting as the provider asks or with a
+// doubling interval.
+func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider, job string) ([]provider.Output, error) {
+	deadline := time.Now().Add(r.opts.JobTimeout)
+	interval := r.opts.PollInterval
+
+	for {
+		var status *provider.Status
+		err := r.retry(ctx, func() (err error) {
+			status, err = prov.Poll(ctx, job)
 			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		if status.State == provider.StateDone {
+			return status.Outputs, nil
+		}
+		if status.State != provider.StateRunning {
+			return nil, fmt.Errorf("job %s is in unknown state %q", job, status.State)
+		}
+
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("job %s did not finish within %s; it stays recorded, and the next build resumes it", job, r.opts.JobTimeout)
+		}
+
+		wait := interval
+		if status.PollAfterMS > 0 {
+			wait = time.Duration(status.PollAfterMS) * time.Millisecond
+		} else {
+			interval = min(interval*2, r.opts.MaxPollInterval)
+		}
+
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// collect stores a provider's outputs and records the built node.
+func (r *runner) collect(ctx context.Context, n *graph.Node, prov provider.Provider, outputs []provider.Output) error {
+	if len(outputs) == 0 {
+		return fmt.Errorf("the provider returned no outputs")
+	}
+
+	refs := make([]string, 0, len(outputs))
+	for _, out := range outputs {
+		ref, err := prov.Collect(ctx, out)
+		if err != nil {
+			return fmt.Errorf("collecting an output: %w", err)
 		}
 		refs = append(refs, ref)
 	}
@@ -149,6 +291,115 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 
 	return nil
 }
+
+// retry runs fn, retrying errors the provider marks retryable.
+func (r *runner) retry(ctx context.Context, fn func() error) error {
+	delay := r.opts.RetryDelay
+
+	for attempt := 0; ; attempt++ {
+		err := fn()
+
+		var retryable provider.Retryable
+		if err == nil || attempt >= r.opts.Retries || !errors.As(err, &retryable) || !retryable.Retryable() {
+			return err
+		}
+
+		wait := delay
+		if after := retryable.RetryAfter(); after > 0 {
+			wait = after
+		}
+		r.opts.Progress(fmt.Sprintf("retrying in %s: %v", wait, err))
+
+		if err := sleep(ctx, wait); err != nil {
+			return err
+		}
+		delay *= 2
+	}
+}
+
+// ---- Requests ----
+
+// request builds what a provider receives, with input files stored and
+// passed by reference.
+func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, error) {
+	req := provider.Request{Node: n.ID, Recipe: n.Recipe, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
+
+	for _, dep := range n.Deps {
+		d := r.g.Nodes[dep]
+		in := provider.Input{Node: dep, Kind: d.Kind}
+
+		switch d.Kind {
+		case graph.KindAsset:
+			in.Refs = r.l.Nodes[dep].Outputs
+
+		case graph.KindEntity:
+			e := r.p.Entities[d.Name]
+			in.EntityType, in.Prompt, in.Palette = e.Spec.Type, e.Spec.Prompt, e.Spec.Palette
+
+			for _, path := range e.Spec.Refs.Files {
+				ref, err := r.store(ctx, r.p.DocPath(e.Doc, path))
+				if err != nil {
+					return req, err
+				}
+				in.Refs = append(in.Refs, ref)
+			}
+			for view, path := range e.Spec.Refs.Views {
+				ref, err := r.store(ctx, r.p.DocPath(e.Doc, path))
+				if err != nil {
+					return req, err
+				}
+				if in.Views == nil {
+					in.Views = map[string]string{}
+				}
+				in.Views[view] = ref
+			}
+
+		case graph.KindMaterial:
+			for _, path := range d.Files() {
+				ref, err := r.store(ctx, path)
+				if err != nil {
+					return req, err
+				}
+				in.Refs = append(in.Refs, ref)
+			}
+
+		case graph.KindCopy:
+			in.Text = d.Text()
+
+		case graph.KindFeed:
+			if f, ok := d.Spec().(*spec.Feed); ok {
+				in.Text = f.Source
+			}
+		}
+
+		req.Inputs = append(req.Inputs, in)
+	}
+
+	return req, nil
+}
+
+// store puts a local file in the backend once per build.
+func (r *runner) store(ctx context.Context, path string) (string, error) {
+	if ref, ok := r.stored[path]; ok {
+		return ref, nil
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+
+	ref, err := r.opts.Backend.Put(ctx, f)
+	if err != nil {
+		return "", err
+	}
+	r.stored[path] = ref
+
+	return ref, nil
+}
+
+// ---- Deliverables ----
 
 // buildDeliverable conforms every file the deliverable is made from to its
 // target and stores the results, in dependency order.
@@ -202,6 +453,8 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 	return nil
 }
 
+// ---- Lock ----
+
 func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 	r.l.Nodes[n.ID] = lock.Entry{
 		Hash:    n.Hash,
@@ -209,28 +462,6 @@ func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 		Plugin:  plugin,
 		BuiltAt: r.opts.Now().UTC().Format(time.RFC3339),
 	}
-}
-
-func (r *runner) inputs(n *graph.Node) []provider.Input {
-	var inputs []provider.Input
-
-	for _, dep := range n.Deps {
-		d := r.g.Nodes[dep]
-		in := provider.Input{NodeID: dep, Kind: d.Kind}
-
-		switch d.Kind {
-		case graph.KindAsset:
-			in.Outputs = r.l.Nodes[dep].Outputs
-		case graph.KindEntity, graph.KindMaterial:
-			in.Files = d.Files()
-		case graph.KindCopy:
-			in.Text = d.Text()
-		}
-
-		inputs = append(inputs, in)
-	}
-
-	return inputs
 }
 
 // retire drops lock entries for outputs no longer in the project, and for
@@ -252,4 +483,18 @@ func (r *runner) retire() []string {
 	sort.Strings(retired)
 
 	return retired
+}
+
+// ---- Helpers ----
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
