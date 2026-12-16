@@ -16,15 +16,19 @@ import (
 // StoreDir is the local store's directory inside a project.
 const StoreDir = ".orc/store"
 
+// StateFile is the local state's path inside a project.
+const StateFile = ".orc/state.json"
+
 // Local keeps outputs on disk under <project>/.orc/store, one file per
-// content hash.
+// content hash, and the state in <project>/.orc/state.json.
 type Local struct {
-	dir string
+	dir   string
+	state string
 }
 
 // NewLocal returns the local backend for a project directory.
 func NewLocal(projectRoot string) *Local {
-	return &Local{dir: filepath.Join(projectRoot, StoreDir)}
+	return &Local{dir: filepath.Join(projectRoot, StoreDir), state: filepath.Join(projectRoot, StateFile)}
 }
 
 func (l *Local) Put(_ context.Context, content io.Reader) (string, error) {

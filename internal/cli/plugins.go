@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
@@ -39,7 +39,7 @@ func newManager(p *project.Project, l *lock.Lock, log io.Writer) (*plugin.Manage
 		Lock:      l,
 		Installer: plugin.NewInstaller(cacheDir),
 		Runtime:   runtime,
-		Host:      &plugin.Host{Backend: backend.NewLocal(p.Root), Credentials: credentials, Log: log},
+		Host:      &plugin.Host{Backend: engine.Backend(p), Credentials: credentials, Log: log},
 	}, nil
 }
 

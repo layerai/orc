@@ -12,7 +12,6 @@ import (
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/testutil"
@@ -116,16 +115,12 @@ targets: {version: 0.3.0}
 func runWith(ctx context.Context, t *testing.T, root string, fake *fakeProvider) error {
 	t.Helper()
 
-	p, g := load(t, root)
-	l, err := lock.Read(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := open(t, root)
 
 	store := backend.NewLocal(root)
 	fake.store = store
 
-	_, err = build.Run(ctx, p, g, l, build.Options{
+	_, err := build.Run(ctx, w.Project, w.Graph, w.Lock, w.State, build.Options{
 		Backend: store,
 		Providers: map[string]provider.Provider{
 			project.PluginPlaceholder: provider.Placeholder{Backend: store},
@@ -150,8 +145,7 @@ func TestJobIsPolledUntilDone(t *testing.T) {
 		t.Errorf("submits = %d, polls = %d; want 1 and 3", fake.submits, fake.polls)
 	}
 
-	l, _ := lock.Read(root)
-	entry := l.Nodes["asset.key_art"]
+	entry := readState(t, root).Nodes["asset.key_art"]
 	if entry.Job != nil || len(entry.Outputs) != 1 || entry.Plugin != "fake" {
 		t.Errorf("key_art entry = %+v", entry)
 	}
@@ -182,9 +176,8 @@ func TestInterruptedBuildResumesTheJob(t *testing.T) {
 	fake := &fakeProvider{}
 	interrupt(t, root, fake)
 
-	l, _ := lock.Read(root)
-	if job := l.Nodes["asset.key_art"].Job; job == nil || job.ID != "job-1" {
-		t.Fatalf("the interrupted job was not recorded: %+v", l.Nodes["asset.key_art"])
+	if entry := readState(t, root).Nodes["asset.key_art"]; entry.Job == nil || entry.Job.ID != "job-1" {
+		t.Fatalf("the interrupted job was not recorded: %+v", entry)
 	}
 
 	p := planFor(t, root)

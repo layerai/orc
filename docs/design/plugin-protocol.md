@@ -169,7 +169,7 @@ them. `files` describes each of them with its `size` and `media_type`, which upl
 before the content is sent. The media type comes from the local file's extension, or else from
 the content's first bytes. Entities also carry `entity_type`, `prompt` and `palette`; copy carries `text`.
 
-`orc` records a submitted job in the lock (`"job": { "id", "submitted_at" }`) before polling, so a
+`orc` records a submitted job in the state (`"job": { "id", "submitted_at" }`) before polling, so a
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
 lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
 submits a new one. Polls start two seconds apart and double up to fifteen, unless the plugin
@@ -219,16 +219,26 @@ feed's `on_change` policy.
 
 ### Backend
 
-A backend stores outputs, but bytes never pass through the plugin. The plugin tells `orc` where
-to send and fetch them, and `orc` streams the data itself:
+A backend stores outputs and the project's state, but bytes never pass through the plugin. The
+plugin tells `orc` where to send and fetch them, and `orc` streams the data itself:
 
 | Function | Input | Output |
 | --- | --- | --- |
 | `backend_has` | refs | the refs the backend holds |
 | `backend_put_url` | ref, size, media type | `{ "url", "method", "headers" }` for an upload `orc` performs |
 | `backend_get_url` | ref | `{ "url", "headers" }` for a download `orc` performs |
+| `backend_state_get_url` | `{}` | `{ "url", "headers" }` for reading the state document |
+| `backend_state_put_url` | version | `{ "url", "method", "headers" }` for writing the state only while it is still at that version |
 
-The local backend is built into `orc`.
+The state is one JSON document per project. `orc` reads it with `backend_state_get_url` and takes
+the response's `ETag` as its version, where a missing document (404) has no version. To write,
+`orc` asks `backend_state_put_url` for a request conditioned on the version it read (an
+`If-Match: <version>` header, or `If-None-Match: *` when there was none), so the storage refuses a
+write over someone else's (412) and `orc` merges and tries again. S3, GCS and Azure Blob all
+support these conditions.
+
+The local backend is built into `orc`. It keeps the state in `.orc/state.json`, versioned by the
+SHA-256 of its bytes.
 
 ## Host functions
 

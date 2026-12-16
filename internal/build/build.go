@@ -1,5 +1,5 @@
 // Package build runs a plan: it builds stale and new outputs in dependency
-// order, stores what they produce, and records it in the lock.
+// order, stores what they produce, and records it in the state.
 package build
 
 import (
@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/targets"
 )
 
 // Options configures a build.
@@ -41,7 +44,7 @@ type Options struct {
 	MaxPollInterval time.Duration
 
 	// JobTimeout bounds how long one job is polled. A job that runs out stays
-	// recorded in the lock, and the next build resumes it.
+	// recorded in the state, and the next build resumes it.
 	JobTimeout time.Duration
 
 	// Retries is how many times a retryable provider error is retried, and
@@ -49,7 +52,7 @@ type Options struct {
 	Retries    int
 	RetryDelay time.Duration
 
-	// Now stamps lock entries; tests pin it.
+	// Now stamps state entries; tests pin it.
 	Now func() time.Time
 }
 
@@ -83,44 +86,45 @@ type Result struct {
 	Retired []string
 }
 
-// Run builds every output whose hash differs from the lock, or whose job is
-// still in flight, and writes the lock after each step, so an interrupted
-// build keeps what it finished and the jobs it started.
-func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Result, error) {
+// Run builds every output whose hash differs from the state, or whose job is
+// still in flight, and saves the state after each step, so an interrupted
+// build keeps what it finished and the jobs it started. It records the
+// targets release it builds with in the lock.
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, st *state.State, opts Options) (*Result, error) {
 	opts.defaults()
 
-	r := &runner{p: p, g: g, l: l, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}}
+	r := &runner{p: p, g: g, st: st, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}}
 
 	if err := r.checkProviders(); err != nil {
 		return nil, err
 	}
 
-	result := &Result{}
-	l.Targets = nil
-	if g.Targets != nil {
-		l.Targets = g.Targets.Pin
+	if err := pinTargets(p, g, l); err != nil {
+		return nil, err
 	}
+
+	result := &Result{}
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
-		entry, known := l.Nodes[id]
+		entry, known := st.Nodes[id]
 
 		if known && entry.Hash == n.Hash && entry.Job == nil {
 			continue
 		}
 
 		if !n.Buildable() {
-			l.Nodes[id] = lock.Entry{Hash: n.Hash}
+			st.Nodes[id] = state.Entry{Hash: n.Hash}
 			continue
 		}
 
 		if err := r.buildNode(ctx, n); err != nil {
-			_ = lock.Write(p.Root, l)
+			_ = st.Save(ctx)
 			return result, fmt.Errorf("building %s: %w", id, err)
 		}
 
 		result.Built = append(result.Built, id)
-		if err := lock.Write(p.Root, l); err != nil {
+		if err := st.Save(ctx); err != nil {
 			return result, err
 		}
 		r.opts.Progress("built " + id)
@@ -128,13 +132,28 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 
 	result.Retired = r.retire()
 
-	return result, lock.Write(p.Root, l)
+	return result, st.Save(ctx)
+}
+
+// pinTargets records the targets release in the lock when it changed.
+func pinTargets(p *project.Project, g *graph.Graph, l *lock.Lock) error {
+	var pin *targets.Pin
+	if g.Targets != nil {
+		pin = g.Targets.Pin
+	}
+
+	if reflect.DeepEqual(pin, l.Targets) {
+		return nil
+	}
+	l.Targets = pin
+
+	return lock.Write(p.Root, l)
 }
 
 type runner struct {
 	p    *project.Project
 	g    *graph.Graph
-	l    *lock.Lock
+	st   *state.State
 	opts Options
 
 	// stored maps a local file path to its store reference, so each input
@@ -200,12 +219,12 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 		}
 
 		job = sub.Job
-		r.l.Nodes[n.ID] = lock.Entry{
+		r.st.Nodes[n.ID] = state.Entry{
 			Hash:   n.Hash,
 			Plugin: n.Plugin,
-			Job:    &lock.Job{ID: job, SubmittedAt: r.opts.Now().UTC().Format(time.RFC3339)},
+			Job:    &state.Job{ID: job, SubmittedAt: r.opts.Now().UTC().Format(time.RFC3339)},
 		}
-		if err := lock.Write(r.p.Root, r.l); err != nil {
+		if err := r.st.Save(ctx); err != nil {
 			return err
 		}
 		r.opts.Progress(fmt.Sprintf("submitted %s (job %s)", n.ID, job))
@@ -219,10 +238,10 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 	return r.collect(ctx, n, prov, outputs)
 }
 
-// recordedJob returns the job the lock holds for this node when it can be
+// recordedJob returns the job the state holds for this node when it can be
 // resumed. A job for an older version of the node is canceled, best effort.
 func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.Provider) string {
-	entry, ok := r.l.Nodes[n.ID]
+	entry, ok := r.st.Nodes[n.ID]
 	if !ok || entry.Job == nil {
 		return ""
 	}
@@ -338,7 +357,7 @@ func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, 
 
 		switch d.Kind {
 		case graph.KindAsset:
-			in.Refs = r.l.Nodes[dep].Outputs
+			in.Refs = r.st.Nodes[dep].Outputs
 
 		case graph.KindEntity:
 			e := r.p.Entities[d.Name]
@@ -495,7 +514,7 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 		var files [][]byte
 		switch d.Kind {
 		case graph.KindAsset:
-			for _, ref := range r.l.Nodes[dep].Outputs {
+			for _, ref := range r.st.Nodes[dep].Outputs {
 				data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
 				if err != nil {
 					return fmt.Errorf("%s output %s: %w", dep, ref, err)
@@ -531,10 +550,10 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 	return nil
 }
 
-// ---- Lock ----
+// ---- State ----
 
 func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
-	r.l.Nodes[n.ID] = lock.Entry{
+	r.st.Nodes[n.ID] = state.Entry{
 		Hash:    n.Hash,
 		Outputs: outputs,
 		Plugin:  plugin,
@@ -542,17 +561,17 @@ func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 	}
 }
 
-// retire drops lock entries for outputs no longer in the project, and for
+// retire drops state entries for outputs no longer in the project, and for
 // inputs that are gone.
 func (r *runner) retire() []string {
 	var retired []string
 
-	for id := range r.l.Nodes {
+	for id := range r.st.Nodes {
 		if _, ok := r.g.Nodes[id]; ok {
 			continue
 		}
 
-		delete(r.l.Nodes, id)
+		delete(r.st.Nodes, id)
 		kind, _, _ := strings.Cut(id, ".")
 		if kind == graph.KindAsset || kind == graph.KindDeliverable {
 			retired = append(retired, id)

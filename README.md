@@ -6,10 +6,10 @@
 `orc` builds creative projects described in YAML. A project lists its identities (a brand, a
 character, a product), its copy, the assets it makes and the deliverables it ships to each
 destination. `orc plan` shows what changed since the last build; `orc build` builds only that and
-records what was built from what in `orc.lock`.
+records what was built from what in the backend's state.
 
 ORC is to creative production what Terraform is to infrastructure: a declarative project, a plan
-before every change, a lock that records the result, and plugins for everything outside the core.
+before every change, a state that records the result, and plugins for everything outside the core.
 
 > Status: early. The format and the engine change without notice until `orc/v1` is
 > frozen.
@@ -93,7 +93,7 @@ Documents never change directory, so relative paths keep resolving. `split` and 
 ## How it decides what to build
 
 Every node's hash covers its own fields, the files it reads, the plugin that builds it, and the
-hashes of everything it depends on. `orc plan` compares those hashes with `orc.lock`:
+hashes of everything it depends on. `orc plan` compares those hashes with the state:
 
 ```
   ~ copy.tagline[de]                                   changed
@@ -106,8 +106,27 @@ Plan: 0 to create, 7 to rebuild, 0 to retire, 22 unchanged.
 A target's hash covers only the parts of its spec that change a conformed file (media, aspect
 ratios, size), so a new text limit reruns lint without rebuilding anything.
 
-Outputs are stored by content hash in a backend; the default is local, under `.orc/store`, which
-`orc init` adds to `.gitignore`. The lock belongs in the repo.
+## State and the lock
+
+A project keeps two records, in two places:
+
+- **`orc.lock`**, in the repo: the plugins the project uses, with their checksums and the
+  permissions you approved, and the release of target specs it builds against. It changes when
+  the project's dependencies change, and is reviewed like any other change.
+- **The state**, in the backend: every node's hash, the outputs it produced, the provider jobs in
+  flight and the verdict of every test case. It changes on every build.
+
+The backend stores the state together with the outputs it points to, so whoever builds against a
+backend sees what everyone else built there, as with a Terraform backend. The default backend is
+`local`: outputs under `.orc/store` and the state in `.orc/state.json`, both ignored by git.
+
+Builders can share a backend without a lock held for the whole build. The state is saved after
+every node, naming the version it was read at; when someone else saved in between, `orc` reads the
+newer state, applies its own changes to it, record by record, and saves again. Two builds of
+different nodes keep both; for the same node, the last save wins.
+
+A lock written by an earlier `orc` also holds the build records. The first command that opens the
+project moves them into the backend's state and rewrites the lock without them.
 
 ## Plugins
 
@@ -129,7 +148,7 @@ to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` o
 `~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
 
 Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
-`orc.lock`, and polls until it is done, so an interrupted build resumes its jobs instead of paying
+the state, and polls until it is done, so an interrupted build resumes its jobs instead of paying
 for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testprovider`](testdata/plugins/testprovider).
@@ -170,7 +189,7 @@ Placeholder stand-ins are skipped.
 
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The plugin `routes.judge` names gives each
-case a verdict, and `orc.lock` keeps it, so a case is judged again only when the test, the output
+case a verdict, and the state keeps it, so a case is judged again only when the test, the output
 or the judge changes.
 
 ## What works and what is next
@@ -179,7 +198,7 @@ or the judge changes.
 | --- | --- |
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
-| `plan`, `build`, `orc.lock`, local backend | Works |
+| `plan`, `build`, `orc.lock`, the state, local backend | Works |
 | `placeholder` provider and judge | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
 | Building with plugin providers: jobs, polling, resume after an interruption | Works |

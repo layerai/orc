@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/layerai/orc/internal/graph"
-	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/state"
 )
 
 // Action is what a build does to a node.
@@ -96,14 +96,14 @@ func (p *Plan) Empty() bool {
 	return create+rebuild+retire+p.Resumes() == 0
 }
 
-// Compute diffs the graph against the lock.
-func Compute(g *graph.Graph, l *lock.Lock) *Plan {
+// Compute diffs the graph against the state.
+func Compute(g *graph.Graph, st *state.State) *Plan {
 	p := &Plan{}
 	differs := map[string]bool{}
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
-		entry, known := l.Nodes[id]
+		entry, known := st.Nodes[id]
 
 		if known && entry.Hash == n.Hash && entry.Job != nil {
 			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID})
@@ -139,7 +139,7 @@ func Compute(g *graph.Graph, l *lock.Lock) *Plan {
 	}
 
 	var retired []string
-	for id := range l.Nodes {
+	for id := range st.Nodes {
 		if _, ok := g.Nodes[id]; !ok && isOutput(id) {
 			retired = append(retired, id)
 		}

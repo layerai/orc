@@ -3,7 +3,7 @@
 //
 // Generation is a job. Submit starts it and may finish at once; otherwise
 // Poll reports on it until it is done. The engine records a submitted job in
-// orc.lock before polling, so an interrupted build resumes the job instead of
+// the state before polling, so an interrupted build resumes the job instead of
 // paying for it twice.
 package provider
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/layerai/orc/internal/backend"
-	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -94,10 +95,13 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 	}
 
 	// Both outputs are in the store, with what the provider generated.
-	l, _ := lock.Read(root)
 	store := backend.NewLocal(root)
+	st, err := state.Load(context.Background(), store)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for node, want := range map[string]string{"asset.sketch": "generated for asset.sketch", "asset.render": "generated for asset.render"} {
-		entry := l.Nodes[node]
+		entry := st.Nodes[node]
 		if entry.Job != nil || len(entry.Outputs) != 1 || entry.Plugin != "gen" {
 			t.Fatalf("%s entry = %+v", node, entry)
 		}

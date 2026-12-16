@@ -2,7 +2,7 @@
 // deliverable instance its selector matches, each pair a case.
 //
 // Tests are judged by the plugin routes.judge names. A case's result is kept
-// in the lock under a hash of the test, the output it judged and the judge,
+// in the state under a hash of the test, the output it judged and the judge,
 // so a run judges only the cases where one of those changed.
 package testrun
 
@@ -18,10 +18,10 @@ import (
 	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/judge"
-	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/state"
 )
 
 // Options configures a run.
@@ -43,7 +43,7 @@ const (
 	// Judged cases were judged in this run.
 	Judged Status = "judged"
 
-	// Cached cases reuse the result the lock holds.
+	// Cached cases reuse the result the state holds.
 	Cached Status = "cached"
 
 	// Unbuilt cases were not judged: their output is not built, or is out
@@ -57,7 +57,7 @@ type Case struct {
 	Test   string
 	Output string
 	Status Status
-	Result lock.TestResult
+	Result state.TestResult
 }
 
 // Failed reports whether the case keeps a run from passing.
@@ -87,9 +87,9 @@ func (r *Report) Counts() (passed, failed, unbuilt int) {
 	return passed, failed, unbuilt
 }
 
-// Run judges every case whose result in the lock is missing or stale, and
-// records each result in the lock as it arrives.
-func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, opts Options) (*Report, error) {
+// Run judges every case whose result in the state is missing or stale, and
+// saves each result to the state as it arrives.
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, opts Options) (*Report, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -109,7 +109,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		return nil, fmt.Errorf("tests are routed to plugin %q, which this orc cannot run yet: plugins arrive with the plugin protocol; route them to %s to run them with stand-in verdicts", judgeName, project.PluginPlaceholder)
 	}
 
-	r := &runner{p: p, g: g, l: l, opts: opts, judge: j, judgeName: judgeName}
+	r := &runner{p: p, g: g, st: st, opts: opts, judge: j, judgeName: judgeName}
 	keep := map[string]bool{}
 
 	for _, name := range project.Sorted(p.Tests) {
@@ -123,7 +123,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 
 			c, err := r.run(ctx, t, n)
 			if err != nil {
-				_ = lock.Write(p.Root, l)
+				_ = st.Save(ctx)
 				return report, fmt.Errorf("%s on %s: %w", t.Doc.Address(), n.ID, err)
 			}
 
@@ -131,7 +131,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 			report.Cases = append(report.Cases, c)
 
 			if c.Status == Judged {
-				if err := lock.Write(p.Root, l); err != nil {
+				if err := st.Save(ctx); err != nil {
 					return report, err
 				}
 			}
@@ -142,13 +142,13 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	}
 
 	// Results for tests or outputs no longer in the project go.
-	for key := range l.Tests {
+	for key := range st.Tests {
 		if !keep[key] {
-			delete(l.Tests, key)
+			delete(st.Tests, key)
 		}
 	}
 
-	return report, lock.Write(p.Root, l)
+	return report, st.Save(ctx)
 }
 
 // Selects reports whether a selector matches a deliverable instance. Each key
@@ -171,7 +171,7 @@ func Selects(selector map[string]string, n *graph.Node) bool {
 type runner struct {
 	p         *project.Project
 	g         *graph.Graph
-	l         *lock.Lock
+	st        *state.State
 	opts      Options
 	judge     judge.Judge
 	judgeName string
@@ -180,7 +180,7 @@ type runner struct {
 func (r *runner) run(ctx context.Context, t *project.Item[spec.Test], n *graph.Node) (Case, error) {
 	c := Case{Key: t.Doc.Address() + "/" + n.ID, Test: t.Doc.Address(), Output: n.ID}
 
-	built, ok := r.l.Nodes[n.ID]
+	built, ok := r.st.Nodes[n.ID]
 	if !ok || built.Hash != n.Hash {
 		c.Status = Unbuilt
 		return c, nil
@@ -191,7 +191,7 @@ func (r *runner) run(ctx context.Context, t *project.Item[spec.Test], n *graph.N
 		return c, err
 	}
 
-	if prev, ok := r.l.Tests[c.Key]; ok && prev.Hash == hash {
+	if prev, ok := r.st.Tests[c.Key]; ok && prev.Hash == hash {
 		c.Status, c.Result = Cached, prev
 		return c, nil
 	}
@@ -207,7 +207,7 @@ func (r *runner) run(ctx context.Context, t *project.Item[spec.Test], n *graph.N
 	}
 
 	c.Status = Judged
-	c.Result = lock.TestResult{
+	c.Result = state.TestResult{
 		Hash:    hash,
 		Judge:   r.judgeName,
 		Pass:    verdict.Pass,
@@ -215,7 +215,7 @@ func (r *runner) run(ctx context.Context, t *project.Item[spec.Test], n *graph.N
 		Reasons: verdict.Reasons,
 		RanAt:   r.opts.Now().UTC().Format(time.RFC3339),
 	}
-	r.l.Tests[c.Key] = c.Result
+	r.st.Tests[c.Key] = c.Result
 
 	return c, nil
 }
