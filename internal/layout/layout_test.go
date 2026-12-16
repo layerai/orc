@@ -265,3 +265,31 @@ func TestSplitFilesThatClaimEachOthersNames(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutLeavesTargetSpecsAlone(t *testing.T) {
+	root := t.TempDir()
+	specs := `version: orc-targets/v1
+id: meta.reels
+network: meta
+placement: Reels
+media: [video]
+---
+version: orc-targets/v1
+id: tiktok.in_feed
+network: tiktok
+placement: In-Feed
+media: [video]
+`
+	testutil.Write(t, root, "targets/specs.yaml", specs)
+	testutil.Write(t, root, "targets/more.yaml", "version: orc-targets/v1\nid: applovin.video\nnetwork: applovin\nplacement: Video\nmedia: [video]\n")
+
+	for name, run := range map[string]func(string) (*layout.Changes, error){"split": layout.Split, "merge": layout.Merge, "format": layout.Format} {
+		changes, err := run(root)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(changes.Removes) != 0 || changes.Writes["targets/specs.yaml"] != nil && string(changes.Writes["targets/specs.yaml"]) != specs {
+			t.Errorf("%s changed target spec files: %+v", name, changes)
+		}
+	}
+}

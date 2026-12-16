@@ -65,6 +65,13 @@ from: asset.render
 target: meta.feed
 `)
 
+	testutil.Write(t, root, "targets.yaml", `version: orc-targets/v1
+id: meta.feed
+network: meta
+placement: Feed
+media: [image]
+`)
+
 	return root, server
 }
 

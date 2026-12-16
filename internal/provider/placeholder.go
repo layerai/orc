@@ -100,3 +100,13 @@ func colorFor(seed []byte) color.RGBA {
 	sum := sha256.Sum256(seed)
 	return color.RGBA{R: sum[0], G: sum[1], B: sum[2], A: 255}
 }
+
+// IsPlaceholder reports whether a file is a placeholder's JSON stand-in,
+// which stands for an output without being one: lint and judges skip it.
+func IsPlaceholder(data []byte) bool {
+	var d struct {
+		Placeholder bool `json:"placeholder"`
+	}
+
+	return json.Unmarshal(data, &d) == nil && d.Placeholder
+}

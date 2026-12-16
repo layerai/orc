@@ -21,3 +21,14 @@ type Backend interface {
 	// Has reports whether the backend holds the content a reference names.
 	Has(ctx context.Context, ref string) (bool, error)
 }
+
+// ReadAll returns the content a reference names.
+func ReadAll(ctx context.Context, b Backend, ref string) ([]byte, error) {
+	rc, err := b.Get(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+
+	return io.ReadAll(rc)
+}

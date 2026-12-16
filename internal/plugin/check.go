@@ -70,7 +70,7 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 	}
 
 	// The rest of the routes and the backend.
-	if judge := p.Spec.Routes.Judge; judge != "" && !implements(judge, "judge") {
+	if judge := p.Spec.Routes.Judge; judge != "" && judge != project.PluginPlaceholder && !implements(judge, "judge") {
 		errorf("routes.judge names %s, which is not a judge", judge)
 	}
 

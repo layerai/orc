@@ -11,12 +11,14 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/targets"
 )
 
 var (
 	recipePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*$`)
 	sourcePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	targetPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*$`)
+	fieldPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
 var reservedPlugins = []string{PluginCore, PluginPlaceholder, BackendLocal}
@@ -31,6 +33,7 @@ func Validate(p *Project) diag.Diags {
 	v.copies()
 	v.feeds()
 	v.assets()
+	v.localTargets()
 	v.deliverables()
 	v.tests()
 
@@ -84,7 +87,17 @@ func (v *validator) project() {
 	v.routeTable(doc, "publish", s.Routes.Publish, false)
 	v.routeTable(doc, "feeds", s.Routes.Feeds, false)
 
-	if s.Routes.Judge != "" && !v.isPlugin(s.Routes.Judge) {
+	if s.Targets.Version == "" && s.Targets.Source != "" {
+		v.errorf(doc, "targets.version is required: the release of %s to use", s.Targets.Source)
+	}
+	if s.Targets.Version != "" && !targets.ValidVersion(s.Targets.Version) {
+		v.errorf(doc, "targets.version %q must be an exact release, such as 0.1.0", s.Targets.Version)
+	}
+	if s.Targets.Source != "" && !targets.ValidSource(s.Targets.Source) {
+		v.errorf(doc, "targets.source %q must look like owner/name", s.Targets.Source)
+	}
+
+	if s.Routes.Judge != "" && s.Routes.Judge != PluginPlaceholder && !v.isPlugin(s.Routes.Judge) {
 		v.errorf(doc, "routes.judge names %q, which is not a declared plugin", s.Routes.Judge)
 	}
 
@@ -267,6 +280,18 @@ func (v *validator) copyCoversLocales(doc *spec.Document, raw string) {
 	}
 }
 
+func (v *validator) localTargets() {
+	seen := map[string]*targets.Spec{}
+
+	for _, t := range v.p.LocalTargets {
+		if first, dup := seen[t.ID]; dup {
+			v.diags.Errorf(t.File, t.Line, "target %s is already defined at %s", t.ID, first.Origin)
+			continue
+		}
+		seen[t.ID] = t
+	}
+}
+
 func (v *validator) deliverables() {
 	for _, name := range Sorted(v.p.Deliverables) {
 		d := v.p.Deliverables[name]
@@ -279,6 +304,7 @@ func (v *validator) deliverables() {
 		}
 
 		v.matrix(d)
+		v.deliverableText(d)
 
 		if d.Spec.ExpiresWith != "" {
 			v.ref(d.Doc, d.Spec.ExpiresWith, "", spec.KindFeed)
@@ -340,6 +366,56 @@ func (v *validator) matrix(d *Item[spec.Deliverable]) {
 	}
 }
 
+// deliverableText checks that each text field names copy that exists in every
+// locale the deliverable ships in.
+func (v *validator) deliverableText(d *Item[spec.Deliverable]) {
+	if len(d.Spec.Text) == 0 {
+		return
+	}
+
+	locales, ok := MatrixValues(v.p, d.Spec, "locale")
+	if !ok {
+		v.errorf(d.Doc, "text needs a locale matrix axis, such as locale: project.locales, to pick each cell's copy")
+	}
+
+	for _, field := range Sorted(d.Spec.Text) {
+		if !fieldPattern.MatchString(field) {
+			v.errorf(d.Doc, "text field %q must be lowercase letters, digits or _", field)
+		}
+
+		ref, ok := v.ref(d.Doc, d.Spec.Text[field], spec.KindCopy, spec.KindCopy)
+		if !ok {
+			continue
+		}
+
+		c := v.p.Copies[ref.Name]
+		for _, locale := range locales {
+			if _, ok := c.Spec.Text[locale]; !ok {
+				v.errorf(d.Doc, "text.%s: %s has no %q text, and this deliverable ships in %s", field, ref.Address(), locale, locale)
+			}
+		}
+	}
+}
+
+// MatrixValues returns the values a deliverable's matrix gives an axis, and
+// whether the matrix has that axis.
+func MatrixValues(p *Project, d *spec.Deliverable, name string) ([]string, bool) {
+	for _, axis := range d.Matrix {
+		if axis.Name != name {
+			continue
+		}
+
+		if axis.Ref != "" {
+			values, _ := ResolveAxisRef(p, axis.Ref)
+			return values, true
+		}
+
+		return axis.Values, true
+	}
+
+	return nil, false
+}
+
 func (v *validator) target(doc *spec.Document, target string) {
 	if !targetPattern.MatchString(target) {
 		v.errorf(doc, "target %q must look like network.placement, such as meta.reels", target)
@@ -364,6 +440,10 @@ func ResolveAxisRef(p *Project, raw string) ([]string, error) {
 }
 
 func (v *validator) tests() {
+	if len(v.p.Tests) > 0 && v.p.Spec.Routes.Judge == "" {
+		v.warnf(v.p.Doc, "the project has tests but no routes.judge to run them; route them to a judge plugin, or to placeholder")
+	}
+
 	for _, name := range Sorted(v.p.Tests) {
 		t := v.p.Tests[name]
 

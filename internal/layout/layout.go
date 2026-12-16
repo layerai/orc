@@ -22,6 +22,7 @@ import (
 
 	"github.com/layerai/orc/internal/load"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/targets"
 )
 
 // Changes are the file writes and removals one command makes.
@@ -124,7 +125,7 @@ func Split(root string) (*Changes, error) {
 	taken := map[string]bool{}
 	splitting := map[string]bool{}
 	for _, f := range files {
-		if len(f.docs) > 1 {
+		if len(f.docs) > 1 && !f.targets {
 			splitting[f.path] = true
 		} else {
 			taken[f.path] = true
@@ -133,7 +134,7 @@ func Split(root string) (*Changes, error) {
 
 	changes := &Changes{}
 	for _, f := range files {
-		if len(f.docs) <= 1 {
+		if !splitting[f.path] {
 			continue
 		}
 
@@ -208,8 +209,9 @@ func Merge(root string) (*Changes, error) {
 	byDir := map[string][]*file{}
 	var dirs []string
 	for _, f := range files {
-		// A file of comments alone has no document to merge; leave it.
-		if len(f.docs) == 0 {
+		// A file of comments alone has no document to merge, and a file of
+		// target specs stays apart from the project's documents; leave both.
+		if len(f.docs) == 0 || f.targets {
 			continue
 		}
 
@@ -281,6 +283,11 @@ type file struct {
 
 	// docs are the file's document nodes, without comment-only documents.
 	docs []*yaml.Node
+
+	// targets is set when the file holds an orc-targets/v1 spec. Split and
+	// merge leave such files as they are, and format keeps the spec's own
+	// key order.
+	targets bool
 }
 
 // readAll reads every YAML file under root. It fails on the first file that
@@ -303,7 +310,13 @@ func readAll(root string) ([]*file, error) {
 			return nil, fmt.Errorf("%s: invalid YAML: %w", path, err)
 		}
 
-		files = append(files, &file{path: path, data: data, docs: docs})
+		f := &file{path: path, data: data, docs: docs}
+		for _, doc := range docs {
+			if targets.IsSpec(doc.Content[0]) {
+				f.targets = true
+			}
+		}
+		files = append(files, f)
 	}
 
 	return files, nil
@@ -480,7 +493,7 @@ func encode(docs []*yaml.Node) ([]byte, error) {
 // order written: a deliverable's matrix axes expand in that order.
 func canonicalize(doc *yaml.Node) {
 	mapping := doc.Content[0]
-	if mapping.Kind != yaml.MappingNode {
+	if mapping.Kind != yaml.MappingNode || targets.IsSpec(mapping) {
 		return
 	}
 

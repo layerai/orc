@@ -9,6 +9,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/load"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/targets"
 )
 
 // Reserved plugin names, built into the engine.
@@ -38,16 +39,21 @@ type Project struct {
 	Assets       map[string]*Item[spec.Asset]
 	Deliverables map[string]*Item[spec.Deliverable]
 	Tests        map[string]*Item[spec.Test]
+
+	// LocalTargets are the target specs the project's own files hold. They
+	// add to the pinned release and override its specs with the same ID.
+	LocalTargets []*targets.Spec
 }
 
 // Load reads, assembles and validates the project in root.
 func Load(root string) (*Project, diag.Diags) {
-	docs, diags := load.Dir(root)
+	read, diags := load.Dir(root)
 
-	p, assembleDiags := Assemble(root, docs)
+	p, assembleDiags := Assemble(root, read.Docs)
 	diags.Extend(assembleDiags)
 
 	if p != nil {
+		p.LocalTargets = read.Targets
 		diags.Extend(Validate(p))
 	}
 
@@ -116,6 +122,10 @@ func Assemble(root string, docs []*spec.Document) (*Project, diag.Diags) {
 func applyDefaults(p *Project) {
 	if p.Spec.Backend == "" {
 		p.Spec.Backend = BackendLocal
+	}
+
+	if p.Spec.Targets.Version != "" && p.Spec.Targets.Source == "" {
+		p.Spec.Targets.Source = targets.DefaultSource
 	}
 
 	for _, feed := range p.Feeds {

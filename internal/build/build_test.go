@@ -8,6 +8,7 @@ import (
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
+	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/layout"
 	"github.com/layerai/orc/internal/lock"
@@ -21,17 +22,20 @@ import (
 func load(t *testing.T, root string) (*project.Project, *graph.Graph) {
 	t.Helper()
 
-	p, diags := project.Load(root)
-	if diags.HasErrors() {
-		t.Fatalf("load:\n%s", diags)
+	w := open(t, root)
+
+	return w.Project, w.Graph
+}
+
+func open(t *testing.T, root string) *engine.Workspace {
+	t.Helper()
+
+	w, diags := engine.Open(context.Background(), root, engine.Options{})
+	if w == nil {
+		t.Fatalf("open:\n%s", diags)
 	}
 
-	g, diags := graph.Build(p)
-	if diags.HasErrors() {
-		t.Fatalf("graph:\n%s", diags)
-	}
-
-	return p, g
+	return w
 }
 
 func planFor(t *testing.T, root string) *plan.Plan {
@@ -178,9 +182,11 @@ routes:
   build:
     "*": placeholder
     "video.*": layer
+  judge: placeholder
 locales: [en, de, ja]
 axes:
   opening: [reward, character]
+targets: { version: 0.1.0 }
 `)
 
 	p, g := load(t, root)

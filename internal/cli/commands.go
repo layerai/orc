@@ -13,11 +13,14 @@ import (
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
-	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/judge"
+	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/testrun"
 )
 
 // ---- init ----
@@ -82,10 +85,11 @@ func newValidateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
 
-			p, g, err := loadGraph(cmd, dir)
+			w, err := open(cmd, dir)
 			if err != nil {
 				return err
 			}
+			p, g := w.Project, w.Graph
 
 			if len(p.Spec.Plugins) > 0 {
 				loaded, err := loadPlugins(cmd.Context(), cmd, dir)
@@ -126,19 +130,12 @@ func newPlanCmd() *cobra.Command {
 		Short: "Show what a build would create, rebuild and retire",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir := projectDir(args)
-
-			_, g, err := loadGraph(cmd, dir)
+			w, err := open(cmd, projectDir(args))
 			if err != nil {
 				return err
 			}
 
-			l, err := lock.Read(dir)
-			if err != nil {
-				return err
-			}
-
-			plan.Compute(g, l).Render(cmd.OutOrStdout())
+			plan.Compute(w.Graph, w.Lock).Render(cmd.OutOrStdout())
 
 			return nil
 		},
@@ -158,15 +155,11 @@ func newBuildCmd() *cobra.Command {
 			dir := projectDir(args)
 			out := cmd.OutOrStdout()
 
-			p, g, err := loadGraph(cmd, dir)
+			w, err := open(cmd, dir)
 			if err != nil {
 				return err
 			}
-
-			l, err := lock.Read(dir)
-			if err != nil {
-				return err
-			}
+			p, g, l := w.Project, w.Graph, w.Lock
 
 			pl := plan.Compute(g, l)
 			pl.Render(out)
@@ -241,6 +234,127 @@ func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store ba
 	return providers, nil
 }
 
+// ---- lint ----
+
+func newLintCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "lint [dir]",
+		Short: "Check deliverables against their targets' specs: copy length, and the files of the last build",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+
+			w, err := open(cmd, projectDir(args))
+			if err != nil {
+				return err
+			}
+
+			report, err := lint.Run(cmd.Context(), w.Project, w.Graph, w.Lock, backendFor(w.Project))
+			if err != nil {
+				return err
+			}
+
+			printDiags(cmd.ErrOrStderr(), report.Diags)
+
+			errors, warnings := 0, 0
+			for _, d := range report.Diags {
+				if d.Severity == diag.Error {
+					errors++
+				} else {
+					warnings++
+				}
+			}
+
+			fmt.Fprintf(out, "Lint: %d errors, %d warnings. Checked %d files", errors, warnings, report.Files)
+			if report.StandIns > 0 {
+				fmt.Fprintf(out, "; skipped %d placeholder stand-ins", report.StandIns)
+			}
+			fmt.Fprintln(out, ".")
+			if len(report.Unbuilt) > 0 {
+				fmt.Fprintf(out, "%d deliverables are not built or are out of date, so only their copy was checked; run orc build to check their files.\n", len(report.Unbuilt))
+			}
+
+			if errors > 0 {
+				return errFailed
+			}
+
+			return nil
+		},
+	}
+}
+
+// ---- test ----
+
+func newTestCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "test [dir]",
+		Short: "Run the project's tests on built deliverables, judging only cases that changed",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+
+			w, err := open(cmd, projectDir(args))
+			if err != nil {
+				return err
+			}
+
+			report, err := testrun.Run(cmd.Context(), w.Project, w.Graph, w.Lock, testrun.Options{
+				Backend: backendFor(w.Project),
+				Judges:  map[string]judge.Judge{project.PluginPlaceholder: judge.Placeholder{}},
+			})
+			if err != nil {
+				return err
+			}
+
+			for _, c := range report.Cases {
+				if line := describeCase(c); line != "" {
+					fmt.Fprintln(out, line)
+				}
+			}
+
+			passed, failed, unbuilt := report.Counts()
+			if len(report.Cases) == 0 {
+				fmt.Fprintln(out, "No tests.")
+				return nil
+			}
+
+			judged := 0
+			for _, c := range report.Cases {
+				if c.Status == testrun.Judged {
+					judged++
+				}
+			}
+
+			fmt.Fprintf(out, "Tests: %d passed, %d failed, %d not built. Judged %d, reused %d from orc.lock.\n", passed, failed, unbuilt, judged, len(report.Cases)-judged-unbuilt)
+			if unbuilt > 0 {
+				fmt.Fprintln(out, "Run orc build first: a test judges the current build of each output.")
+			}
+			if w.Project.Spec.Routes.Judge == project.PluginPlaceholder {
+				fmt.Fprintln(out, "Tests are routed to the placeholder judge, which passes every case without checking it.")
+			}
+
+			if failed+unbuilt > 0 {
+				return errFailed
+			}
+
+			return nil
+		},
+	}
+}
+
+// describeCase prints the cases worth a line: failures, and outputs that are
+// not built.
+func describeCase(c testrun.Case) string {
+	switch {
+	case c.Status == testrun.Unbuilt:
+		return fmt.Sprintf("  ? %s on %s: not built", c.Test, c.Output)
+	case !c.Result.Pass:
+		return fmt.Sprintf("  x %s on %s: %s", c.Test, c.Output, strings.Join(c.Result.Reasons, "; "))
+	}
+
+	return ""
+}
+
 func backendFor(p *project.Project) backend.Backend {
 	// Backend plugins arrive with the plugin protocol; validate already
 	// accepts them, and until then everything is stored locally.
@@ -263,12 +377,12 @@ func newGraphCmd() *cobra.Command {
 		Short: "Print the project's node graph in Graphviz format",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, g, err := loadGraph(cmd, projectDir(args))
+			w, err := open(cmd, projectDir(args))
 			if err != nil {
 				return err
 			}
 
-			fmt.Fprint(cmd.OutOrStdout(), g.Dot())
+			fmt.Fprint(cmd.OutOrStdout(), w.Graph.Dot())
 
 			return nil
 		},

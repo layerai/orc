@@ -1,0 +1,14 @@
+# AppLovin's creative specs for promoting apps. Video ads carry no text the
+# advertiser supplies, and the page gives no pixel size.
+version: orc-targets/v1
+id: applovin.video
+network: applovin
+placement: Video
+media: [video]
+aspect_ratios: ["9:16"]
+duration: { max: 60 }
+max_bytes: 1000000000
+verified: true
+sources:
+  - url: https://support.applovin.com/en/growth/promoting-your-apps/welcome-to-applovin/creative-specs-and-guidelines
+    checked: "2026-12-15"

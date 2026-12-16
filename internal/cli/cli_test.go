@@ -49,9 +49,11 @@ routes:
   build:
     "*": placeholder
     "image.*": test
+  judge: placeholder
 locales: [en, de, ja]
 axes:
   opening: [reward, character]
+targets: {version: 0.1.0}
 `)
 
 	return root

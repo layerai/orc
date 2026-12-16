@@ -99,9 +99,11 @@ routes:
   build:
     "*": placeholder
     "image.*": fake
+  judge: placeholder
 locales: [en, de, ja]
 axes:
   opening: [reward, character]
+targets: {version: 0.1.0}
 `)
 
 	return root

@@ -1,7 +1,9 @@
 // Package graph expands a project into the nodes a build works on, and hashes
 // each node from everything it is built from.
 //
-// Inputs (entities, materials, copy per locale, feeds, targets) are leaves.
+// Inputs (entities, materials, copy per locale, feeds, targets) are leaves. A
+// target's hash covers the fields of its spec that change a conformed file,
+// so a new spec release rebuilds only the deliverables it changes.
 // Assets expand into one node per value of their per axis; deliverables into
 // one node per matrix cell. A node's hash covers its own fields, the files it
 // reads, the plugin that builds it, and the hashes of its dependencies, so a
@@ -10,6 +12,7 @@ package graph
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,6 +20,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
+	"github.com/layerai/orc/internal/targets"
 )
 
 // Node kinds.
@@ -56,6 +60,10 @@ type Node struct {
 	Target    string
 	Publisher string
 
+	// TextFields maps a deliverable's text fields to the copy nodes that
+	// fill them in its locale.
+	TextFields map[string]string
+
 	own   any
 	files []string
 }
@@ -87,13 +95,17 @@ type Graph struct {
 	Root  string
 	Nodes map[string]*Node
 
+	// Targets holds the spec of every target a deliverable ships to.
+	Targets *targets.Set
+
 	// Order lists node IDs so that every node comes after its dependencies.
 	Order []string
 }
 
-// Build expands and hashes a validated project.
-func Build(p *project.Project) (*Graph, diag.Diags) {
-	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}}}
+// Build expands and hashes a validated project. Every target a deliverable
+// ships to must have a spec in set.
+func Build(p *project.Project, set *targets.Set) (*Graph, diag.Diags) {
+	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set}}
 
 	b.inputs()
 	b.assets()
@@ -184,7 +196,11 @@ func (b *builder) inputs() {
 func (b *builder) targetNode(target string) string {
 	id := KindTarget + "." + target
 	if _, ok := b.g.Nodes[id]; !ok {
-		b.add(&Node{ID: id, Kind: KindTarget, Name: target, own: target})
+		var own any = target
+		if t, ok := b.g.Targets.Get(target); ok {
+			own = t.Conform()
+		}
+		b.add(&Node{ID: id, Kind: KindTarget, Name: target, own: own})
 	}
 
 	return id
@@ -319,8 +335,11 @@ func (b *builder) copyDeps(name string, axes map[string]string) []string {
 
 // deliverableOwn is what a deliverable's hash covers from its document.
 // expires_with and publish_with decide lifecycle and shipping, not content.
+// The text fields its target takes ship with the files, so their mapping is
+// covered, and the copy itself through the copy nodes it depends on.
 type deliverableOwn struct {
-	From []string `json:"from"`
+	From []string          `json:"from"`
+	Text map[string]string `json:"text,omitempty"`
 }
 
 func (b *builder) deliverables() {
@@ -345,12 +364,45 @@ func (b *builder) deliverables() {
 				Labels:    d.Doc.Labels,
 				Target:    target,
 				Publisher: b.publisher(d.Spec, target),
-				own:       deliverableOwn{From: d.Spec.From},
 			}
 
 			for _, raw := range d.Spec.From {
 				n.Deps = append(n.Deps, b.sourceDeps(raw, axes)...)
 			}
+
+			// Text ships only in fields the target takes, so a cell's hash
+			// covers only those.
+			own := deliverableOwn{From: d.Spec.From}
+			t, _ := b.g.Targets.Get(target)
+
+			for _, field := range project.Sorted(d.Spec.Text) {
+				if t == nil {
+					break
+				}
+				if _, ok := t.Text[field]; !ok {
+					continue
+				}
+
+				ref, err := spec.ParseRef(d.Spec.Text[field], spec.KindCopy)
+				if err != nil {
+					continue
+				}
+
+				if own.Text == nil {
+					own.Text = map[string]string{}
+				}
+				own.Text[field] = d.Spec.Text[field]
+
+				copyID := InstanceID(KindCopy, ref.Name, []string{axes["locale"]})
+				if n.TextFields == nil {
+					n.TextFields = map[string]string{}
+				}
+				n.TextFields[field] = copyID
+				if !slices.Contains(n.Deps, copyID) {
+					n.Deps = append(n.Deps, copyID)
+				}
+			}
+			n.own = own
 			n.Deps = append(n.Deps, b.targetNode(target))
 
 			b.add(n)

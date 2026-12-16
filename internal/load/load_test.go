@@ -11,11 +11,11 @@ func TestFileSkipsEmptyDocuments(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, "a.yaml", "---\nversion: orc/v1\nkind: Copy\nname: a\n---\n# only a comment\n---\n")
 
-	docs, diags := load.Dir(root)
+	read, diags := load.Dir(root)
 	if diags.HasErrors() {
 		t.Fatalf("diagnostics:\n%s", diags)
 	}
-	if len(docs) != 1 {
-		t.Fatalf("read %d documents, want 1", len(docs))
+	if len(read.Docs) != 1 {
+		t.Fatalf("read %d documents, want 1", len(read.Docs))
 	}
 }

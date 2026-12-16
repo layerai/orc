@@ -51,6 +51,36 @@ func TestValidateReportsProblems(t *testing.T) {
 			"version: orc/v1\nkind: Test\nname: brand\ntype: brand\nentity: entity.yeti\n",
 			"entity.yeti is a character, not a brand",
 		},
+		"spec test type": {
+			"tests/checks.yaml",
+			"version: orc/v1\nkind: Test\nname: fits\ntype: spec\n",
+			`type "spec" must be one of brand, policy`,
+		},
+		"text without a locale axis": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\ntext: { headline: copy.tagline }\nmatrix:\n  target: [ios.promo]\n",
+			"text needs a locale matrix axis",
+		},
+		"text naming missing copy": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\ntext: { headline: copy.slogan }\nmatrix:\n  target: [ios.promo]\n  locale: project.locales\n",
+			"copy.slogan is not defined",
+		},
+		"text naming copy missing a locale": {
+			"deliverables/store_tile.yaml",
+			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\ntext: { headline: copy.short }\nmatrix:\n  target: [ios.promo]\n  locale: project.locales\n---\nversion: orc/v1\nkind: Copy\nname: short\ntext: { en: Play }\n",
+			`copy.short has no "de" text, and this deliverable ships in de`,
+		},
+		"duplicate local target": {
+			"targets.yaml",
+			"version: orc-targets/v1\nid: meta.reels\nnetwork: meta\nplacement: Reels\nmedia: [video]\n---\nversion: orc-targets/v1\nid: meta.reels\nnetwork: meta\nplacement: Reels\nmedia: [video]\n",
+			"target meta.reels is already defined at targets.yaml:1",
+		},
+		"invalid local target": {
+			"targets.yaml",
+			"version: orc-targets/v1\nid: meta.reels\nnetwork: meta\nplacement: Reels\nmedia: [hologram]\n",
+			`media "hologram" must be one of`,
+		},
 		"duplicate name": {
 			"extra.yaml",
 			"version: orc/v1\nkind: Copy\nname: tagline\ntext: { en: hi }\n",
@@ -87,5 +117,27 @@ axes:
 	_, diags := project.Load(root)
 	if !strings.Contains(diags.String(), `no build route matches recipe "video.image_to_video"`) {
 		t.Errorf("expected a missing route error:\n%s", diags)
+	}
+}
+
+func TestValidateChecksTheTargetsPin(t *testing.T) {
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+routes:
+  build:
+    "*": placeholder
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: { source: layerai, version: latest }
+`)
+
+	_, diags := project.Load(root)
+	for _, want := range []string{`targets.version "latest" must be an exact release`, `targets.source "layerai" must look like owner/name`, "has tests but no routes.judge"} {
+		if !strings.Contains(diags.String(), want) {
+			t.Errorf("diagnostics do not mention %q:\n%s", want, diags)
+		}
 	}
 }

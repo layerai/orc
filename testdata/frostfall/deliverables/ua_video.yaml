@@ -8,3 +8,4 @@ matrix:
   locale: project.locales
   opening: project.axes.opening
 expires_with: feed.liveops.end_date
+text: {primary_text: copy.tagline}

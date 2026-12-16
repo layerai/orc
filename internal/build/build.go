@@ -5,7 +5,6 @@ package build
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
@@ -92,6 +92,10 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	}
 
 	result := &Result{}
+	l.Targets = nil
+	if g.Targets != nil {
+		l.Targets = g.Targets.Pin
+	}
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
@@ -397,35 +401,54 @@ func (r *runner) store(ctx context.Context, path string) (string, error) {
 
 // ---- Deliverables ----
 
-// packageManifest is what a deliverable stores until target conforming
-// arrives: which target it is for, and the stored inputs it is made from.
-type packageManifest struct {
-	Deliverable string              `json:"deliverable"`
-	Target      string              `json:"target"`
-	Axes        map[string]string   `json:"axes"`
-	Inputs      map[string][]string `json:"inputs"`
-}
-
+// buildDeliverable conforms every file the deliverable is made from to its
+// target and stores the results, in dependency order.
 func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
-	manifest := packageManifest{Deliverable: n.ID, Target: n.Target, Axes: n.Axes, Inputs: map[string][]string{}}
+	t, ok := r.g.Targets.Get(n.Target)
+	if !ok {
+		return fmt.Errorf("target %s has no spec", n.Target)
+	}
+
+	var refs []string
 
 	for _, dep := range n.Deps {
-		if r.g.Nodes[dep].Buildable() {
-			manifest.Inputs[dep] = r.l.Nodes[dep].Outputs
+		d := r.g.Nodes[dep]
+
+		var files [][]byte
+		switch d.Kind {
+		case graph.KindAsset:
+			for _, ref := range r.l.Nodes[dep].Outputs {
+				data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+				if err != nil {
+					return fmt.Errorf("%s output %s: %w", dep, ref, err)
+				}
+				files = append(files, data)
+			}
+		case graph.KindMaterial:
+			for _, path := range d.Files() {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				files = append(files, data)
+			}
+		}
+
+		for _, data := range files {
+			conformed, err := conform.Conform(data, t)
+			if err != nil {
+				return fmt.Errorf("conforming a file of %s to %s: %w", dep, n.Target, err)
+			}
+
+			ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(conformed.Data))
+			if err != nil {
+				return err
+			}
+			refs = append(refs, ref)
 		}
 	}
 
-	data, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(data))
-	if err != nil {
-		return err
-	}
-
-	r.record(n, []string{ref}, "")
+	r.record(n, refs, "")
 
 	return nil
 }
