@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/layerai/orc/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* describe input files with their size and media type ([#14](https://github.com/layerai/orc/issues/14)) ([84c5432](https://github.com/layerai/orc/commit/84c543212bfb6f89bc93631322ba7b25c5e178f4))
+* **lint:** check video and audio durations against the target ([#18](https://github.com/layerai/orc/issues/18)) ([aee2e9e](https://github.com/layerai/orc/commit/aee2e9eb6b6e3d6489ad99aa2e60c6b96ace036a))
+* target specs, conforming, lint and test ([#13](https://github.com/layerai/orc/issues/13)) ([14035ca](https://github.com/layerai/orc/commit/14035caf708a4f7bd9e71654202755a49575c820))
+
+
+### Bug Fixes
+
+* pin the example to orc-targets 0.2.0 ([#17](https://github.com/layerai/orc/issues/17)) ([e877ba8](https://github.com/layerai/orc/commit/e877ba8543ba23ef9bd39d7f066853ba5a2120f7))
+
 ## [0.2.0](https://github.com/layerai/orc/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
