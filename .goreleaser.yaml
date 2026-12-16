@@ -32,6 +32,36 @@ archives:
 checksum:
   name_template: checksums.txt
 
+homebrew_casks:
+  - name: orc
+    repository:
+      owner: layerai
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+      # main is protected, so each release opens a PR that the tap's CI lints and automerges.
+      branch: "orc-{{ .Version }}"
+      pull_request:
+        enabled: true
+        base:
+          owner: layerai
+          name: homebrew-tap
+          branch: main
+    directory: Casks
+    homepage: https://github.com/layerai/orc
+    description: "Open Runtime for Creatives: plan and build creative projects described in YAML"
+    license: Apache-2.0
+    commit_author:
+      name: orc-release-bot
+      email: noreply@github.com
+    commit_msg_template: "orc {{ .Tag }}"
+    skip_upload: auto
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/orc"]
+          end
+
 # release-please writes the changelog and creates the GitHub release;
 # goreleaser only attaches the binaries to it.
 changelog:
