@@ -13,6 +13,8 @@ import (
 	_ "image/gif" // registers GIF for image.DecodeConfig
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/layerai/orc/internal/backend"
@@ -20,6 +22,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/media"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/targets"
@@ -178,8 +181,11 @@ func (r *linter) files(ctx context.Context, n *graph.Node, t *targets.Spec) erro
 			r.errorf(n, "%s is %d bytes; %s takes at most %d", label, len(data), t.ID, t.MaxBytes)
 		}
 
-		if kind == targets.MediaImage {
+		switch kind {
+		case targets.MediaImage:
 			r.image(n, t, label, data)
+		case targets.MediaVideo, targets.MediaAudio:
+			r.duration(n, t, label, data)
 		}
 	}
 
@@ -199,4 +205,29 @@ func (r *linter) image(n *graph.Node, t *targets.Spec, label string, data []byte
 	case !t.MatchesRatio(cfg.Width, cfg.Height):
 		r.errorf(n, "%s is %dx%d, which is none of %s's aspect ratios (%s)", label, cfg.Width, cfg.Height, t.ID, strings.Join(t.AspectRatios, ", "))
 	}
+}
+
+// duration checks how long a video or audio file plays. A file whose
+// container does not state its length exactly is not checked.
+func (r *linter) duration(n *graph.Node, t *targets.Spec, label string, data []byte) {
+	if t.Duration == nil {
+		return
+	}
+
+	got, ok := media.Duration(data)
+	if !ok {
+		return
+	}
+
+	switch d := t.Duration; {
+	case d.Max > 0 && got > d.Max:
+		r.errorf(n, "%s is %ss long; %s takes at most %ss", label, seconds(got), t.ID, seconds(d.Max))
+	case got < d.Min:
+		r.errorf(n, "%s is %ss long; %s takes at least %ss", label, seconds(got), t.ID, seconds(d.Min))
+	}
+}
+
+// seconds formats a length to the millisecond, without trailing zeros.
+func seconds(s float64) string {
+	return strconv.FormatFloat(math.Round(s*1000)/1000, 'f', -1, 64)
 }

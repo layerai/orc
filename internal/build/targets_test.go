@@ -3,9 +3,11 @@ package build_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -225,6 +227,73 @@ verified: false
 	}
 	if wrongMedia != 3 {
 		t.Errorf("want 3 errors for the App Store tiles, got %d", wrongMedia)
+	}
+}
+
+// mp4 is the smallest MP4 file lint reads a length from: a file type box, a
+// movie header saying the movie lasts duration / timescale seconds, and an
+// empty media data box. With no timescale the movie box is left out, so the
+// length is unknown.
+func mp4(timescale, duration uint32) string {
+	box := func(kind string, payload []byte) []byte {
+		out := binary.BigEndian.AppendUint32(nil, uint32(8+len(payload)))
+		return append(append(out, kind...), payload...)
+	}
+
+	file := box("ftyp", []byte("isom\x00\x00\x02\x00isommp41"))
+	if timescale > 0 {
+		var mvhd []byte
+		for _, v := range []uint32{0, 0, 0, timescale, duration} { // version and flags, created, modified
+			mvhd = binary.BigEndian.AppendUint32(mvhd, v)
+		}
+		mvhd = append(mvhd, make([]byte, 80)...)
+		file = append(file, box("moov", box("mvhd", mvhd))...)
+	}
+
+	return string(append(file, box("mdat", nil)...))
+}
+
+func TestLintChecksVideoDurations(t *testing.T) {
+	root := testutil.Frostfall(t)
+
+	// Gameplay captures go out as they are, to meta.reels (10 to 90 seconds
+	// here) and applovin.video (at most 60). The first capture is too short
+	// for Reels, the second too long for both, and the third does not state
+	// its length, so it is not checked.
+	testutil.Write(t, root, "targets/meta_reels.yaml", reelsSpec("duration: { min: 10, max: 90 }\n"))
+	testutil.Write(t, root, "captures/clip_01.mp4", mp4(1000, 6500))
+	testutil.Write(t, root, "captures/clip_02.mp4", mp4(30000, 3_600_000))
+	testutil.Write(t, root, "captures/clip_03.mp4", mp4(0, 0))
+	testutil.Write(t, root, "deliverables/gameplay_cut.yaml", `version: orc/v1
+kind: Deliverable
+name: gameplay_cut
+from: material.gameplay
+matrix:
+  target: [meta.reels, applovin.video]
+`)
+	buildAll(t, root)
+
+	w := open(t, root)
+	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.Lock, backend.NewLocal(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var errs []string
+	for _, d := range report.Diags {
+		if d.Severity == diag.Error {
+			errs = append(errs, d.Message)
+		}
+	}
+
+	want := []string{
+		"deliverable.gameplay_cut[applovin.video]: file 2 is 120s long; applovin.video takes at most 60s",
+		"deliverable.gameplay_cut[meta.reels]: file 1 is 6.5s long; meta.reels takes at least 10s",
+		"deliverable.gameplay_cut[meta.reels]: file 2 is 120s long; meta.reels takes at most 90s",
+	}
+	slices.Sort(errs)
+	if !slices.Equal(errs, want) {
+		t.Errorf("lint errors:\n%s\nwant:\n%s", strings.Join(errs, "\n"), strings.Join(want, "\n"))
 	}
 }
 
