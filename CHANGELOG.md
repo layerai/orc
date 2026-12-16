@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/layerai/orc/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* judge tests with plugins ([#28](https://github.com/layerai/orc/issues/28)) ([60cce5a](https://github.com/layerai/orc/commit/60cce5a7bd84c5b5beef7b90f7c347798f8a9c13))
+
 ## [0.4.0](https://github.com/layerai/orc/compare/v0.3.1...v0.4.0) (2026-12-16)
 
 
