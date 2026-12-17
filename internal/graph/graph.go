@@ -151,11 +151,19 @@ func InstanceID(kind, name string, values []string) string {
 
 // ---- Inputs ----
 
+// entityOwn is what an entity's hash covers. Entities once had a trained
+// field that nothing used; it stays here, always empty, so that removing it
+// changed no entity's hash and rebuilt nothing.
+type entityOwn struct {
+	*spec.Entity
+	Trained string
+}
+
 func (b *builder) inputs() {
 	for _, name := range project.Sorted(b.p.Entities) {
 		e := b.p.Entities[name]
 
-		n := &Node{ID: e.Doc.Address(), Kind: KindEntity, Name: name, Pos: e.Doc.Pos, Labels: e.Doc.Labels, own: e.Spec}
+		n := &Node{ID: e.Doc.Address(), Kind: KindEntity, Name: name, Pos: e.Doc.Pos, Labels: e.Doc.Labels, own: entityOwn{Entity: e.Spec}}
 		for _, path := range e.Spec.Refs.All() {
 			n.files = append(n.files, b.p.DocPath(e.Doc, path))
 		}

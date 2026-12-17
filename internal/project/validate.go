@@ -169,10 +169,6 @@ func (v *validator) entities() {
 				v.errorf(e.Doc, "reference file %q not found (paths are relative to %s)", path, e.Doc.Pos.File)
 			}
 		}
-
-		if e.Spec.Trained != "" {
-			v.schemeClaimed(e.Doc, e.Spec.Trained)
-		}
 	}
 }
 
