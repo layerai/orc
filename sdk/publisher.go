@@ -14,11 +14,15 @@ type Publisher interface {
 
 // PublishRequest asks to publish one deliverable instance.
 type PublishRequest struct {
-	// Deliverable and Hash are the join key. Stamp them where the
-	// destination allows, such as an ad's name, UTM parameters or metadata,
-	// so results can be matched back to what was built.
+	// Deliverable and Hash identify the instance and its version.
 	Deliverable string `json:"deliverable"`
 	Hash        string `json:"hash"`
+
+	// Creative is the name to publish it under, and Version the version
+	// the name carries. Results come back by this name, so use it as the
+	// creative's name on the destination, as it is.
+	Creative string `json:"creative_name"`
+	Version  int    `json:"version"`
 
 	// Name is the deliverable's name; Axes are the instance's axis values
 	// (target, locale, declared axes), and Labels its document's labels.

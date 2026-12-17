@@ -25,6 +25,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
@@ -107,6 +108,11 @@ func (n *Node) Text() string {
 	return text
 }
 
+// Instance describes a deliverable instance for naming.
+func (n *Node) Instance() naming.Instance {
+	return naming.Instance{Deliverable: n.Name, Target: n.Target, AxisNames: n.AxisNames, Axes: n.Axes, Labels: n.Labels}
+}
+
 // Buildable reports whether the node is an output the engine builds.
 func (n *Node) Buildable() bool {
 	return n.Kind == KindAsset || n.Kind == KindDeliverable
@@ -124,6 +130,11 @@ type Graph struct {
 	Order []string
 
 	plugins map[string]string
+}
+
+// Naming returns the convention a project's deliverables are named by.
+func Naming(p *project.Project, set *targets.Set) naming.Convention {
+	return naming.Convention{Project: p.Doc.Name, ProjectLabels: p.Doc.Labels, Spec: p.Spec.Naming, Targets: set}
 }
 
 // Build expands and hashes a validated project. Every target a deliverable

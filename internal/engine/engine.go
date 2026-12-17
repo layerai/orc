@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore"
@@ -109,8 +111,41 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 	if graphDiags.HasErrors() {
 		return nil, diags
 	}
+	diags.Extend(CheckNames(p, g))
 
 	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
+}
+
+// CheckNames warns about deliverable instances whose creative names, at
+// their first version, collide or are longer than their target takes.
+// Publishing holds such instances back; the warning says so before then.
+func CheckNames(p *project.Project, g *graph.Graph) diag.Diags {
+	var diags diag.Diags
+	conv := graph.Naming(p, g.Targets)
+	pos := p.Doc.Pos
+
+	byName := map[string][]string{}
+	for _, id := range g.Order {
+		n := g.Nodes[id]
+		if n.Kind != graph.KindDeliverable {
+			continue
+		}
+
+		name := conv.Name(n.Instance(), 1)
+		byName[naming.Key(name)] = append(byName[naming.Key(name)], id)
+
+		if limit := conv.MaxLength(n.Instance()); limit > 0 && len(name) > limit {
+			diags.Warnf(pos.File, pos.Line, "%s: its creative name %s is %d characters, and %s takes %d; it cannot be published until the naming convention is shorter", id, name, len(name), n.Target, limit)
+		}
+	}
+
+	for _, key := range project.Sorted(byName) {
+		if ids := byName[key]; len(ids) > 1 {
+			diags.Warnf(pos.File, pos.Line, "naming: %s all get the creative name %s; add a field that tells them apart, or they cannot be published", strings.Join(ids, ", "), key)
+		}
+	}
+
+	return diags
 }
 
 // Feeds returns the resolver for each source scheme: the engine's own for

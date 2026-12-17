@@ -1,6 +1,7 @@
 # Results
 
-Status: proposed.
+Status: accepted. Rollout step 2, names and CSV import, is implemented in `internal/naming` and
+`internal/results`.
 
 A result is something measured about a published deliverable: an ad's spend, installs and ROAS, a
 store tile's conversion rate, a score from a study. Results come into `orc` by import only. `orc`
@@ -41,7 +42,9 @@ naming:
     applovin: { fields: [project.labels.code, deliverable, locale, axes.opening, version] }
 ```
 
-`ua_video[meta.reels,en,reward]`, at its third published version, is then `ff_ua_video_meta_en_reward_v3`.
+`ua_video[meta.reels,en,reward]`, at its third published version, is then
+`ff_ua_video_meta_en_reward_v3`. Without a convention, a name is the deliverable and its axis
+values in matrix order: `ua_video_meta_reels_en_reward_v3`.
 
 | Field | Value |
 | --- | --- |
@@ -54,13 +57,17 @@ naming:
 | `version` | `v` and the instance's version |
 
 - **Version.** Each deliverable instance has a version counter: v1 when first published, and one
-  more each time a changed hash is published. It is always in the name. `orc` appends it when the
-  convention does not place it.
+  more each time a changed hash is published. An instance that comes back at a hash it was
+  published at before is the same creative, and keeps that version. The version is always in the
+  name: `orc` appends it when the convention does not place it.
 - **Per-network overrides.** `networks.<network>` replaces `fields` or `separator` for targets on
   that network, since networks differ in what they accept.
-- **Checks.** `orc validate` checks every name against the target network's length limit and
-  allowed characters, from the target spec, and checks that no two instances share a name.
-  Values are lowercased, and characters a network does not allow become the separator.
+- **Characters.** Values are lowercased, and every run of characters other than a-z and 0-9
+  becomes the separator, so a name holds nothing a network might refuse. A value that is empty,
+  such as a label the deliverable does not have, is left out.
+- **Checks.** `orc publish` holds back an instance whose name is longer than its target's
+  `name.max_length`, in the target spec, or whose name another instance shares, or was issued to
+  something else; `orc validate` warns about the first two ahead of time.
 - **Issued names.** On publish, `orc` records each name in the state with the instance and the
   hash it was published at. Names stay in the state after an instance is retired, so late results
   still match. A name is never issued twice.
@@ -106,9 +113,11 @@ name is allowed and is passed through.
 | Ratio metrics | `ctr`, `cpi`, `ipm` |
 | Cohort metrics | `<metric>_d<days>`, such as `roas_d7`, `revenue_d30`, `retention_d1` |
 
-Additive metrics can be summed across rows. Ratios and cohort metrics cannot: `orc` recomputes a
-ratio from its parts where it can (`cpi` from `spend` and `installs`) and otherwise does not
-aggregate it. A plugin declares any metric of its own as additive or not in `describe`.
+Additive metrics can be summed across rows, and so can a cohort metric whose base is additive
+(`revenue_d7`). Ratios cannot: `orc` recomputes a ratio from its parts where it can (`ctr`, `cpi`,
+`ipm`, `cpm`, and `roas_d<n>` from `revenue_d<n>` and `spend`) and otherwise does not aggregate it
+(`retention_d1`). Any other metric is summed, unless a plugin declares it not additive in
+`describe`.
 
 ### Matching
 
@@ -143,9 +152,10 @@ numbers that changed since are read again. `--since` fetches from an earlier dat
 The key of a row is its source, name, period, cohort and dimensions. Importing a row with the
 same key replaces the old one, with the newer `measured_at`.
 
-CSV import is built into `orc`, in `orc`'s own column format: `name`, `period_start`,
-`period_end`, `cohort`, then a `dim.` column per dimension and one column per metric. It serves
-one-off data and tests. Vendor formats belong in plugins.
+CSV import is built into `orc`, in `orc`'s own column format: `name`; `date` for a day, or
+`period_start` and `period_end`; optional `cohort` and `external_id`; then a `dim.` column per
+dimension and one column per metric. Its source is `csv` unless `--source` names another. It
+serves one-off data and tests. Vendor formats belong in plugins.
 
 ## Storage
 
@@ -191,7 +201,7 @@ on results.
 `orc report` shows results next to each deliverable instance it already lists: the standard
 metrics, summed or recomputed over a period (`--since`, default the last 7 days), per version.
 Two versions of an instance are shown side by side, which is the comparison names were made
-for. The unmatched count of the last import is shown once, at the end.
+for. How many rows of the period name no creative `orc` published is shown once, at the end.
 
 ## Plugins
 
@@ -210,8 +220,9 @@ for. The unmatched count of the last import is shown once, at the end.
 1. **This document.**
 2. **Names and import, in `orc`:** the naming convention and its checks, the version counter,
    issued names in the state, the name in the publish request and in `core`'s exports,
-   `routes.results`, `orc results import` with CSV, blob storage, and results in `orc report`.
-3. **The protocol:** `results_fetch`, the backend results capability, and both in the Go SDK.
+   `orc results import` with CSV, blob storage, and results in `orc report`. **Done.**
+3. **The protocol:** `results_fetch` and `routes.results`, the backend results capability, and
+   both in the Go SDK.
 4. **Layer:** the backend results capability in `orc-plugin-layer`.
 5. **AppsFlyer**, then **Singular**.
 6. **Acting on results**, and feeding them into builds.

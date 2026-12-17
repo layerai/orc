@@ -134,9 +134,9 @@ func renderPublishPlan(w interface{ Write([]byte) (int, error) }, plan *publish.
 	for _, it := range plan.Items {
 		switch it.Action {
 		case publish.Publish:
-			fmt.Fprintf(w, "  + %-*s  publish with %s\n", width, it.Node, it.Publisher)
+			fmt.Fprintf(w, "  + %-*s  publish with %s as %s\n", width, it.Node, it.Publisher, it.Name)
 		case publish.Update:
-			fmt.Fprintf(w, "  ~ %-*s  update with %s (changed since it was published)\n", width, it.Node, it.Publisher)
+			fmt.Fprintf(w, "  ~ %-*s  update with %s as %s (changed since it was published)\n", width, it.Node, it.Publisher, it.Name)
 		case publish.Resume:
 			fmt.Fprintf(w, "  ~ %-*s  resume publishing with %s (job %s)\n", width, it.Node, it.Publisher, it.Record.Job.ID)
 		case publish.Retire:

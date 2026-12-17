@@ -8,6 +8,9 @@
 // the state, so a run publishes only what changed, and a publication job
 // that is interrupted is resumed. A deliverable whose expires_with feed value
 // has passed is retired, and is not published again.
+//
+// Every version an instance publishes goes out under a creative name of its
+// own (package naming), which the state keeps so results can be matched back.
 package publish
 
 import (
@@ -23,6 +26,7 @@ import (
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/lint"
+	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publisher"
@@ -72,6 +76,12 @@ type Item struct {
 
 	// Record is where the instance is published now, if anywhere.
 	Record *state.Publication
+
+	// Name is the creative name the instance publishes under, at Version:
+	// the name it would publish under for an instance to publish or update,
+	// and the one it went out under for the rest.
+	Name    string
+	Version int
 
 	node *graph.Node
 }
@@ -146,6 +156,7 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 	}
 
 	plan := &Plan{}
+	conv := graph.Naming(p, g.Targets)
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
@@ -156,6 +167,7 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 		it := Item{Node: id, Publisher: n.Publisher, node: n}
 		if rec, ok := st.Published[id]; ok {
 			it.Record = &rec
+			it.Name, it.Version = rec.Name, rec.Version
 		}
 
 		expired := !n.ExpiresAt.IsZero() && !now.Before(n.ExpiresAt)
@@ -182,6 +194,10 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 				return nil, err
 			}
 
+			it.Version = st.VersionOf(id, n.Hash)
+			it.Name = conv.Name(n.Instance(), it.Version)
+			reasons = append(reasons, nameProblems(conv, st, n, it.Name)...)
+
 			switch {
 			case len(reasons) > 0:
 				it.Action, it.Reasons = Blocked, reasons
@@ -206,11 +222,58 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 
 		for _, id := range gone {
 			rec := st.Published[id]
-			plan.Items = append(plan.Items, Item{Node: id, Publisher: rec.Publisher, Action: Retire, Record: &rec})
+			plan.Items = append(plan.Items, Item{Node: id, Publisher: rec.Publisher, Action: Retire, Record: &rec, Name: rec.Name, Version: rec.Version})
 		}
 	}
 
+	sameName(plan)
+
 	return plan, nil
+}
+
+// nameProblems says why an instance cannot go out under a name: its target
+// takes no name that long, or the name was issued for something else.
+func nameProblems(conv naming.Convention, st *state.State, n *graph.Node, name string) []string {
+	var reasons []string
+
+	if limit := conv.MaxLength(n.Instance()); limit > 0 && len(name) > limit {
+		reasons = append(reasons, fmt.Sprintf("its name %s is %d characters, and %s takes %d: shorten the naming convention", name, len(name), n.Target, limit))
+	}
+
+	if issued, ok := st.Names[naming.Key(name)]; ok && (issued.Deliverable != n.ID || issued.Hash != n.Hash) {
+		reasons = append(reasons, fmt.Sprintf("its name %s was issued to %s %s: change the naming convention", name, issued.Deliverable, naming.Version(issued.Version)))
+	}
+
+	return reasons
+}
+
+// sameName holds back instances that would publish under the same name, so
+// results for that name could not be told apart.
+func sameName(plan *Plan) {
+	byName := map[string][]int{}
+	for i, it := range plan.Items {
+		if it.Action == Publish || it.Action == Update {
+			key := naming.Key(it.Name)
+			byName[key] = append(byName[key], i)
+		}
+	}
+
+	for _, items := range byName {
+		if len(items) < 2 {
+			continue
+		}
+		for _, i := range items {
+			var others []string
+			for _, j := range items {
+				if j != i {
+					others = append(others, plan.Items[j].Node)
+				}
+			}
+			it := &plan.Items[i]
+			it.Action = Blocked
+			it.Reasons = append(it.Reasons, fmt.Sprintf("its name %s is also the name of %s: add a field that tells them apart to the naming convention", it.Name, strings.Join(others, ", ")))
+		}
+	}
 }
 
 // blockers lists why an instance is not ready to publish.
@@ -368,6 +431,15 @@ func (r *runner) publish(ctx context.Context, it *Item) error {
 		return err
 	}
 
+	// The name is issued before the publisher sees it, so it is never
+	// issued again, whatever happens to this publication.
+	if key := naming.Key(it.Name); r.st.Names[key].Deliverable == "" {
+		r.st.Names[key] = state.IssuedName{Name: it.Name, Deliverable: it.Node, Version: it.Version, Hash: it.node.Hash, IssuedAt: r.now()}
+		if err := r.st.Save(ctx); err != nil {
+			return err
+		}
+	}
+
 	var sub *publisher.Submission
 	err = jobs.Retry(ctx, r.opts.Jobs, func() (err error) {
 		sub, err = pub.Publish(ctx, req)
@@ -388,7 +460,7 @@ func (r *runner) publish(ctx context.Context, it *Item) error {
 	}
 
 	// While the job runs, the record still names the version it replaces.
-	rec := state.Publication{Hash: it.node.Hash, Publisher: it.Publisher, Job: &state.Job{ID: sub.Job, SubmittedAt: r.now()}}
+	rec := state.Publication{Hash: it.node.Hash, Publisher: it.Publisher, Name: it.Name, Version: it.Version, Job: &state.Job{ID: sub.Job, SubmittedAt: r.now()}}
 	if req.Previous != nil {
 		rec.ExternalID, rec.URL = req.Previous.ExternalID, req.Previous.URL
 	}
@@ -473,6 +545,8 @@ func (r *runner) record(ctx context.Context, it *Item, published publisher.Publi
 	rec := state.Publication{
 		Hash:        it.node.Hash,
 		Publisher:   it.Publisher,
+		Name:        it.Name,
+		Version:     it.Version,
 		ExternalID:  published.ExternalID,
 		URL:         published.URL,
 		PublishedAt: r.now(),
@@ -521,6 +595,8 @@ func (r *runner) request(ctx context.Context, it *Item) (publisher.Request, erro
 		Deliverable: n.ID,
 		Hash:        n.Hash,
 		Name:        n.Name,
+		Creative:    it.Name,
+		Version:     it.Version,
 		Axes:        n.Axes,
 		Labels:      n.Labels,
 		Refs:        []string{},

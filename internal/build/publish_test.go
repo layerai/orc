@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/project"
@@ -96,19 +97,22 @@ func TestPublishWaitsForBuildsAndTests(t *testing.T) {
 		t.Fatalf("after tests: %d to publish, want all 24: %+v", n, plan.Counts())
 	}
 
-	// The core publisher exports each instance to dist/, with a manifest
-	// that carries the join key, the target and the text.
+	// The core publisher exports each instance to dist/, named with its
+	// creative name, with a manifest that carries the name, the target and
+	// the text.
 	if _, err := publishWith(t, root, nil, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 
 	tile := filepath.Join(root, "dist", "store_tile", "gplay.feature", "en")
-	if _, err := os.Stat(filepath.Join(tile, "1.png")); err != nil {
+	if _, err := os.Stat(filepath.Join(tile, "store_tile_gplay_feature_en_v1.png")); err != nil {
 		t.Errorf("the Google Play tile was not exported: %v", err)
 	}
 
 	var m struct {
 		Deliverable, Hash, Target string
+		Creative                  string `json:"creative_name"`
+		Version                   int
 		Text                      map[string]string
 	}
 	data, err := os.ReadFile(filepath.Join(root, "dist", "ua_video", "meta.reels", "de", "reward", "manifest.json"))
@@ -119,12 +123,12 @@ func TestPublishWaitsForBuildsAndTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := open(t, root)
-	if m.Deliverable != "deliverable.ua_video[meta.reels,de,reward]" || m.Hash != w.Graph.Nodes[m.Deliverable].Hash || m.Target != "meta.reels" || m.Text["primary_text"] != "Das Fest beginnt" {
+	if m.Deliverable != "deliverable.ua_video[meta.reels,de,reward]" || m.Hash != w.Graph.Nodes[m.Deliverable].Hash || m.Target != "meta.reels" || m.Creative != "ua_video_meta_reels_de_reward_v1" || m.Version != 1 || m.Text["primary_text"] != "Das Fest beginnt" {
 		t.Errorf("manifest = %+v", m)
 	}
 
 	st := readState(t, root)
-	if rec := st.Published["deliverable.store_tile[gplay.feature,en]"]; rec.Publisher != "core" || rec.ExternalID != "dist/store_tile/gplay.feature/en" {
+	if rec := st.Published["deliverable.store_tile[gplay.feature,en]"]; rec.Publisher != "core" || rec.ExternalID != "dist/store_tile/gplay.feature/en" || rec.Name != "store_tile_gplay_feature_en_v1" || rec.Version != 1 {
 		t.Errorf("record = %+v", rec)
 	}
 
@@ -163,15 +167,30 @@ text:
 			t.Errorf("%s is updated, but only German copy changed", it.Node)
 		}
 	}
+	for _, it := range updates {
+		if it.Version != 2 || !strings.Contains(it.Name, "_de_") || !strings.HasSuffix(it.Name, "_v2") {
+			t.Errorf("%s updates as %s v%d, want its second version", it.Node, it.Name, it.Version)
+		}
+	}
 	if _, err := publishWith(t, root, nil, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "dist", "ua_video", "tiktok.in_feed", "de", "character", "manifest.json"))
-	if !strings.Contains(string(data), "Das Winterfest beginnt") {
-		t.Errorf("the export still has the old copy:\n%s", data)
+	if !strings.Contains(string(data), "Das Winterfest beginnt") || !strings.Contains(string(data), `"creative_name": "ua_video_tiktok_in_feed_de_character_v2"`) {
+		t.Errorf("the export still has the old copy or name:\n%s", data)
+	}
+
+	// Both versions' names stay issued, each to its own version, so results
+	// for either still match.
+	st := readState(t, root)
+	for name, want := range map[string]int{"ua_video_tiktok_in_feed_de_character_v1": 1, "ua_video_tiktok_in_feed_de_character_v2": 2} {
+		if issued := st.Names[name]; issued.Deliverable != "deliverable.ua_video[tiktok.in_feed,de,character]" || issued.Version != want {
+			t.Errorf("names[%s] = %+v", name, issued)
+		}
 	}
 
 	// A deliverable that leaves the project is retired, and its export goes.
+	tile := readFile(t, root, "deliverables/store_tile.yaml")
 	testutil.Write(t, root, "deliverables/store_tile.yaml", "# removed\n")
 	plan = publishPlan(t, root)
 	if n := len(actions(plan, publish.Retire)); n != 6 {
@@ -183,10 +202,32 @@ text:
 	if _, err := os.Stat(filepath.Join(root, "dist", "store_tile", "ios.promo", "ja")); !os.IsNotExist(err) {
 		t.Errorf("the retired export is still there: %v", err)
 	}
-	for id := range readState(t, root).Published {
+	st = readState(t, root)
+	for id := range st.Published {
 		if strings.Contains(id, "store_tile") {
 			t.Errorf("%s is still recorded as published", id)
 		}
+	}
+	if _, ok := st.Names["store_tile_ios_promo_ja_v1"]; !ok {
+		t.Error("retiring a deliverable dropped the name it was published under")
+	}
+
+	// Back in the project unchanged, a tile is the same creative, and goes
+	// out under the name issued for it before.
+	testutil.Write(t, root, "deliverables/store_tile.yaml", tile)
+	buildAll(t, root)
+	testAll(t, root, nil)
+	found := false
+	for _, it := range actions(publishPlan(t, root), publish.Publish) {
+		if it.Node == "deliverable.store_tile[ios.promo,ja]" {
+			found = true
+			if it.Name != "store_tile_ios_promo_ja_v1" || it.Version != 1 {
+				t.Errorf("an unchanged tile back in the project publishes as %s v%d", it.Name, it.Version)
+			}
+		}
+	}
+	if !found {
+		t.Error("the tile back in the project is not published")
 	}
 }
 
@@ -351,5 +392,61 @@ func TestPluginPublishers(t *testing.T) {
 	}
 	if rec := readState(t, root2).Published["deliverable.store_tile[gplay.feature,de]"]; rec.Publisher != "core" {
 		t.Errorf("record = %+v", rec)
+	}
+}
+
+func TestNamesThatCollideOrRunLongHoldDeliverablesBack(t *testing.T) {
+	root := testutil.Frostfall(t)
+
+	// Named by deliverable and locale alone, the video cuts of one locale
+	// share a name; Google Play takes names of 20 characters at most.
+	testutil.Write(t, root, "project.yaml", readFile(t, root, "project.yaml")+"naming:\n  fields: [deliverable, locale]\n  networks:\n    google_play: { fields: [deliverable, target, locale] }\n")
+	testutil.Write(t, root, "targets/gplay_feature.yaml", `version: orc-targets/v1
+id: gplay.feature
+network: google_play
+placement: Feature graphic
+media: [image]
+aspect_ratios: ["1024:500"]
+size: [1024, 500]
+name: { max_length: 20 }
+`)
+
+	w, diags := engine.Open(context.Background(), root, engine.Options{})
+	if w == nil {
+		t.Fatal(diags)
+	}
+	if got := diags.String(); !strings.Contains(got, "all get the creative name ua_video_en_v1") || !strings.Contains(got, "its creative name store_tile_gplay_feature_en_v1 is 30 characters, and gplay.feature takes 20") {
+		t.Errorf("opening the project warns:\n%s", got)
+	}
+
+	buildAll(t, root)
+	testAll(t, root, nil)
+	plan := publishPlan(t, root)
+
+	reasons := map[string]string{}
+	for _, it := range actions(plan, publish.Blocked) {
+		reasons[it.Node] = strings.Join(it.Reasons, "; ")
+	}
+	if got := reasons["deliverable.ua_video[meta.reels,en,reward]"]; !strings.Contains(got, "its name ua_video_en_v1 is also the name of deliverable.ua_video[") {
+		t.Errorf("a video cut sharing its name: %q", got)
+	}
+	if got := reasons["deliverable.store_tile[gplay.feature,en]"]; !strings.Contains(got, "is 30 characters, and gplay.feature takes 20") {
+		t.Errorf("a tile with too long a name: %q", got)
+	}
+	if got := len(actions(plan, publish.Publish)); got != 3 {
+		t.Errorf("%d publish; want the 3 App Store tiles, which their locales name apart: %+v", got, plan.Counts())
+	}
+}
+
+func TestNamingChangesNoHash(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	// A creative's name is how it ships, not what it is: a new convention
+	// rebuilds nothing, and applies to what is published next.
+	testutil.Write(t, root, "project.yaml", readFile(t, root, "project.yaml")+"naming:\n  separator: \"-\"\n  fields: [project, deliverable, locale]\n")
+	if p := planFor(t, root); !p.Empty() {
+		create, rebuild, retire := p.Counts()
+		t.Errorf("a naming change plans %d to create, %d to rebuild, %d to retire", create, rebuild, retire)
 	}
 }

@@ -58,6 +58,26 @@ func TestValidateReportsProblems(t *testing.T) {
 			"version: orc/v1\nkind: Test\nname: fits\ntype: spec\n",
 			`type "spec" must be one of brand, policy`,
 		},
+		"unknown naming field": {
+			"project.yaml",
+			"version: orc/v1\nkind: Project\nname: frostfall-winter-festival\nlocales: [en]\nnaming: {fields: [deliverable, campaign]}\n",
+			`naming.fields: unknown field "campaign"`,
+		},
+		"naming an undeclared axis": {
+			"project.yaml",
+			"version: orc/v1\nkind: Project\nname: frostfall-winter-festival\nlocales: [en]\nnaming: {fields: [deliverable, axes.season]}\n",
+			"naming.fields: season is not a declared axis",
+		},
+		"naming separator": {
+			"project.yaml",
+			"version: orc/v1\nkind: Project\nname: frostfall-winter-festival\nlocales: [en]\nnaming: {networks: {meta: {separator: \"/\"}}}\n",
+			`naming.networks.meta.separator "/" must be one of _ - .`,
+		},
+		"two versions in a name": {
+			"project.yaml",
+			"version: orc/v1\nkind: Project\nname: frostfall-winter-festival\nlocales: [en]\nnaming: {fields: [version, deliverable, version]}\n",
+			"naming.fields lists version more than once",
+		},
 		"text without a locale axis": {
 			"deliverables/store_tile.yaml",
 			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\ntext: { headline: copy.tagline }\nmatrix:\n  target: [ios.promo]\n",

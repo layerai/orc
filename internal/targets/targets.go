@@ -53,6 +53,7 @@ type Spec struct {
 	MaxBytes     int64                `yaml:"max_bytes" json:"max_bytes,omitempty"`
 	SafeZone     *SafeZone            `yaml:"safe_zone" json:"safe_zone,omitempty"`
 	Text         map[string]TextLimit `yaml:"text" json:"text,omitempty"`
+	Name         *NameLimit           `yaml:"name" json:"name,omitempty"`
 	Verified     bool                 `yaml:"verified" json:"verified,omitempty"`
 	Sources      []Source             `yaml:"sources" json:"sources,omitempty"`
 
@@ -123,6 +124,11 @@ func (l TextLimit) weight(r rune) int {
 	}
 
 	return 1
+}
+
+// NameLimit is what the destination accepts as a creative's name.
+type NameLimit struct {
+	MaxLength int `yaml:"max_length" json:"max_length,omitempty"`
 }
 
 // Source is a documentation page a verified spec was checked against.
@@ -205,7 +211,7 @@ func parseRatio(raw string) (float64, bool) {
 var knownKeys = map[string]bool{
 	"version": true, "id": true, "network": true, "placement": true, "media": true,
 	"aspect_ratios": true, "size": true, "duration": true, "max_bytes": true,
-	"safe_zone": true, "text": true, "verified": true, "sources": true,
+	"safe_zone": true, "text": true, "name": true, "verified": true, "sources": true,
 }
 
 // IsSpec reports whether a YAML document declares the orc-targets/v1 format.
@@ -283,6 +289,9 @@ func Decode(file string, node *yaml.Node) (*Spec, diag.Diags) {
 		if limit.FullWidth < 0 {
 			errorf("text field %q: full_width must be 1 or more", name)
 		}
+	}
+	if s.Name != nil && s.Name.MaxLength < 1 {
+		errorf("name.max_length must be 1 or more")
 	}
 	if s.Verified && len(s.Sources) == 0 {
 		errorf("a verified spec lists the sources it was checked against")

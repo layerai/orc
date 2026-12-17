@@ -91,7 +91,7 @@ func TestPublishWithAPluginPublisher(t *testing.T) {
 
 	// A plugin publisher ships somewhere real, so orc asks.
 	out, _, err = run(t, "no\n", "publish", root)
-	if err != nil || !strings.Contains(out, "+ deliverable.store_tile[gplay.feature,en] ") || !strings.Contains(out, "publish with store") || !strings.Contains(out, "Publish canceled.") {
+	if err != nil || !strings.Contains(out, "+ deliverable.store_tile[gplay.feature,en] ") || !strings.Contains(out, "publish with store as store_tile_gplay_feature_en_v1") || !strings.Contains(out, "Publish canceled.") {
 		t.Fatalf("publish answered no: err = %v\n%s", err, out)
 	}
 	if n := len(received("/publications")); n != 0 {
@@ -108,13 +108,14 @@ func TestPublishWithAPluginPublisher(t *testing.T) {
 		t.Errorf("publish output:\n%s", out)
 	}
 
-	// The 3 Google Play tiles went to the plugin, with their join key and
-	// file; everything else was exported by the core publisher.
+	// The 3 Google Play tiles went to the plugin, with their creative
+	// names and file; everything else was exported by the core publisher.
 	pubs := received("/publications")
 	if len(pubs) != 3 {
 		t.Fatalf("the publisher got %d publications, want 3", len(pubs))
 	}
-	if hash, _ := pubs[0]["hash"].(string); !strings.HasPrefix(hash, "sha256:") || pubs[0]["target"].(map[string]any)["id"] != "gplay.feature" || len(pubs[0]["files"].([]any)) != 1 {
+	if hash, _ := pubs[0]["hash"].(string); !strings.HasPrefix(hash, "sha256:") || pubs[0]["target"].(map[string]any)["id"] != "gplay.feature" || len(pubs[0]["files"].([]any)) != 1 ||
+		!strings.HasPrefix(pubs[0]["creative_name"].(string), "store_tile_gplay_feature_") || pubs[0]["version"] != 1.0 {
 		t.Errorf("publication = %v", pubs[0])
 	}
 	if _, err := os.Stat(filepath.Join(root, "dist", "store_tile", "ios.promo", "ja", "manifest.json")); err != nil {

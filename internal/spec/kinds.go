@@ -17,6 +17,25 @@ type Project struct {
 	Locales []string             `yaml:"locales"`
 	Axes    map[string][]string  `yaml:"axes"`
 	Targets TargetsRef           `yaml:"targets"`
+	Naming  Naming               `yaml:"naming"`
+}
+
+// Naming is the convention published deliverables are named by: the fields
+// a creative name is made of, in order, joined by a separator. Results come
+// back by name, so the name is how they are matched to what was published.
+type Naming struct {
+	Separator string   `yaml:"separator"`
+	Fields    []string `yaml:"fields"`
+
+	// Networks replaces the fields or separator for targets on a network.
+	Networks map[string]NamingOverride `yaml:"networks"`
+}
+
+// NamingOverride is a network's own fields or separator; what it leaves
+// empty comes from the project's convention.
+type NamingOverride struct {
+	Separator string   `yaml:"separator"`
+	Fields    []string `yaml:"fields"`
 }
 
 // State says where the project's state lives: a store type built into orc,
