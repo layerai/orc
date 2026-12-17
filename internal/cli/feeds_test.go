@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/layerai/orc/internal/lock"
@@ -95,5 +98,78 @@ func TestPublishRetiresExpiredDeliverables(t *testing.T) {
 	out, _, err = run(t, "", "publish", root)
 	if err != nil || !strings.Contains(out, "x deliverable.ua_video[meta.reels,en,reward]") || !strings.Contains(out, "6 up to date, 18 expired.") {
 		t.Errorf("publish once expired: err = %v\n%s", err, out)
+	}
+}
+
+func TestFeedPlugin(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	var mu sync.Mutex
+	trends, status := `[{"id": "t1", "title": "Snow forts"}]`, http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path != "/trends" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(trends))
+	}))
+	t.Cleanup(server.Close)
+	serve := func(body string, code int) {
+		mu.Lock()
+		defer mu.Unlock()
+		trends, status = body, code
+	}
+
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "plugins/testfeed.wasm", string(testutil.TestFeed(t)))
+	testutil.Write(t, root, "project.yaml", strings.Replace(readFile(t, root, "project.yaml"), "routes:\n", `plugins:
+  trendsource: { path: plugins/testfeed.wasm, config: { endpoint: "`+server.URL+`" } }
+routes:
+  feeds:
+    "test://": trendsource
+`, 1))
+	testutil.Write(t, root, "trends.yaml", `version: orc/v1
+kind: Feed
+name: trends
+source: test://trends
+use: inspiration
+on_change: propose
+`)
+
+	// Before orc init approves the plugin, the feed cannot be pinned.
+	if _, stderr, err := run(t, "", "plan", root); err == nil || !strings.Contains(stderr, "plugin trendsource is not installed: run orc init") {
+		t.Fatalf("plan before init: err = %v\n%s", err, stderr)
+	}
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := run(t, "", "validate", root); err != nil || !strings.Contains(stderr, "+ feed.trends ") {
+		t.Fatalf("validate: err = %v\n%s", err, stderr)
+	}
+	if l, _ := lock.Read(root); !strings.Contains(string(l.Feeds["trends"].Data), "Snow forts") {
+		t.Fatalf("orc.lock after validate: %s", l.Feeds["trends"].Data)
+	}
+
+	serve(`[{"id": "t1", "title": "Snow forts"}, {"id": "t2", "title": "Ice slides"}]`, http.StatusOK)
+	if out, _, err := run(t, "", "plan", root); err != nil || !strings.Contains(out, "? feed.trends  a newer snapshot is waiting: run orc feed update trends") {
+		t.Errorf("plan with new trends: err = %v\n%s", err, out)
+	}
+
+	serve(`{"error": "down"}`, http.StatusServiceUnavailable)
+	if out, _, err := run(t, "", "plan", root); err != nil || !strings.Contains(out, "! feed.trends  could not be refreshed, keeping the snapshot from") {
+		t.Errorf("plan with the source down: err = %v\n%s", err, out)
+	}
+
+	serve(`[{"id": "t2", "title": "Ice slides"}]`, http.StatusOK)
+	if out, _, err := run(t, "", "feed", "update", "-C", root, "trends"); err != nil || !strings.Contains(out, "Feeds: 1 updated, 0 unchanged.") {
+		t.Errorf("feed update: err = %v\n%s", err, out)
+	}
+	if l, _ := lock.Read(root); strings.Contains(string(l.Feeds["trends"].Data), "Snow forts") {
+		t.Errorf("orc.lock after feed update: %s", l.Feeds["trends"].Data)
 	}
 }

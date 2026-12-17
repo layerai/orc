@@ -30,6 +30,11 @@ type Options struct {
 	// zero value fetches only the feeds with no snapshot pinned. Open
 	// changes the lock in memory; writing it is the caller's call.
 	Feeds feed.Options
+
+	// FeedPlugin returns the resolver of the plugin routes.feeds names for
+	// a scheme the engine does not resolve itself. It is called only when a
+	// feed on that scheme is fetched. Nil leaves such feeds unresolvable.
+	FeedPlugin func(p *project.Project, l *lock.Lock, plugin string) (feed.Resolver, error)
 }
 
 // Workspace is an opened project.
@@ -91,7 +96,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 
 	feedOpts := opts.Feeds
 	if feedOpts.Resolver == nil {
-		feedOpts.Resolver = CoreFeeds(p)
+		feedOpts.Resolver = Feeds(p, l, opts.FeedPlugin)
 	}
 	changes, err := feed.Refresh(ctx, p, l, feedOpts)
 	if err != nil {
@@ -108,9 +113,10 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
 }
 
-// CoreFeeds returns the engine's own feed resolver for the schemes it
-// handles, and an error for the rest.
-func CoreFeeds(p *project.Project) func(scheme string) (feed.Resolver, error) {
+// Feeds returns the resolver for each source scheme: the engine's own for
+// http(s):// and file://, and the plugin routes.feeds names for the rest,
+// through plugins. Each plugin is loaded once, the first time it is needed.
+func Feeds(p *project.Project, l *lock.Lock, plugins func(*project.Project, *lock.Lock, string) (feed.Resolver, error)) func(scheme string) (feed.Resolver, error) {
 	core := feed.Core{Dir: func(name string) string {
 		if f, ok := p.Feeds[name]; ok {
 			return p.DocPath(f.Doc, ".")
@@ -118,11 +124,31 @@ func CoreFeeds(p *project.Project) func(scheme string) (feed.Resolver, error) {
 		return p.Root
 	}}
 
+	type loaded struct {
+		r   feed.Resolver
+		err error
+	}
+	cache := map[string]loaded{}
+
 	return func(scheme string) (feed.Resolver, error) {
-		if slices.Contains(feed.CoreSchemes, scheme) {
-			return core, nil
+		name, routed := p.Spec.Routes.Feeds[scheme+"://"]
+		if !routed || name == project.PluginCore {
+			if slices.Contains(feed.CoreSchemes, scheme) {
+				return core, nil
+			}
+			return nil, fmt.Errorf("%s:// is not claimed by any plugin: add routes.feeds[%q]", scheme, scheme+"://")
 		}
-		return nil, fmt.Errorf("%s:// sources are resolved by feed plugins, which this orc cannot run yet", scheme)
+
+		if plugins == nil {
+			return nil, fmt.Errorf("%s:// sources are resolved by plugin %s, which this command does not load", scheme, name)
+		}
+		if c, ok := cache[name]; ok {
+			return c.r, c.err
+		}
+		r, err := plugins(p, l, name)
+		cache[name] = loaded{r, err}
+
+		return r, err
 	}
 }
 

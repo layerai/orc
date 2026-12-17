@@ -16,7 +16,7 @@ type built struct {
 	err  error
 }
 
-var plugins = map[string]*built{"testplugin": {}, "testprovider": {}, "testjudge": {}, "testpublisher": {}, "testbackend": {}}
+var plugins = map[string]*built{"testplugin": {}, "testprovider": {}, "testjudge": {}, "testpublisher": {}, "testbackend": {}, "testfeed": {}}
 
 // TestPlugin returns testdata/plugins/testplugin, which exercises every host
 // function, compiled to WebAssembly once per test binary.
@@ -79,4 +79,10 @@ func buildPlugin(name string) ([]byte, error) {
 	}
 
 	return os.ReadFile(out)
+}
+
+// TestFeed returns testdata/plugins/testfeed, a feed plugin written with the
+// SDK, compiled to WebAssembly once per test binary.
+func TestFeed(t *testing.T) []byte {
+	return buildOnce(t, "testfeed")
 }

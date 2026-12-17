@@ -11,6 +11,7 @@ import (
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/project"
 )
 
 // openFeeds opens a project, refreshing its feeds as mode says and reporting
@@ -20,7 +21,7 @@ import (
 // one left unwritten would be fetched afresh, and perhaps differently, by
 // the next command.
 func openFeeds(cmd *cobra.Command, dir string, mode feed.Mode, persist bool, report io.Writer, updates bool) (*engine.Workspace, error) {
-	w, diags := engine.Open(cmd.Context(), dir, engine.Options{Feeds: feed.Options{Mode: mode}})
+	w, diags := engine.Open(cmd.Context(), dir, engine.Options{Feeds: feed.Options{Mode: mode}, FeedPlugin: feedPlugin(cmd)})
 	printDiags(cmd.ErrOrStderr(), diags)
 
 	if w == nil {
@@ -37,6 +38,32 @@ func openFeeds(cmd *cobra.Command, dir string, mode feed.Mode, persist bool, rep
 	}
 
 	return w, nil
+}
+
+// feedPlugin loads the feed plugin routes.feeds names, with the permissions
+// orc.lock approved, and checks that it resolves the schemes routed to it.
+func feedPlugin(cmd *cobra.Command) func(*project.Project, *lock.Lock, string) (feed.Resolver, error) {
+	return func(p *project.Project, l *lock.Lock, name string) (feed.Resolver, error) {
+		m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Backend(p))
+		if err != nil {
+			return nil, err
+		}
+		loaded, err := m.Load(cmd.Context(), name)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, scheme := range project.Sorted(p.Spec.Routes.Feeds) {
+			if p.Spec.Routes.Feeds[scheme] != name {
+				continue
+			}
+			if info := loaded.Description.Feed; info == nil || !slices.Contains(info.Schemes, scheme) {
+				return nil, fmt.Errorf("routes.feeds[%q] names %s, which does not resolve %s", scheme, name, scheme)
+			}
+		}
+
+		return loaded.Feed()
+	}
 }
 
 // pinFeeds writes the snapshots a refresh took to orc.lock.
@@ -97,7 +124,7 @@ func newFeedUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			w, diags := engine.Open(cmd.Context(), dir, engine.Options{Feeds: feed.Options{Mode: feed.Update, Feeds: args}})
+			w, diags := engine.Open(cmd.Context(), dir, engine.Options{Feeds: feed.Options{Mode: feed.Update, Feeds: args}, FeedPlugin: feedPlugin(cmd)})
 			printDiags(cmd.ErrOrStderr(), diags)
 			if w == nil {
 				return errFailed

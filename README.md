@@ -321,7 +321,8 @@ deliverables whose label or axis matches.
 | `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
 | Backend plugins, with the local store as their cache | Works |
 | Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
-| Feed, results and targets plugins | Planned |
+| Feed plugins, for sources such as `layer://trends` | Works |
+| Results and targets plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

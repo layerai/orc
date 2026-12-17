@@ -258,7 +258,10 @@ again.
 `orc` pins the snapshot in `orc.lock` with the hash of its canonical form. A different snapshot is
 a feed change, handled by the feed's `on_change` policy. A snapshot of items is a list of objects
 with an `id` each, so `feed.trends#8a1f` can select one. The engine resolves `http(s)://` and
-`file://` sources itself, with the same request.
+`file://` sources itself, with the same request. orc loads a feed plugin only when one of its
+feeds is fetched, so commands that find every snapshot pinned run without it. A plugin that
+cannot be loaded or fails is a failed refresh: the pinned snapshot stays, with a warning, and a
+feed with none is an error.
 
 ### Results
 
