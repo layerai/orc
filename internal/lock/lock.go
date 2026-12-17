@@ -94,6 +94,7 @@ type Credential struct {
 	Description string `json:"description,omitempty"`
 	Header      string `json:"header,omitempty"`
 	Prefix      string `json:"prefix,omitempty"`
+	Query       string `json:"query,omitempty"`
 }
 
 // New returns an empty lock.

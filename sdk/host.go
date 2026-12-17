@@ -44,7 +44,7 @@ type HTTPRequest struct {
 	Body    []byte `json:"body,omitempty"`
 	BodyRef string `json:"body_ref,omitempty"`
 
-	// Credential names an approved credential orc adds as a header.
+	// Credential names an approved credential orc adds to the request.
 	Credential string `json:"credential,omitempty"`
 }
 

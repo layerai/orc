@@ -67,7 +67,8 @@ func TestInitApprovesAndRecordsPlugins(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "was not approved") {
 		t.Fatalf("init answered no: err = %v", err)
 	}
-	if !strings.Contains(out, "reach hosts: 127.0.0.1") || !strings.Contains(out, "use credential test") {
+	if !strings.Contains(out, "reach hosts: 127.0.0.1") || !strings.Contains(out, "use credential test") ||
+		!strings.Contains(out, "sent by orc as the query parameter key") {
 		t.Errorf("the prompt does not show what the plugin asks for:\n%s", out)
 	}
 	if l, _ := lock.Read(root); len(l.Plugins) != 0 {
@@ -80,7 +81,8 @@ func TestInitApprovesAndRecordsPlugins(t *testing.T) {
 	}
 	l, _ := lock.Read(root)
 	entry, ok := l.Plugins["test"]
-	if !ok || entry.Version != "0.0.1" || entry.Permissions.Hosts[0] != "127.0.0.1" || entry.SHA256 == "" {
+	if !ok || entry.Version != "0.0.1" || entry.Permissions.Hosts[0] != "127.0.0.1" || entry.SHA256 == "" ||
+		len(entry.Permissions.Credentials) != 2 || entry.Permissions.Credentials[1].Query != "key" {
 		t.Fatalf("lock entry = %+v", entry)
 	}
 

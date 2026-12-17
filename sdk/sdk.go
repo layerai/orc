@@ -120,8 +120,9 @@ type Permissions struct {
 	Credentials []Credential `json:"credentials,omitempty"`
 }
 
-// Credential is a secret orc adds to the plugin's requests as a header. The
-// plugin names it in HTTPRequest.Credential and never sees it.
+// Credential is a secret orc adds to the plugin's requests, as a header or a
+// query parameter. The plugin names it in HTTPRequest.Credential and never
+// sees it.
 type Credential struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
@@ -129,6 +130,10 @@ type Credential struct {
 	// Header defaults to Authorization, with the value "Bearer <secret>".
 	Header string `json:"header,omitempty"`
 	Prefix string `json:"prefix,omitempty"`
+
+	// Query sends the secret as this URL query parameter instead of a
+	// header, for a service that takes its key in the URL.
+	Query string `json:"query,omitempty"`
 }
 
 // ---- Errors ----
