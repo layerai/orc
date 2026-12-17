@@ -2,6 +2,8 @@ package spec
 
 import (
 	"fmt"
+	"reflect"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -11,7 +13,7 @@ import (
 // Project is the root document: plugins, storage, routing and the variant space.
 type Project struct {
 	Plugins map[string]PluginRef `yaml:"plugins"`
-	Backend string               `yaml:"backend"`
+	Storage string               `yaml:"storage"`
 	State   State                `yaml:"state"`
 	Routes  Routes               `yaml:"routes"`
 	Locales []string             `yaml:"locales"`
@@ -21,7 +23,7 @@ type Project struct {
 }
 
 // Naming is the convention published deliverables are named by: the fields
-// a creative name is made of, in order, joined by a separator. Results come
+// a creative name is made of, in order, joined by a separator. Metrics come
 // back by name, so the name is how they are matched to what was published.
 type Naming struct {
 	Separator string   `yaml:"separator"`
@@ -75,9 +77,9 @@ type PluginRef struct {
 
 // Routes says which plugin does which work.
 type Routes struct {
-	// Build maps recipe patterns (image.*, video.lip_sync, *) to the plugin
-	// that builds them, and optionally the model it builds them with.
-	Build map[string]Route `yaml:"build"`
+	// Generate maps recipe patterns (image.*, video.lip_sync, *) to the
+	// generator that makes them, and optionally the model it makes them with.
+	Generate map[string]Route `yaml:"generate"`
 
 	// Judge names the plugin that runs model-judged tests, and optionally
 	// the model it judges with.
@@ -90,8 +92,23 @@ type Routes struct {
 	Feeds map[string]string `yaml:"feeds"`
 }
 
+// UnmarshalYAML reads the routes, refusing unknown keys.
+func (r *Routes) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.MappingNode {
+		allowed, _ := yamlKeys(reflect.TypeOf(*r))
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if key := node.Content[i]; !allowed[key.Value] {
+				return fmt.Errorf("line %d: unknown routes field %q%s (known: %s)", key.Line, key.Value, renamedHint(key.Value, allowed), strings.Join(sortedKeys(allowed), ", "))
+			}
+		}
+	}
+
+	type plain Routes
+	return node.Decode((*plain)(r))
+}
+
 // Route names the plugin that does a piece of work and, optionally, the
-// model it uses: the plugin that builds the recipes a build pattern matches,
+// model it uses: the generator for the recipes a generate pattern matches,
 // or the judge. Written as a bare plugin name ("image.*": layer) or as a map
 // ("image.*": {plugin: layer, model: flux-1.1-pro}). The model is opaque to
 // orc: the plugin receives it with every request.
@@ -168,7 +185,7 @@ type Asset struct {
 	Text   string     `yaml:"text"`
 	Per    string     `yaml:"per"`
 
-	// Params holds every other field, passed to the provider as recipe parameters.
+	// Params holds every other field, passed to the generator as recipe parameters.
 	Params map[string]any `yaml:",inline"`
 }
 

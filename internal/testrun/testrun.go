@@ -22,21 +22,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/spec"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 )
 
 // Options configures a run.
 type Options struct {
-	Backend backend.Backend
+	Storage storage.Storage
 	Judges  map[string]judge.Judge
 
 	// Jobs configures retries and polling of judge jobs.
@@ -146,7 +146,7 @@ func (r *Report) Due() (judge, resume int) {
 }
 
 // Plan works out every case and where it stands, without judging anything.
-func Plan(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend) (*Report, error) {
+func Plan(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store storage.Storage) (*Report, error) {
 	report := &Report{Judge: p.Spec.Routes.Judge.Plugin}
 	if len(p.Tests) == 0 {
 		return report, nil
@@ -175,7 +175,7 @@ func Plan(ctx context.Context, p *project.Project, g *graph.Graph, st *state.Sta
 	return report, nil
 }
 
-func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, judgeName string, t *project.Item[spec.Test], n *graph.Node) (Case, error) {
+func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store storage.Storage, judgeName string, t *project.Item[spec.Test], n *graph.Node) (Case, error) {
 	c := Case{Key: t.Doc.Address() + "/" + n.ID, Test: t.Doc.Address(), Output: n.ID, test: t, node: n}
 
 	built, ok := st.Nodes[n.ID]
@@ -207,11 +207,11 @@ func planCase(ctx context.Context, p *project.Project, g *graph.Graph, st *state
 	if judgeName != project.PluginPlaceholder {
 		real := false
 		for _, ref := range built.Outputs {
-			data, err := backend.ReadAll(ctx, store, ref)
+			data, err := storage.ReadAll(ctx, store, ref)
 			if err != nil {
 				return c, err
 			}
-			if !provider.IsPlaceholder(data) {
+			if !generator.IsPlaceholder(data) {
 				real = true
 				break
 			}
@@ -241,7 +241,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.Stat
 	}
 	opts.Jobs.Defaults()
 
-	report, err := Plan(ctx, p, g, st, opts.Backend)
+	report, err := Plan(ctx, p, g, st, opts.Storage)
 	if err != nil || len(report.Cases) == 0 {
 		return report, err
 	}
@@ -521,11 +521,11 @@ func (r *runner) request(ctx context.Context, c *Case) (judge.Request, error) {
 
 	// A real judge gets only real files; the placeholder gets everything.
 	for _, ref := range r.st.Nodes[n.ID].Outputs {
-		data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+		data, err := storage.ReadAll(ctx, r.opts.Storage, ref)
 		if err != nil {
 			return req, err
 		}
-		if r.judgeName != project.PluginPlaceholder && provider.IsPlaceholder(data) {
+		if r.judgeName != project.PluginPlaceholder && generator.IsPlaceholder(data) {
 			continue
 		}
 
@@ -580,7 +580,7 @@ func (r *runner) entity(ctx context.Context, raw string) (*judge.Entity, error) 
 	return out, nil
 }
 
-// store puts a local file in the backend once per run and describes it.
+// store puts a local file in the storage once per run and describes it.
 func (r *runner) store(ctx context.Context, path string) (judge.File, error) {
 	ref, ok := r.stored[path]
 	if !ok {
@@ -588,20 +588,20 @@ func (r *runner) store(ctx context.Context, path string) (judge.File, error) {
 		if err != nil {
 			return judge.File{}, err
 		}
-		if ref, err = r.opts.Backend.Put(ctx, bytes.NewReader(data)); err != nil {
+		if ref, err = r.opts.Storage.Put(ctx, bytes.NewReader(data)); err != nil {
 			return judge.File{}, err
 		}
 		r.stored[path] = ref
 	}
 
-	size, err := r.opts.Backend.Size(ctx, ref)
+	size, err := r.opts.Storage.Size(ctx, ref)
 	if err != nil {
 		return judge.File{}, err
 	}
 
 	mediaType, _, _ := strings.Cut(mime.TypeByExtension(strings.ToLower(filepath.Ext(path))), ";")
 	if mediaType == "" {
-		data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+		data, err := storage.ReadAll(ctx, r.opts.Storage, ref)
 		if err != nil {
 			return judge.File{}, err
 		}

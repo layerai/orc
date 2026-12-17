@@ -297,7 +297,7 @@ func (b *builder) targetNode(target string) string {
 func (b *builder) assets() {
 	for _, name := range project.Sorted(b.p.Assets) {
 		a := b.p.Assets[name]
-		route, _, _ := routes.Match(b.p.Spec.Routes.Build, a.Spec.Recipe)
+		route, _, _ := routes.Match(b.p.Spec.Routes.Generate, a.Spec.Recipe)
 
 		for _, axes := range b.perInstances(a.Spec.Per) {
 			n := &Node{

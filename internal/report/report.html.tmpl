@@ -101,7 +101,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
   <h1>{{.Project.Name}}</h1>
   <div class="meta">
     <span>Generated <b>{{when .GeneratedAt}}</b>{{with .OrcVersion}} by orc <b>{{.}}</b>{{end}}</span>
-    <span>Backend <b>{{.Project.Backend}}</b></span>
+    <span>Storage <b>{{.Project.Storage}}</b></span>
     <span>State <b>{{.Project.State}}</b></span>
     {{with .Project.Targets}}<span>Targets <b>{{.}}</b></span>{{end}}
     {{with .Project.Judge}}<span>Judge <b>{{.}}</b></span>{{end}}
@@ -110,7 +110,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
 </header>
 <nav>
   <a href="#summary">Summary</a><a href="#last-build">Last build</a><a href="#graph">Graph</a><a href="#outputs">Outputs</a>
-  <a href="#lint">Lint</a><a href="#tests">Tests</a><a href="#publish">Publishing</a>{{if .Results}}<a href="#results">Results</a>{{end}}<a href="#state">State</a><a href="#lock">Feeds and plugins</a>
+  <a href="#lint">Lint</a><a href="#tests">Tests</a><a href="#publish">Publishing</a>{{if .Metrics}}<a href="#metrics">Metrics</a>{{end}}<a href="#state">State</a><a href="#lock">Feeds and plugins</a>
 </nav>
 <main>
 
@@ -216,17 +216,17 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
   {{else}}<p class="empty">The project has no deliverables.</p>{{end}}
 </section>
 
-{{with .Results}}
-<section id="results">
-  <h2>Results<span class="count">{{day .Since}} to {{day .Until}}</span></h2>
+{{with .Metrics}}
+<section id="metrics">
+  <h2>Metrics<span class="count">{{day .Since}} to {{day .Until}}</span></h2>
   {{if .Lines}}
-  <table><tr><th>Deliverable</th><th>Name</th><th>Rows</th>{{range .Metrics}}<th>{{.}}</th>{{end}}</tr>
+  <table><tr><th>Deliverable</th><th>Name</th><th>Rows</th>{{range .Columns}}<th>{{.}}</th>{{end}}</tr>
   {{range $line := .Lines}}<tr>
     <td class="id"><a class="link" data-node="{{$line.Node}}">{{$line.Node}}</a></td><td class="mono">{{$line.Name}}</td><td>{{$line.Rows}}</td>
-    {{range $.Results.Metrics}}<td class="mono">{{metric $line.Metrics .}}</td>{{end}}
+    {{range $.Metrics.Columns}}<td class="mono">{{metric $line.Metrics .}}</td>{{end}}
   </tr>{{end}}
   </table>
-  {{else}}<p class="empty">No results in this period match a published creative.</p>{{end}}
+  {{else}}<p class="empty">No metrics in this period match a published creative.</p>{{end}}
   {{if .Unmatched}}<p class="muted">{{.Unmatched}} of {{.Rows}} rows name no creative orc published.</p>{{end}}
 </section>
 {{end}}

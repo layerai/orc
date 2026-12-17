@@ -55,7 +55,7 @@ type Change struct {
 	// Job is the job a resume collects.
 	Job string
 
-	// Model is the model the asset's build route names, if any.
+	// Model is the model the asset's generate route names, if any.
 	Model string
 }
 

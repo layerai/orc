@@ -5,7 +5,7 @@
 // Gathering only reads. It plans the build, lint, tests and publishing the
 // way their commands would, without building, judging or publishing
 // anything, and reads every output the state records, from the project's
-// backend, to tell what it is.
+// storage, to tell what it is.
 package report
 
 import (
@@ -19,18 +19,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/lint"
+	"github.com/layerai/orc/internal/metrics"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publish"
-	"github.com/layerai/orc/internal/results"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 )
 
@@ -77,9 +77,9 @@ type Report struct {
 	Tests   []Case    `json:"tests,omitempty"`
 	Publish []Release `json:"publish,omitempty"`
 
-	// Results are what was measured about published deliverables over a
+	// Metrics are what was measured about published deliverables over a
 	// recent period.
-	Results *Results `json:"results,omitempty"`
+	Metrics *Metrics `json:"metrics,omitempty"`
 
 	Feeds   []Feed   `json:"feeds,omitempty"`
 	Plugins []Plugin `json:"plugins,omitempty"`
@@ -92,7 +92,7 @@ type Report struct {
 type Project struct {
 	Name    string              `json:"name"`
 	Root    string              `json:"root"`
-	Backend string              `json:"backend"`
+	Storage string              `json:"storage"`
 	State   string              `json:"state"`
 	Locales []string            `json:"locales,omitempty"`
 	Axes    map[string][]string `json:"axes,omitempty"`
@@ -184,13 +184,13 @@ type File struct {
 	Kind string `json:"kind,omitempty"`
 	Size int64  `json:"size"`
 
-	// Placeholder marks a placeholder provider's JSON stand-in.
+	// Placeholder marks a placeholder generator's JSON stand-in.
 	Placeholder bool `json:"placeholder,omitempty"`
 
 	// Path is where the local store keeps the file, when it does.
 	Path string `json:"path,omitempty"`
 
-	// Missing means the backend could not return the file; Error says why.
+	// Missing means the storage could not return the file; Error says why.
 	Missing bool   `json:"missing,omitempty"`
 	Error   string `json:"error,omitempty"`
 
@@ -266,19 +266,19 @@ type Options struct {
 	// OrcVersion is the release of orc writing the report.
 	OrcVersion string
 
-	// ResultsSince is where the period results are reported over starts; it
+	// MetricsSince is where the period metrics are reported over starts; it
 	// ends at Now. Zero means 7 days before Now.
-	ResultsSince time.Time
+	MetricsSince time.Time
 }
 
-// Results are the results of a period, by deliverable instance and version.
-type Results struct {
+// Metrics are the metrics of a period, by deliverable instance and version.
+type Metrics struct {
 	Since time.Time `json:"since"`
 	Until time.Time `json:"until"`
 
-	// Metrics are the metrics any line has, in the order to show them.
-	Metrics []string     `json:"metrics"`
-	Lines   []ResultLine `json:"lines"`
+	// Columns are the metrics any line has, in the order to show them.
+	Columns []string      `json:"columns"`
+	Lines   []MetricsLine `json:"lines"`
 
 	// Rows is how many rows the period holds; Unmatched how many of them
 	// name no creative orc published.
@@ -286,8 +286,8 @@ type Results struct {
 	Unmatched int `json:"unmatched"`
 }
 
-// ResultLine is one version of one deliverable instance, its rows combined.
-type ResultLine struct {
+// MetricsLine is one version of one deliverable instance, its rows combined.
+type MetricsLine struct {
 	Node    string             `json:"node"`
 	Name    string             `json:"name"`
 	Version int                `json:"version"`
@@ -313,34 +313,34 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 
 	r.nodes(p, g, st)
 
-	if err := r.files(ctx, p, w.Backend); err != nil {
+	if err := r.files(ctx, p, w.Storage); err != nil {
 		return nil, err
 	}
 
-	lintReport, err := lint.Run(ctx, p, g, st, w.Backend)
+	lintReport, err := lint.Run(ctx, p, g, st, w.Storage)
 	if err != nil {
 		return nil, fmt.Errorf("lint: %w", err)
 	}
 	r.lint(lintReport)
 
-	tests, err := testrun.Plan(ctx, p, g, st, w.Backend)
+	tests, err := testrun.Plan(ctx, p, g, st, w.Storage)
 	if err != nil {
 		return nil, fmt.Errorf("tests: %w", err)
 	}
 	r.tests(tests, st)
 
-	published, err := publish.Compute(ctx, p, g, st, w.Backend, nil, opts.Now)
+	published, err := publish.Compute(ctx, p, g, st, w.Storage, nil, opts.Now)
 	if err != nil {
 		return nil, fmt.Errorf("publishing: %w", err)
 	}
 	r.publish(published)
 
-	since := opts.ResultsSince
+	since := opts.MetricsSince
 	if since.IsZero() {
 		since = opts.Now.AddDate(0, 0, -7)
 	}
-	if err := r.results(ctx, w, since, opts.Now); err != nil {
-		return nil, fmt.Errorf("results: %w", err)
+	if err := r.metrics(ctx, w, since, opts.Now); err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
 	}
 
 	r.feeds(w)
@@ -356,17 +356,17 @@ func describeProject(w *engine.Workspace) Project {
 	desc := Project{
 		Name:    p.Doc.Name,
 		Root:    absolute(p.Root),
-		Backend: p.Spec.Backend,
+		Storage: p.Spec.Storage,
 		State:   p.Spec.State.Type,
 		Locales: p.Spec.Locales,
 		Axes:    p.Spec.Axes,
 		Judge:   p.Spec.Routes.Judge.Plugin,
 	}
-	if desc.Backend == "" {
-		desc.Backend = project.BackendLocal
+	if desc.Storage == "" {
+		desc.Storage = project.StorageLocal
 	}
 	if desc.State == "" {
-		desc.State = project.BackendLocal
+		desc.State = project.StorageLocal
 	}
 	if m := p.Spec.Routes.Judge.Model; m != "" {
 		desc.Judge += " (" + m + ")"
@@ -474,8 +474,8 @@ func (r *Report) nodes(p *project.Project, g *graph.Graph, st *state.State) {
 }
 
 // files reads every output the state records, once per reference.
-func (r *Report) files(ctx context.Context, p *project.Project, store backend.Backend) error {
-	local := backend.NewLocal(p.Root)
+func (r *Report) files(ctx context.Context, p *project.Project, store storage.Storage) error {
+	local := storage.NewLocal(p.Root)
 
 	for _, n := range r.Nodes {
 		for _, ref := range n.Outputs {
@@ -489,7 +489,7 @@ func (r *Report) files(ctx context.Context, p *project.Project, store backend.Ba
 			f := &File{Ref: ref}
 			r.Files[ref] = f
 
-			data, err := backend.ReadAll(ctx, store, ref)
+			data, err := storage.ReadAll(ctx, store, ref)
 			if err != nil {
 				f.Missing, f.Error = true, err.Error()
 				continue
@@ -497,7 +497,7 @@ func (r *Report) files(ctx context.Context, p *project.Project, store backend.Ba
 
 			f.data, f.Size = data, int64(len(data))
 			f.MediaType, f.Kind = conform.Sniff(data)
-			f.Placeholder = provider.IsPlaceholder(data)
+			f.Placeholder = generator.IsPlaceholder(data)
 			if f.Placeholder {
 				f.MediaType, f.Kind = "application/json", ""
 			}
@@ -570,25 +570,25 @@ func (r *Report) publish(pl *publish.Plan) {
 // name.
 var standardMetrics = []string{"impressions", "clicks", "installs", "spend", "revenue", "ctr", "cpi", "ipm", "cpm"}
 
-func (r *Report) results(ctx context.Context, w *engine.Workspace, since, until time.Time) error {
-	if len(w.State.Results) == 0 {
+func (r *Report) metrics(ctx context.Context, w *engine.Workspace, since, until time.Time) error {
+	if len(w.State.Metrics) == 0 {
 		return nil
 	}
 
-	rows, err := results.Blobs{Backend: w.Backend, State: w.State}.Rows(ctx, since, until)
+	rows, err := metrics.Blobs{Storage: w.Storage, State: w.State}.Rows(ctx, since, until)
 	if err != nil {
 		return err
 	}
 
-	out := &Results{Since: since.UTC(), Until: until.UTC(), Rows: len(rows), Lines: []ResultLine{}}
+	out := &Metrics{Since: since.UTC(), Until: until.UTC(), Rows: len(rows), Lines: []MetricsLine{}}
 	type version struct {
 		node string
 		v    int
 	}
-	byVersion := map[version][]results.Row{}
+	byVersion := map[version][]metrics.Row{}
 	names := map[version]string{}
 	for _, row := range rows {
-		issued, ok := results.Match(w.State, row)
+		issued, ok := metrics.Match(w.State, row)
 		if !ok {
 			out.Unmatched++
 			continue
@@ -600,7 +600,7 @@ func (r *Report) results(ctx context.Context, w *engine.Workspace, since, until 
 
 	seen := map[string]bool{}
 	for key, rows := range byVersion {
-		line := ResultLine{Node: key.node, Name: names[key], Version: key.v, Rows: len(rows), Metrics: results.Aggregate(rows)}
+		line := MetricsLine{Node: key.node, Name: names[key], Version: key.v, Rows: len(rows), Metrics: metrics.Aggregate(rows)}
 		for metric := range line.Metrics {
 			seen[metric] = true
 		}
@@ -616,13 +616,13 @@ func (r *Report) results(ctx context.Context, w *engine.Workspace, since, until 
 
 	for _, metric := range standardMetrics {
 		if seen[metric] {
-			out.Metrics = append(out.Metrics, metric)
+			out.Columns = append(out.Columns, metric)
 			delete(seen, metric)
 		}
 	}
-	out.Metrics = append(out.Metrics, slices.Sorted(maps.Keys(seen))...)
+	out.Columns = append(out.Columns, slices.Sorted(maps.Keys(seen))...)
 
-	r.Results = out
+	r.Metrics = out
 
 	return nil
 }

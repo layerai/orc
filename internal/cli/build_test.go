@@ -10,15 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore/local"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
-// providerProject is a small project whose assets are built by the SDK test
-// provider, served media by a local server.
-func providerProject(t *testing.T) (string, *httptest.Server) {
+// generatorProject is a small project whose assets are built by the SDK test
+// generator, served media by a local server.
+func generatorProject(t *testing.T) (string, *httptest.Server) {
 	t.Helper()
 	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -36,17 +36,17 @@ func providerProject(t *testing.T) (string, *httptest.Server) {
 	if err := os.MkdirAll(filepath.Join(root, "plugins"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "plugins", "testprovider.wasm"), testutil.TestProvider(t), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "plugins", "testgenerator.wasm"), testutil.TestGenerator(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	testutil.Write(t, root, "project.yaml", fmt.Sprintf(`version: orc/v1
 kind: Project
-name: provider-test
+name: generator-test
 plugins:
-  gen: { path: plugins/testprovider.wasm, config: { endpoint: %q, delay_ms: 30 } }
+  gen: { path: plugins/testgenerator.wasm, config: { endpoint: %q, delay_ms: 30 } }
 routes:
-  build:
+  generate:
     "test.*": gen
     "test.sync": { plugin: gen, model: sketch-v2 }
 locales: [en]
@@ -81,8 +81,8 @@ media: [image]
 	return root, server
 }
 
-func TestBuildWithAPluginProvider(t *testing.T) {
-	root, _ := providerProject(t)
+func TestBuildWithAPluginGenerator(t *testing.T) {
+	root, _ := generatorProject(t)
 
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
 		t.Fatal(err)
@@ -99,9 +99,9 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 		t.Errorf("the plugin's log line is missing:\n%s", stderr)
 	}
 
-	// Both outputs are in the store, with what the provider generated.
-	store := backend.NewLocal(root)
-	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "provider-test")
+	// Both outputs are in the store, with what the generator generated.
+	store := storage.NewLocal(root)
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "generator-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,12 +123,12 @@ func TestBuildWithAPluginProvider(t *testing.T) {
 }
 
 func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
-	root, _ := providerProject(t)
+	root, _ := generatorProject(t)
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
 		t.Fatal(err)
 	}
 
-	// The test provider lists sketch-v1 and sketch-v2 for test.sync, and no
+	// The test generator lists sketch-v1 and sketch-v2 for test.sync, and no
 	// models for test.async.
 	_, stderr, err := run(t, "", "validate", root)
 	if err != nil || strings.Contains(stderr, "does not list") {
@@ -153,12 +153,12 @@ func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
 }
 
 func TestPluginResourcesRoundTrip(t *testing.T) {
-	root, _ := providerProject(t)
+	root, _ := generatorProject(t)
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
 		t.Fatal(err)
 	}
 
-	// The render is made from the sketch: the provider uploads the sketch's
+	// The render is made from the sketch: the generator uploads the sketch's
 	// output and makes a resource for the sketch, and reports both.
 	_, stderr, err := run(t, "", "build", "--yes", root)
 	if err != nil {

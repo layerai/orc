@@ -1,7 +1,7 @@
 // Package naming makes the creative name each published deliverable instance
 // goes out under.
 //
-// Results come back by name: an MMP reports a creative by the name it ran
+// Metrics come back by name: an MMP reports a creative by the name it ran
 // under, not by an ID orc could stamp. So orc owns the name. A project's
 // naming convention lists the fields a name is made of, in order, and the
 // separator between them; a network can override either. Every name ends up

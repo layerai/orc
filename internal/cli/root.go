@@ -56,7 +56,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "orc",
 		Short:         "ORC, the Open Runtime for Creatives",
-		Long:          "orc builds creative projects described in YAML: it plans what changed, builds only that, and records what was built from what in the backend's state.",
+		Long:          "orc builds creative projects described in YAML: it plans what changed, builds only that, and records what was built from what in its state.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version(),
@@ -74,7 +74,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newTestCmd(),
 		newPublishCmd(),
 		newFeedCmd(),
-		newResultsCmd(),
+		newMetricsCmd(),
 		newGraphCmd(),
 		newReportCmd(),
 		newPluginCmd(),

@@ -23,7 +23,7 @@ var (
 	fieldPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
-var reservedPlugins = []string{PluginCore, PluginPlaceholder, BackendLocal}
+var reservedPlugins = []string{PluginCore, PluginPlaceholder, StorageLocal}
 
 // Validate checks a project's references, values and routes.
 func Validate(p *Project) diag.Diags {
@@ -81,25 +81,25 @@ func (v *validator) project() {
 		}
 	}
 
-	if s.Backend != BackendLocal && !v.isPlugin(s.Backend) {
-		v.errorf(doc, "backend %q is neither local nor a declared plugin", s.Backend)
+	if s.Storage != StorageLocal && !v.isPlugin(s.Storage) {
+		v.errorf(doc, "storage %q is neither local nor a declared plugin", s.Storage)
 	}
 
 	if err := statestore.Check(s.State); err != nil {
 		v.errorf(doc, "state: %v", err)
-	} else if s.State.Type != statestore.Local && s.Backend == BackendLocal {
-		v.warnf(doc, "the state is shared through %s, but outputs stay in the local backend: other builders will see records of outputs they cannot read", s.State.Type)
+	} else if s.State.Type != statestore.Local && s.Storage == StorageLocal {
+		v.warnf(doc, "the state is shared through %s, but outputs stay in the local storage: other builders will see records of outputs they cannot read", s.State.Type)
 	}
 
-	build := make(map[string]string, len(s.Routes.Build))
-	for _, pattern := range Sorted(s.Routes.Build) {
-		if route := s.Routes.Build[pattern]; route.Plugin == "" {
-			v.errorf(doc, "routes.build[%q] names no plugin", pattern)
+	generate := make(map[string]string, len(s.Routes.Generate))
+	for _, pattern := range Sorted(s.Routes.Generate) {
+		if route := s.Routes.Generate[pattern]; route.Plugin == "" {
+			v.errorf(doc, "routes.generate[%q] names no plugin", pattern)
 		} else {
-			build[pattern] = route.Plugin
+			generate[pattern] = route.Plugin
 		}
 	}
-	v.routeTable(doc, "build", build, true)
+	v.routeTable(doc, "generate", generate, true)
 	v.routeTable(doc, "publish", s.Routes.Publish, false)
 	v.routeTable(doc, "feeds", s.Routes.Feeds, false)
 
@@ -173,7 +173,7 @@ func (v *validator) routeTable(doc *spec.Document, table string, entries map[str
 		plugin := entries[pattern]
 
 		switch {
-		case plugin == PluginCore && table != "build":
+		case plugin == PluginCore && table != "generate":
 		case plugin == PluginPlaceholder && allowPlaceholder:
 		case v.isPlugin(plugin):
 		default:
@@ -287,8 +287,8 @@ func (v *validator) assets() {
 
 		if !recipePattern.MatchString(a.Spec.Recipe) {
 			v.errorf(a.Doc, "recipe %q must name a task like image.key_art", a.Spec.Recipe)
-		} else if _, _, ok := routes.Match(v.p.Spec.Routes.Build, a.Spec.Recipe); !ok {
-			v.errorf(a.Doc, "no build route matches recipe %q: add one to routes.build in the project", a.Spec.Recipe)
+		} else if _, _, ok := routes.Match(v.p.Spec.Routes.Generate, a.Spec.Recipe); !ok {
+			v.errorf(a.Doc, "no generate route matches recipe %q: add one to routes.generate in the project", a.Spec.Recipe)
 		}
 
 		for _, raw := range a.Spec.Uses {

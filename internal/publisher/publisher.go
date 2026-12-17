@@ -23,7 +23,7 @@ type Request struct {
 	Hash        string `json:"hash"`
 
 	// Creative is the name to publish it under, and Version the version
-	// the name carries. Results come back by this name, so use it as the
+	// the name carries. Metrics come back by this name, so use it as the
 	// creative's name on the destination, as it is.
 	Creative string `json:"creative_name"`
 	Version  int    `json:"version"`

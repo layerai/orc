@@ -14,11 +14,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
-// objectStore is the storage behind the test backend plugin: POST /has, and
+// objectStore is the storage behind the test storage plugin: POST /has, and
 // PUT and GET /objects/<hex>, each needing the store token.
 type objectStore struct {
 	mu      sync.Mutex
@@ -106,21 +106,21 @@ func (s *objectStore) holds(ref string) bool {
 	return ok
 }
 
-// backendProject is the provider project, storing its outputs with the test
-// backend plugin in store.
-func backendProject(t *testing.T) (string, *objectStore) {
+// storageProject is the generator project, storing its outputs with the test
+// storage plugin in store.
+func storageProject(t *testing.T) (string, *objectStore) {
 	t.Helper()
 
-	root, _ := providerProject(t)
+	root, _ := generatorProject(t)
 	store, server := newObjectStore(t)
 	t.Setenv("ORC_CREDENTIAL_STORE", "store-secret")
 
-	if err := os.WriteFile(filepath.Join(root, "plugins", "testbackend.wasm"), testutil.TestBackend(t), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "plugins", "teststorage.wasm"), testutil.TestStorage(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	project := readFile(t, root, "project.yaml")
-	project = strings.Replace(project, "plugins:\n", fmt.Sprintf("backend: store\nplugins:\n  store: { path: plugins/testbackend.wasm, config: { endpoint: %q } }\n", server.URL), 1)
+	project = strings.Replace(project, "plugins:\n", fmt.Sprintf("storage: store\nplugins:\n  store: { path: plugins/teststorage.wasm, config: { endpoint: %q } }\n", server.URL), 1)
 	testutil.Write(t, root, "project.yaml", project)
 
 	if _, stderr, err := run(t, "", "init", "--yes", root); err != nil {
@@ -130,7 +130,7 @@ func backendProject(t *testing.T) (string, *objectStore) {
 	return root, store
 }
 
-// lintReads runs orc lint and checks it read the built file. The test provider's
+// lintReads runs orc lint and checks it read the built file. The test generator's
 // outputs are text, which lint reports against the image target; that
 // verdict is not what these tests are about.
 func lintReads(t *testing.T, root string) {
@@ -142,8 +142,8 @@ func lintReads(t *testing.T, root string) {
 	}
 }
 
-func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
-	root, store := backendProject(t)
+func TestBuildStoresOutputsWithAStoragePlugin(t *testing.T) {
+	root, store := storageProject(t)
 
 	out, stderr, err := run(t, "", "build", "--yes", root)
 	if err != nil {
@@ -156,7 +156,7 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 		for _, ref := range entry.Outputs {
 			outputs++
 			if !store.holds(ref) {
-				t.Errorf("%s output %s is not in the backend's storage", id, ref)
+				t.Errorf("%s output %s is not in the project's storage", id, ref)
 			}
 		}
 	}
@@ -165,7 +165,7 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 	}
 
 	// The state keeps the plugin's ID for each output; downloads below pass
-	// it back, and the test backend refuses any other.
+	// it back, and the test storage refuses any other.
 	for _, entry := range st.Nodes {
 		for _, ref := range entry.Outputs {
 			if r, ok := st.Resource(ref, "store"); !ok || r.ID != "obj-"+ref[7:19] {
@@ -175,13 +175,13 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 	}
 
 	// A machine without the local copies reads the outputs from the
-	// backend, once each, and keeps them.
-	if err := os.RemoveAll(filepath.Join(root, backend.StoreDir)); err != nil {
+	// storage, once each, and keeps them.
+	if err := os.RemoveAll(filepath.Join(root, storage.StoreDir)); err != nil {
 		t.Fatal(err)
 	}
 	lintReads(t, root)
 	if store.gets == 0 {
-		t.Error("lint read nothing from the backend")
+		t.Error("lint read nothing from the storage")
 	}
 	gets := store.gets
 	lintReads(t, root)
@@ -190,7 +190,7 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 	}
 
 	// A rebuild whose outputs come out the same uploads nothing: the
-	// storage already holds them. The test provider's output depends only on
+	// storage already holds them. The test generator's output depends only on
 	// the node and the model, not the prompt.
 	puts := store.puts
 	assets := strings.Replace(readFile(t, root, "assets.yaml"), "recipe: test.sync\n", "recipe: test.sync\nprompt: a new prompt\n", 1)
@@ -204,12 +204,12 @@ func TestBuildStoresOutputsWithABackendPlugin(t *testing.T) {
 	}
 }
 
-func TestBackendDownloadsAreCheckedAgainstTheirReference(t *testing.T) {
-	root, store := backendProject(t)
+func TestStorageDownloadsAreCheckedAgainstTheirReference(t *testing.T) {
+	root, store := storageProject(t)
 	if _, _, err := run(t, "", "build", "--yes", root); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(root, backend.StoreDir)); err != nil {
+	if err := os.RemoveAll(filepath.Join(root, storage.StoreDir)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,8 +220,8 @@ func TestBackendDownloadsAreCheckedAgainstTheirReference(t *testing.T) {
 	}
 }
 
-func TestBackendPluginNeedsItsCredential(t *testing.T) {
-	root, _ := backendProject(t)
+func TestStoragePluginNeedsItsCredential(t *testing.T) {
+	root, _ := storageProject(t)
 	t.Setenv("ORC_CREDENTIAL_STORE", "")
 
 	_, stderr, err := run(t, "", "build", "--yes", root)
@@ -231,7 +231,7 @@ func TestBackendPluginNeedsItsCredential(t *testing.T) {
 }
 
 func TestAFileTheStorageLostIsUploadedAgain(t *testing.T) {
-	root, store := backendProject(t)
+	root, store := storageProject(t)
 	if _, _, err := run(t, "", "build", "--yes", root); err != nil {
 		t.Fatal(err)
 	}

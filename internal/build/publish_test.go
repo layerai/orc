@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -31,7 +31,7 @@ func testAll(t *testing.T, root string, judges map[string]judge.Judge) {
 	}
 
 	w := open(t, root)
-	if _, err := testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{Backend: backend.NewLocal(root), Judges: judges}); err != nil {
+	if _, err := testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{Storage: storage.NewLocal(root), Judges: judges}); err != nil {
 		t.Fatalf("test: %v", err)
 	}
 }
@@ -40,7 +40,7 @@ func publishPlan(t *testing.T, root string) *publish.Plan {
 	t.Helper()
 
 	w := open(t, root)
-	plan, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Backend, nil, time.Now())
+	plan, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Storage, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,15 +51,15 @@ func publishPlan(t *testing.T, root string) *publish.Plan {
 func publishWith(t *testing.T, root string, extra map[string]publisher.Publisher, timeout time.Duration) (*publish.Plan, error) {
 	t.Helper()
 
-	store := backend.NewLocal(root)
-	publishers := map[string]publisher.Publisher{project.PluginCore: publisher.Core{Backend: store, Root: root}}
+	store := storage.NewLocal(root)
+	publishers := map[string]publisher.Publisher{project.PluginCore: publisher.Core{Storage: store, Root: root}}
 	for name, p := range extra {
 		publishers[name] = p
 	}
 
 	w := open(t, root)
 	return publish.Run(context.Background(), w.Project, w.Graph, w.State, publish.Options{
-		Backend:    store,
+		Storage:    store,
 		Publishers: publishers,
 		Jobs:       jobs.Options{PollInterval: time.Millisecond, Timeout: timeout},
 		Now:        func() time.Time { return time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC) },
@@ -180,7 +180,7 @@ text:
 		t.Errorf("the export still has the old copy or name:\n%s", data)
 	}
 
-	// Both versions' names stay issued, each to its own version, so results
+	// Both versions' names stay issued, each to its own version, so metrics
 	// for either still match.
 	st := readState(t, root)
 	for name, want := range map[string]int{"ua_video_tiktok_in_feed_de_character_v1": 1, "ua_video_tiktok_in_feed_de_character_v2": 2} {
@@ -313,7 +313,7 @@ name: frostfall
 plugins:
   ads: { source: test/ads }
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: placeholder
 `+routes+`locales: [en, de, ja]

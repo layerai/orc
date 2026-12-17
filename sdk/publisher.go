@@ -4,7 +4,7 @@ package sdk
 // Publish ships one deliverable instance. It returns the publication at
 // once, or a job; orc records the job and calls Poll until it is done,
 // resuming it in a later run if the first one is interrupted. Retire takes
-// down an instance that left the project. Like a provider, a publisher keeps
+// down an instance that left the project. Like a generator, a publisher keeps
 // no state between calls.
 type Publisher interface {
 	Publish(req PublishRequest) (*PublishSubmission, error)
@@ -19,7 +19,7 @@ type PublishRequest struct {
 	Hash        string `json:"hash"`
 
 	// Creative is the name to publish it under, and Version the version
-	// the name carries. Results come back by this name, so use it as the
+	// the name carries. Metrics come back by this name, so use it as the
 	// creative's name on the destination, as it is.
 	Creative string `json:"creative_name"`
 	Version  int    `json:"version"`

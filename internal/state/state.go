@@ -1,7 +1,7 @@
 // Package state records what was built: every node's hash, the outputs it
-// produced, the provider, judge and publisher jobs in flight, the verdict of
+// produced, the generator, judge and publisher jobs in flight, the verdict of
 // every test case, where every deliverable was published and under which
-// creative names, the index of imported results, and what the last build
+// creative names, the index of imported metrics, and what the last build
 // did.
 //
 // The state lives in a state store, not in the project's repo. The local
@@ -34,13 +34,13 @@ import (
 )
 
 // FormatVersion is the newest state format this engine reads and writes.
-// A state is written in format 2 once it holds creative names or results,
+// A state is written in format 2 once it holds creative names or metrics,
 // so a release of orc from before them refuses it instead of saving over
 // them; without either, it stays format 1, which those releases read.
 const FormatVersion = 2
 
 // noNamesVersion is the format of a state with no creative names or
-// results.
+// metrics.
 const noNamesVersion = 1
 
 // ErrConflict means the stored state changed since the version a write
@@ -85,14 +85,14 @@ type State struct {
 
 	// Names maps every creative name ever issued, by its match key (see
 	// package naming), to the deliverable instance and version it was issued
-	// for. Names stay after an instance is retired, so late results still
+	// for. Names stay after an instance is retired, so late metrics still
 	// match, and a name is never issued to anything else.
 	Names map[string]IssuedName `json:"names,omitempty"`
 
-	// Results indexes the results imported for a project stored without a
-	// backend that keeps them: one blob in the backend per source and month,
+	// Metrics indexes the metrics imported for a project stored without a
+	// storage that keeps them: one blob in the storage per source and month,
 	// keyed source/2026-12.
-	Results map[string]ResultsBlob `json:"results,omitempty"`
+	Metrics map[string]MetricsBlob `json:"metrics,omitempty"`
 
 	// Resources maps an ORC thing, a node ID or a store reference, to what
 	// each plugin made of it on its service, by plugin name.
@@ -120,7 +120,7 @@ type State struct {
 type Entry struct {
 	Hash string `json:"hash"`
 
-	// Outputs are backend references to what the node produced.
+	// Outputs are storage references to what the node produced.
 	Outputs []string `json:"outputs,omitempty"`
 
 	Plugin  string `json:"plugin,omitempty"`
@@ -131,7 +131,7 @@ type Entry struct {
 	Job *Job `json:"job,omitempty"`
 }
 
-// Job is a provider or judge job in flight.
+// Job is a generator or judge job in flight.
 type Job struct {
 	ID          string `json:"id"`
 	SubmittedAt string `json:"submitted_at"`
@@ -205,10 +205,10 @@ type IssuedName struct {
 	IssuedAt string `json:"issued_at,omitempty"`
 }
 
-// ResultsBlob is one stored blob of results: every row of one source whose
+// MetricsBlob is one stored blob of metrics: every row of one source whose
 // period starts in one month.
-type ResultsBlob struct {
-	// Ref is the blob in the backend. A new import writes a new blob and
+type MetricsBlob struct {
+	// Ref is the blob in the storage. A new import writes a new blob and
 	// moves the index to it; blobs are never changed.
 	Ref        string `json:"ref"`
 	Rows       int    `json:"rows"`
@@ -254,18 +254,18 @@ func (s *State) Save(ctx context.Context) error {
 	tests := changes(s.base.Tests, s.Tests)
 	published := changes(s.base.Published, s.Published)
 	names := changes(s.base.Names, s.Names)
-	results := changes(s.base.Results, s.Results)
+	metrics := changes(s.base.Metrics, s.Metrics)
 	s.mu.Lock()
 	resources := changes(s.base.Resources, s.Resources)
 	s.mu.Unlock()
 	lastBuild := !reflect.DeepEqual(s.base.LastBuild, s.LastBuild)
-	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(names) == 0 && len(results) == 0 && len(resources) == 0 && !lastBuild && s.Exists() {
+	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(names) == 0 && len(metrics) == 0 && len(resources) == 0 && !lastBuild && s.Exists() {
 		return nil
 	}
 
 	for range maxSaveTries {
 		s.Version = FormatVersion
-		if len(s.Names) == 0 && len(s.Results) == 0 {
+		if len(s.Names) == 0 && len(s.Metrics) == 0 {
 			s.Version = noNamesVersion
 		}
 
@@ -299,7 +299,7 @@ func (s *State) Save(ctx context.Context) error {
 		apply(newer.Tests, s.Tests, tests)
 		apply(newer.Published, s.Published, published)
 		apply(newer.Names, s.Names, names)
-		apply(newer.Results, s.Results, results)
+		apply(newer.Metrics, s.Metrics, metrics)
 		s.mu.Lock()
 		apply(newer.Resources, s.Resources, resources)
 		s.Resources = newer.Resources
@@ -308,7 +308,7 @@ func (s *State) Save(ctx context.Context) error {
 			s.LastBuild = newer.LastBuild
 		}
 		s.Nodes, s.Tests, s.Published, s.version = newer.Nodes, newer.Tests, newer.Published, version
-		s.Names, s.Results = newer.Names, newer.Results
+		s.Names, s.Metrics = newer.Names, newer.Metrics
 	}
 
 	return fmt.Errorf("saving the state: it kept changing under %d tries", maxSaveTries)
@@ -343,8 +343,8 @@ func decode(data []byte, project string) (*State, error) {
 	if s.Names == nil {
 		s.Names = map[string]IssuedName{}
 	}
-	if s.Results == nil {
-		s.Results = map[string]ResultsBlob{}
+	if s.Metrics == nil {
+		s.Metrics = map[string]MetricsBlob{}
 	}
 	if s.Resources == nil {
 		s.Resources = map[string]map[string]resource.Resource{}

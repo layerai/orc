@@ -46,7 +46,7 @@ name: frostfall
 plugins:
   test: { path: plugins/testplugin.wasm, config: { endpoint: "http://127.0.0.1:1" } }
 routes:
-  build:
+  generate:
     "*": placeholder
     "image.*": test
   judge: placeholder
@@ -126,7 +126,7 @@ func TestPluginCall(t *testing.T) {
 	}
 
 	out, _, err = run(t, "", "plugin", "list", root)
-	if err != nil || !strings.Contains(out, "test  plugins/testplugin.wasm 0.0.1  [provider]") {
+	if err != nil || !strings.Contains(out, "test  plugins/testplugin.wasm 0.0.1  [generator]") {
 		t.Fatalf("list: %v\n%s", err, out)
 	}
 }

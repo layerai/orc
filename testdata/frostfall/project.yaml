@@ -1,9 +1,9 @@
 version: orc/v1
 kind: Project
 name: frostfall-winter-festival
-backend: local
+storage: local
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: placeholder
 locales: [en, de, ja]

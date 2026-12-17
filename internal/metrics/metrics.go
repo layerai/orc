@@ -1,14 +1,14 @@
-// Package results imports what was measured about published deliverables,
+// Package metrics imports what was measured about published deliverables,
 // such as an ad's spend, installs and ROAS, and reads it back by
 // deliverable instance and version.
 //
-// Results come in by import only. Each row names the creative it measures,
+// Metrics come in by import only. Each row names the creative it measures,
 // and is matched to the deliverable instance and version that name was
 // issued for (package naming). A row covers a period of any length, and a
 // cohort metric such as roas_d7 also names the cohort it belongs to.
 // Importing a row again, with the same key, replaces it: numbers from an MMP
 // settle over days, and re-importing them never counts them twice.
-package results
+package metrics
 
 import (
 	"fmt"

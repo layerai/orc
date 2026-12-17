@@ -3,7 +3,7 @@ package sdk
 // Judge runs model-judged tests. Submit judges one case: one test applied to
 // one output. It returns a verdict at once, or a job; orc records the job and
 // calls Poll until it has a verdict, resuming it in a later run if the first
-// one is interrupted. Like a provider, a judge keeps no state between calls:
+// one is interrupted. Like a generator, a judge keeps no state between calls:
 // everything Poll needs must be in the job ID or with the service it calls.
 type Judge interface {
 	Submit(req JudgeRequest) (*JudgeSubmission, error)

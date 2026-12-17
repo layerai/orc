@@ -6,7 +6,7 @@
 `orc` builds creative projects described in YAML. A project lists its identities (a brand, a
 character, a product), its copy, the assets it makes and the deliverables it ships to each
 destination. `orc plan` shows what changed since the last build; `orc build` builds only that and
-records what was built from what in the backend's state.
+records what was built from what in its state.
 
 ORC is to creative production what Terraform is to infrastructure: a declarative project, a plan
 before every change, a state that records the result, and plugins for everything outside the core.
@@ -40,7 +40,7 @@ orc test testdata/frostfall
 orc publish testdata/frostfall
 ```
 
-The example routes every recipe to the built-in `placeholder` provider, which makes stand-in
+The example routes every recipe to the built-in `placeholder` generator, which makes stand-in
 outputs, and its tests to the `placeholder` judge, which passes them without checking. So the
 whole cycle runs with no account, plugin or GPU. The first command downloads the target specs the
 project pins. Edit `copy.yaml` or a reference image and run `orc plan` again to see only the
@@ -63,7 +63,7 @@ prompt: a white yeti with two curled horns
 
 | Kind | What it is |
 | --- | --- |
-| `Project` | The root: plugins, backend, state store, routes, locales, declared variant axes, the pinned target specs and the naming convention |
+| `Project` | The root: plugins, storage, state store, routes, locales, declared variant axes, the pinned target specs and the naming convention |
 | `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
@@ -117,15 +117,15 @@ A project keeps two records, in two places:
   permissions you approved, the release of target specs it builds against, and the snapshot of
   every feed it reads. It changes when the project's dependencies change, and is reviewed like
   any other change.
-- **The state**, in a state store: every node's hash, the outputs it produced, the provider jobs
+- **The state**, in a state store: every node's hash, the outputs it produced, the generator jobs
   in flight and the verdict of every test case. It changes on every build.
 
-By default the state lives in `.orc/state.json`, next to the local backend's outputs in
+By default the state lives in `.orc/state.json`, next to the local storage's outputs in
 `.orc/store`, both ignored by git. To share it, as with a Terraform backend, point `state` in
 `project.yaml` at a store everyone who builds the project can reach:
 
 ```yaml
-backend: layer
+storage: layer
 state: {type: s3, bucket: acme-orc, key: frostfall.json, region: us-east-1}
 ```
 
@@ -170,17 +170,17 @@ outside world only through `orc`. A project declares its plugins and routes work
 plugins:
   layer: { source: layerai/orc-plugin-layer, version: "~> 0.1" }
 routes:
-  build:
+  generate:
     "image.*": layer
 ```
 
-A build route can also name the model the plugin uses for the recipes it matches. Pinning models
+A generate route can also name the model the plugin uses for the recipes it matches. Pinning models
 in the routes keeps assets free of vendor names, so moving a recipe to another plugin or model is
 one line in `project.yaml`:
 
 ```yaml
 routes:
-  build:
+  generate:
     "image.*": layer
     "image.key_art": { plugin: layer, model: flux-1.1-pro }
 ```
@@ -194,17 +194,17 @@ permissions, and `orc` enforces them on every call. A plugin never sees a creden
 to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` or
 `~/.config/orc/credentials.yaml`. See the [plugin protocol](docs/design/plugin-protocol.md).
 
-Generation runs as jobs: `orc build` submits each asset to its provider, records the job in
+Generation runs as jobs: `orc build` submits each asset to its generator, records the job in
 the state, and polls until it is done, so an interrupted build resumes its jobs instead of paying
 for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
-[`testdata/plugins/testprovider`](testdata/plugins/testprovider).
+[`testdata/plugins/testgenerator`](testdata/plugins/testgenerator).
 
-Outputs are stored in the local store, `.orc/store`, unless `backend` names a plugin that stores
+Outputs are stored in the local store, `.orc/store`, unless `storage` names a plugin that stores
 them somewhere everyone building the project can reach:
 
 ```yaml
-backend: layer
+storage: layer
 ```
 
 The plugin only says where each file goes and where to fetch it; `orc` moves the bytes itself,
@@ -229,7 +229,7 @@ and `orc build` records its digest in `orc.lock`; a release that changes after t
 
 When a deliverable is built, its files are conformed to the target: PNG and JPEG images are scaled
 and center-cropped to the target's size, or cropped to its nearest aspect ratio. Other files pass
-through unchanged; reshaping video and audio is work for a provider recipe.
+through unchanged; reshaping video and audio is work for a generator recipe.
 
 ## Feeds
 
@@ -283,7 +283,7 @@ Placeholder stand-ins are skipped.
 `orc test` runs each `Test` on every built deliverable its `selector` matches, by label or by axis
 value (`{ channel: paid }`, `{ target: meta.reels }`). The judge `routes.judge` names gives each
 case a verdict, and the state keeps it, so a case is judged again only when the test, the output
-or the judge (its release, its `config` or its model) changes. Like a build route, `routes.judge`
+or the judge (its release, its `config` or its model) changes. Like a generate route, `routes.judge`
 can name the model to judge with: `judge: { plugin: layer, model: claude-opus-5-5 }`. A judge plugin gets the test, the entity it checks against, the built files
 and the target's spec, safe zone included. Judging runs as jobs, like builds: `orc test` says how
 many cases it will send and asks first (`-y` skips the question), and an interrupted run resumes
@@ -307,7 +307,7 @@ deliverables whose label or axis matches.
 ### Creative names
 
 Every version of a deliverable goes out under a creative name of its own, which publishers use as
-the creative's name at the destination. MMPs report results by that name, so it is how results
+the creative's name at the destination. MMPs report metrics by that name, so it is how metrics
 are matched back. The naming convention in `project.yaml` lists the fields a name is made of:
 
 ```yaml
@@ -331,13 +331,13 @@ a name to anything else. An instance whose name another one shares, or whose nam
 its target's `name.max_length`, is held back with the reason; `orc validate` warns about both. A
 new convention rebuilds nothing, and applies to what is published next.
 
-## Results
+## Metrics
 
-Results are what was measured about published deliverables: spend, installs, ROAS. They come in by
+Metrics are what was measured about published deliverables: spend, installs, ROAS. They come in by
 import, never from a build:
 
 ```sh
-orc results import --csv appsflyer-december.csv
+orc metrics import --csv appsflyer-december.csv
 ```
 
 The CSV has a `name` column with the creative name, a `date` column (or `period_start` and
@@ -346,15 +346,15 @@ such as `dim.country`, and a column per metric. Cohort metrics carry their day c
 `retention_d1`. Rows are matched to the deliverable version their name was issued for, ignoring
 case; rows that match nothing are counted, not listed. Importing a row again, with the same name,
 period, cohort and dimensions, replaces it, so numbers that settle later can simply be imported
-again. orc stores each import in the backend as immutable files, one per source and month, indexed
-in the state. Results plugins for MMPs such as AppsFlyer are next ([design](docs/design/results.md)).
+again. orc stores each import in the storage as immutable files, one per source and month, indexed
+in the state. Metrics plugins for MMPs such as AppsFlyer are next ([design](docs/design/metrics.md)).
 
 ## Reports
 
 `orc report` writes where a project stands, without building, judging or publishing anything: the
 node graph and what is current, new or stale in it, what the state records for every node, what
 the last build did, lint findings, test verdicts, what `orc publish` would do with each
-deliverable and the name it publishes under, the results of the last 7 days by deliverable version
+deliverable and the name it publishes under, the metrics of the last 7 days by deliverable version
 (`--since 2026-12-01` or `--since 30d` for another period), and the feeds and plugins `orc.lock`
 pins.
 
@@ -366,7 +366,7 @@ orc report --format json
 
 The format follows the output file's extension, or `--format`; without `-o` the report goes to
 standard output. The HTML page needs nothing but a browser: its styles, script and graph are inside
-it, and so are previews of the outputs, read from the backend. An output larger than
+it, and so are previews of the outputs, read from the storage. An output larger than
 `--max-inline` (16 MiB by default) is shown from the local store by its `file://` URL instead,
 which works on the machine that wrote the report. The CSV has one row per node; the JSON has the
 whole model, without the outputs' content.
@@ -377,20 +377,20 @@ whole model, without the outputs' content.
 | --- | --- |
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
-| `plan`, `build`, `orc.lock`, local backend | Works |
+| `plan`, `build`, `orc.lock`, local storage | Works |
 | State stores: local, s3, gcs, azurerm, pg, kubernetes, http | Works |
-| `placeholder` provider and judge | Works |
+| `placeholder` generator and judge | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |
-| Building with plugin providers: jobs, polling, resume after an interruption | Works |
+| Building with plugin generators: jobs, polling, resume after an interruption | Works |
 | Go SDK for plugins (`sdk/`) | Works |
 | The Layer plugin (`orc-plugin-layer`) | Next |
 | Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
 | `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
-| Backend plugins, with the local store as their cache | Works |
+| Storage plugins, with the local store as their cache | Works |
 | Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
 | Feed plugins, for sources such as `layer://trends` | Works |
-| Creative names, `results import` from CSV, results in `report` | Works |
-| Results and targets plugins | Next |
+| Creative names, `metrics import` from CSV, metrics in `report` | Works |
+| Metrics and targets plugins | Next |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

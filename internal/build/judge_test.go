@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -71,7 +71,7 @@ name: frostfall
 plugins:
   fake: { source: test/fake }
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: fake
 locales: [en, de, ja]
@@ -88,7 +88,7 @@ func judgeWith(t *testing.T, root string, fake *fakeJudge, timeout time.Duration
 
 	w := open(t, root)
 	return testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{
-		Backend: backend.NewLocal(root),
+		Storage: storage.NewLocal(root),
 		Judges:  map[string]judge.Judge{"fake": fake},
 		Jobs:    jobs.Options{PollInterval: time.Millisecond, Timeout: timeout},
 		Now:     func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
@@ -100,7 +100,7 @@ func TestRealJudgesSkipStandInsAndGetTheCase(t *testing.T) {
 	buildAll(t, root)
 
 	w := open(t, root)
-	plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, backend.NewLocal(root))
+	plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, storage.NewLocal(root))
 	if err != nil {
 		t.Fatal(err)
 	}

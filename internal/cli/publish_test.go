@@ -48,7 +48,7 @@ name: frostfall
 plugins:
   store: { path: plugins/testpublisher.wasm, config: { endpoint: "`+server.URL+`", delay_ms: "30" } }
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: placeholder
   publish:

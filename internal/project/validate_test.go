@@ -129,7 +129,7 @@ func TestValidateRequiresRoute(t *testing.T) {
 kind: Project
 name: frostfall
 routes:
-  build:
+  generate:
     "image.*": placeholder
 locales: [en, de, ja]
 axes:
@@ -137,16 +137,16 @@ axes:
 `)
 
 	_, diags := project.Load(root)
-	if !strings.Contains(diags.String(), `no build route matches recipe "video.image_to_video"`) {
+	if !strings.Contains(diags.String(), `no generate route matches recipe "video.image_to_video"`) {
 		t.Errorf("expected a missing route error:\n%s", diags)
 	}
 }
 
 func TestValidateChecksRoutes(t *testing.T) {
 	cases := map[string]struct{ route, want string }{
-		"no plugin":     {`{ model: flux-1.1-pro }`, `routes.build["image.*"] names no plugin`},
+		"no plugin":     {`{ model: flux-1.1-pro }`, `routes.generate["image.*"] names no plugin`},
 		"unknown field": {`{ plugin: placeholder, version: 2 }`, `unknown route field "version"`},
-		"undeclared":    {`{ plugin: layer, model: flux-1.1-pro }`, `routes.build["image.*"] names "layer", which is not a declared plugin`},
+		"undeclared":    {`{ plugin: layer, model: flux-1.1-pro }`, `routes.generate["image.*"] names "layer", which is not a declared plugin`},
 	}
 
 	for name, tc := range cases {
@@ -156,7 +156,7 @@ func TestValidateChecksRoutes(t *testing.T) {
 kind: Project
 name: frostfall
 routes:
-  build:
+  generate:
     "*": placeholder
     "image.*": `+tc.route+`
   judge: placeholder
@@ -180,7 +180,7 @@ func TestValidateChecksTheTargetsPin(t *testing.T) {
 kind: Project
 name: frostfall
 routes:
-  build:
+  generate:
     "*": placeholder
 locales: [en, de, ja]
 axes:
@@ -214,7 +214,7 @@ func TestStateSettings(t *testing.T) {
 		"password in repo": {"state: {type: pg, key: k, conn_str: \"postgres://u:pw@db/orc\"}\n", "conn_str must not hold a password", ""},
 		"shared state, local outputs": {
 			"state: {type: s3, bucket: b, key: k}\n", "",
-			"the state is shared through s3, but outputs stay in the local backend",
+			"the state is shared through s3, but outputs stay in the local storage",
 		},
 	}
 
@@ -253,7 +253,7 @@ func TestValidateChecksTheJudgeRoute(t *testing.T) {
 kind: Project
 name: frostfall
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: `+tc.route+`
 locales: [en, de, ja]

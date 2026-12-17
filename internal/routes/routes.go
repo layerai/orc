@@ -19,7 +19,7 @@ func ValidPattern(pattern string) bool {
 }
 
 // Match returns the route for key and the pattern that matched. A route is
-// a plugin name, or a richer value such as a build route's plugin and model.
+// a plugin name, or a richer value such as a generate route's plugin and model.
 func Match[V any](table map[string]V, key string) (route V, pattern string, ok bool) {
 	if route, ok := table[key]; ok {
 		return route, key, true

@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/layout"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore/local"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -61,9 +61,9 @@ func buildAll(t *testing.T, root string) *build.Result {
 	w := open(t, root)
 
 	result, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
-		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
-		Now:       func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
+		Storage:    storage.NewLocal(root),
+		Generators: map[string]generator.Generator{project.PluginPlaceholder: generator.Placeholder{Storage: storage.NewLocal(root)}},
+		Now:        func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
 		t.Fatalf("build: %v", err)
@@ -99,7 +99,7 @@ func TestFirstBuildCreatesEverythingOnce(t *testing.T) {
 		t.Fatalf("plan after build is not empty: %+v", p)
 	}
 
-	store := backend.NewLocal(root)
+	store := storage.NewLocal(root)
 	for id, entry := range readState(t, root).Nodes {
 		for _, ref := range entry.Outputs {
 			if ok, _ := store.Has(context.Background(), ref); !ok {
@@ -155,17 +155,17 @@ func TestEntityChangeRebuildsEverythingThatUsesIt(t *testing.T) {
 	}
 }
 
-// frostfallRoutes writes the example's project with the given build routes.
-func frostfallRoutes(t *testing.T, root, build string) {
+// frostfallRoutes writes the example's project with the given generate routes.
+func frostfallRoutes(t *testing.T, root, generate string) {
 	t.Helper()
 
 	testutil.Write(t, root, "project.yaml", `version: orc/v1
 kind: Project
 name: frostfall-winter-festival
-backend: local
+storage: local
 routes:
-  build:
-`+build+`
+  generate:
+`+generate+`
   judge: placeholder
 locales: [en, de, ja]
 axes:
@@ -240,7 +240,7 @@ name: frostfall
 plugins:
   layer: { source: layer/layer, version: "~> 1.0" }
 routes:
-  build:
+  generate:
     "*": placeholder
     "video.*": layer
   judge: placeholder
@@ -253,10 +253,10 @@ targets: { version: 0.4.0 }
 	w := open(t, root)
 
 	_, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
-		Backend:   backend.NewLocal(root),
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: backend.NewLocal(root)}},
+		Storage:    storage.NewLocal(root),
+		Generators: map[string]generator.Generator{project.PluginPlaceholder: generator.Placeholder{Storage: storage.NewLocal(root)}},
 	})
-	if err == nil || !strings.Contains(err.Error(), `routed to "layer", which is not a loaded provider`) {
+	if err == nil || !strings.Contains(err.Error(), `routed to "layer", which is not a loaded generator`) {
 		t.Fatalf("expected a refusal naming the layer plugin, got %v", err)
 	}
 

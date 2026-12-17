@@ -17,7 +17,11 @@ const ProtocolVersion = "orc-plugin/v1"
 var SupportedProtocols = []string{ProtocolVersion}
 
 // Types are the plugin types a plugin may implement.
-var Types = []string{"backend", "provider", "judge", "publisher", "feed", "results", "targets"}
+var Types = []string{"storage", "generator", "judge", "publisher", "feed", "metrics", "targets"}
+
+// renamedTypes maps plugin types orc has renamed to their new names, so a
+// plugin built for an older release fails with a reason.
+var renamedTypes = map[string]string{"provider": "generator", "backend": "storage", "results": "metrics"}
 
 // Description is what a plugin's describe function returns.
 type Description struct {
@@ -26,7 +30,7 @@ type Description struct {
 	Version  string   `json:"version"`
 	Types    []string `json:"types"`
 
-	Provider  *ProviderInfo  `json:"provider,omitempty"`
+	Generator *GeneratorInfo `json:"generator,omitempty"`
 	Judge     *JudgeInfo     `json:"judge,omitempty"`
 	Publisher *PublisherInfo `json:"publisher,omitempty"`
 	Feed      *FeedInfo      `json:"feed,omitempty"`
@@ -37,9 +41,9 @@ type Description struct {
 	Config map[string]any `json:"config,omitempty"`
 }
 
-// ProviderInfo lists the recipe patterns a provider handles and, optionally,
+// GeneratorInfo lists the recipe patterns a generator handles and, optionally,
 // the models it serves for them, keyed by recipe pattern like a route table.
-type ProviderInfo struct {
+type GeneratorInfo struct {
 	Recipes []string            `json:"recipes"`
 	Models  map[string][]string `json:"models,omitempty"`
 }
@@ -103,13 +107,15 @@ func (d *Description) Check() error {
 	}
 
 	for _, t := range d.Types {
-		if !slices.Contains(Types, t) {
+		if to, ok := renamedTypes[t]; ok {
+			problems = append(problems, fmt.Sprintf("plugin type %q was renamed to %q: upgrade the plugin to a release built for this orc", t, to))
+		} else if !slices.Contains(Types, t) {
 			problems = append(problems, fmt.Sprintf("unknown plugin type %q", t))
 		}
 	}
 
-	if slices.Contains(d.Types, "provider") && (d.Provider == nil || len(d.Provider.Recipes) == 0) {
-		problems = append(problems, "a provider must list the recipes it handles")
+	if slices.Contains(d.Types, "generator") && (d.Generator == nil || len(d.Generator.Recipes) == 0) {
+		problems = append(problems, "a generator must list the recipes it handles")
 	}
 
 	for _, host := range d.Permissions.Hosts {

@@ -1,4 +1,4 @@
-// Command testbackend is the backend plugin orc's test runs use, written with
+// Command teststorage is the storage plugin orc's test runs use, written with
 // the SDK. It keeps outputs in the test server's object store: POST /has
 // lists what the store holds, and objects live at /objects/<hex>, uploaded
 // with PUT and downloaded with GET. Uploads and downloads carry the store
@@ -18,15 +18,15 @@ import (
 func init() {
 	sdk.Register(sdk.Plugin{
 		Description: sdk.Description{
-			Name:    "testbackend",
+			Name:    "teststorage",
 			Version: "0.0.1",
-			Types:   []string{"backend"},
+			Types:   []string{"storage"},
 			Permissions: sdk.Permissions{
 				Hosts:       []string{"127.0.0.1"},
 				Credentials: []sdk.Credential{{Name: "store", Description: "The test store's token"}},
 			},
 		},
-		Backend: store{},
+		Storage: store{},
 	})
 }
 

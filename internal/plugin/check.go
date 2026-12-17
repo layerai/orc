@@ -11,7 +11,7 @@ import (
 )
 
 // CheckRoutes reports routes that send work to a plugin that does not do it:
-// a recipe outside a provider's recipes, a target outside a publisher's
+// a recipe outside a generator's recipes, a target outside a publisher's
 // targets, or a plugin used for a type it does not implement.
 func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags {
 	var diags diag.Diags
@@ -30,18 +30,18 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 	for _, name := range project.Sorted(p.Assets) {
 		a := p.Assets[name]
 
-		route, _, ok := routes.Match(p.Spec.Routes.Build, a.Spec.Recipe)
+		route, _, ok := routes.Match(p.Spec.Routes.Generate, a.Spec.Recipe)
 		plugin := route.Plugin
 		if !ok || plugin == project.PluginPlaceholder {
 			continue
 		}
 
-		if !implements(plugin, "provider") {
-			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which is not a provider", a.Doc.Address(), a.Spec.Recipe, plugin)
+		if !implements(plugin, "generator") {
+			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which is not a generator", a.Doc.Address(), a.Spec.Recipe, plugin)
 			continue
 		}
 
-		info := plugins[plugin].Provider
+		info := plugins[plugin].Generator
 		if !matchesAny(info.Recipes, a.Spec.Recipe) {
 			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which provides only %s", a.Doc.Address(), a.Spec.Recipe, plugin, strings.Join(info.Recipes, ", "))
 			continue
@@ -78,12 +78,12 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		}
 	}
 
-	// The rest of the routes and the backend.
+	// The rest of the routes and the storage.
 	if judge := p.Spec.Routes.Judge; judge.Plugin != "" && judge.Plugin != project.PluginPlaceholder {
 		if !implements(judge.Plugin, "judge") {
 			errorf("routes.judge names %s, which is not a judge", judge.Plugin)
 		} else if info := plugins[judge.Plugin].Judge; judge.Model != "" && info != nil && len(info.Models) > 0 && !slices.Contains(info.Models, judge.Model) {
-			// As for providers, a judge may serve models it does not list.
+			// As for generators, a judge may serve models it does not list.
 			diags.Warnf(doc.Pos.File, doc.Pos.Line, "routes.judge names model %s, which %s does not list (it lists %s)", judge.Model, judge.Plugin, strings.Join(info.Models, ", "))
 		}
 	}
@@ -99,8 +99,8 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		}
 	}
 
-	if backend := p.Spec.Backend; backend != project.BackendLocal && !implements(backend, "backend") {
-		errorf("backend %s is not a backend plugin", backend)
+	if storage := p.Spec.Storage; storage != project.StorageLocal && !implements(storage, "storage") {
+		errorf("storage %s is not a storage plugin", storage)
 	}
 
 	return diags

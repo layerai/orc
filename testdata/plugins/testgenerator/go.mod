@@ -1,4 +1,4 @@
-module github.com/layerai/orc/testdata/plugins/testprovider
+module github.com/layerai/orc/testdata/plugins/testgenerator
 
 go 1.27.4
 
