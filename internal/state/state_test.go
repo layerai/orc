@@ -181,3 +181,39 @@ func TestTheLastBuildSurvivesAnotherBuildersSave(t *testing.T) {
 		t.Fatalf("last build = %+v, want the builder's", got)
 	}
 }
+
+func TestNamesTakeFormat2(t *testing.T) {
+	ctx := context.Background()
+	b := newStore(t)
+
+	// Without names or results, the state stays readable by orc releases
+	// from before them.
+	st := load(t, b)
+	st.Nodes["asset.key_art"] = state.Entry{Hash: "sha256:01"}
+	save(t, st)
+	if data, _, _ := b.Read(ctx); !strings.Contains(string(data), `"version": 1`) {
+		t.Errorf("a state without names:\n%s", data)
+	}
+
+	st.Names["ff_key_art_v1"] = state.IssuedName{Name: "ff_key_art_v1", Deliverable: "deliverable.key_art", Version: 1, Hash: "sha256:02"}
+	save(t, st)
+	if data, _, _ := b.Read(ctx); !strings.Contains(string(data), `"version": 2`) {
+		t.Errorf("a state with names:\n%s", data)
+	}
+
+	again := load(t, b)
+	if got := again.VersionOf("deliverable.key_art", "sha256:02"); got != 1 {
+		t.Errorf("the version issued for a hash = %d", got)
+	}
+	if got := again.VersionOf("deliverable.key_art", "sha256:03"); got != 2 {
+		t.Errorf("the next version = %d", got)
+	}
+
+	data, version, _ := b.Read(ctx)
+	if _, err := b.Write(ctx, []byte(strings.Replace(string(data), `"version": 2`, `"version": 3`, 1)), version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.Load(ctx, b, "frostfall"); err == nil || !strings.Contains(err.Error(), "this orc reads 2") {
+		t.Errorf("reading format 3: %v", err)
+	}
+}

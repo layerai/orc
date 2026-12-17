@@ -63,7 +63,7 @@ prompt: a white yeti with two curled horns
 
 | Kind | What it is |
 | --- | --- |
-| `Project` | The root: plugins, backend, state store, routes, locales, declared variant axes and the pinned target specs |
+| `Project` | The root: plugins, backend, state store, routes, locales, declared variant axes, the pinned target specs and the naming convention |
 | `Entity` | An identity every generation must stay consistent with: character, object, scene, animation, general or brand |
 | `Material` | Raw files specific assets consume, such as gameplay captures |
 | `Copy` | Text in every locale it exists in |
@@ -295,21 +295,68 @@ its jobs. Outputs that are only placeholder stand-ins are never sent to a judge 
 it, and every test that selects it has passed. Anything else is listed with the reason it waits,
 and the command fails so a pipeline notices. Each deliverable goes to the publisher `routes.publish`
 or its own `publish_with` names. Without one, the built-in `core` publisher exports it to `dist/`
-(files and a `manifest.json` with its ID, hash, target and text) for upload by hand.
+(files named with its creative name, and a `manifest.json` with the name, target and text) for
+upload by hand.
 
 orc keeps where each deliverable was published, with the hash it was published at, so a run
 publishes only what changed: a changed deliverable goes to its publisher again, which replaces the
-old version, and one that left the project is retired. Publishers stamp each deliverable's ID and
-hash at the destination, so results can be matched back. Before calling a publisher plugin, `orc
+old version, and one that left the project is retired. Before calling a publisher plugin, `orc
 publish` shows its plan and asks (`-y` skips the question); `-l key=value` publishes only the
 deliverables whose label or axis matches.
+
+### Creative names
+
+Every version of a deliverable goes out under a creative name of its own, which publishers use as
+the creative's name at the destination. MMPs report results by that name, so it is how results
+are matched back. The naming convention in `project.yaml` lists the fields a name is made of:
+
+```yaml
+labels: { code: ff }
+naming:
+  separator: "_"
+  fields: [project.labels.code, deliverable, target.network, locale, axes.opening]
+  networks:
+    applovin: { fields: [project.labels.code, deliverable, locale, axes.opening] }
+```
+
+`ua_video[meta.reels,en,reward]` then publishes as `ff_ua_video_meta_en_reward_v1`, and as `_v2`
+once it changes. The fields are `project`, `project.labels.<label>`, `deliverable`, `target`,
+`target.network`, `target.placement`, `locale`, `axes.<axis>`, `labels.<label>` and `version`.
+Values are lowercased, and every run of other characters than letters and digits becomes the
+separator. orc appends the version unless the convention places it. Without a convention, a name
+is the deliverable and its axis values: `ua_video_meta_reels_en_reward_v1`.
+
+orc keeps every name it issues in the state, with the version it was issued for, and never issues
+a name to anything else. An instance whose name another one shares, or whose name is longer than
+its target's `name.max_length`, is held back with the reason; `orc validate` warns about both. A
+new convention rebuilds nothing, and applies to what is published next.
+
+## Results
+
+Results are what was measured about published deliverables: spend, installs, ROAS. They come in by
+import, never from a build:
+
+```sh
+orc results import --csv appsflyer-december.csv
+```
+
+The CSV has a `name` column with the creative name, a `date` column (or `period_start` and
+`period_end`), optional `cohort` and `external_id` columns, a `dim.<name>` column per dimension
+such as `dim.country`, and a column per metric. Cohort metrics carry their day count: `roas_d7`,
+`retention_d1`. Rows are matched to the deliverable version their name was issued for, ignoring
+case; rows that match nothing are counted, not listed. Importing a row again, with the same name,
+period, cohort and dimensions, replaces it, so numbers that settle later can simply be imported
+again. orc stores each import in the backend as immutable files, one per source and month, indexed
+in the state. Results plugins for MMPs such as AppsFlyer are next ([design](docs/design/results.md)).
 
 ## Reports
 
 `orc report` writes where a project stands, without building, judging or publishing anything: the
 node graph and what is current, new or stale in it, what the state records for every node, what
 the last build did, lint findings, test verdicts, what `orc publish` would do with each
-deliverable, and the feeds and plugins `orc.lock` pins.
+deliverable and the name it publishes under, the results of the last 7 days by deliverable version
+(`--since 2026-12-01` or `--since 30d` for another period), and the feeds and plugins `orc.lock`
+pins.
 
 ```sh
 orc report -o report.html          # one self-contained page
@@ -342,7 +389,8 @@ whole model, without the outputs' content.
 | Backend plugins, with the local store as their cache | Works |
 | Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
 | Feed plugins, for sources such as `layer://trends` | Works |
-| Results and targets plugins | Planned |
+| Creative names, `results import` from CSV, results in `report` | Works |
+| Results and targets plugins | Next |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

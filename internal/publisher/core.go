@@ -7,6 +7,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/layerai/orc/internal/backend"
@@ -16,8 +17,9 @@ import (
 const DistDir = "dist"
 
 // Core is the built-in publisher. It exports each deliverable instance to
-// dist/<deliverable>/<axis values>/ in the project: its files, numbered in
-// order, and a manifest.json with its join key, target and text. It needs no
+// dist/<deliverable>/<axis values>/ in the project: its files, named with
+// its creative name (numbered when there are several), and a manifest.json
+// with the name, target and text. It needs no
 // account, so a project can publish end to end, and the export is what a
 // person uploads by hand where no publisher plugin reaches yet.
 type Core struct {
@@ -31,6 +33,8 @@ type Core struct {
 type manifest struct {
 	Deliverable string            `json:"deliverable"`
 	Hash        string            `json:"hash"`
+	Creative    string            `json:"creative_name,omitempty"`
+	Version     int               `json:"version,omitempty"`
 	Target      string            `json:"target"`
 	Axes        map[string]string `json:"axes,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
@@ -60,7 +64,7 @@ func (c Core) Publish(ctx context.Context, req Request) (*Submission, error) {
 		return nil, err
 	}
 
-	m := manifest{Deliverable: req.Deliverable, Hash: req.Hash, Axes: req.Axes, Labels: req.Labels, Text: req.Text, Files: []manifestFile{}}
+	m := manifest{Deliverable: req.Deliverable, Hash: req.Hash, Creative: req.Creative, Version: req.Version, Axes: req.Axes, Labels: req.Labels, Text: req.Text, Files: []manifestFile{}}
 	if req.Target != nil {
 		m.Target = req.Target.ID
 	}
@@ -71,7 +75,7 @@ func (c Core) Publish(ctx context.Context, req Request) (*Submission, error) {
 			return nil, fmt.Errorf("reading %s: %w", f.Ref, err)
 		}
 
-		name := fmt.Sprintf("%d%s", i+1, extension(f.MediaType))
+		name := fileName(req.Creative, i, len(req.Files)) + extension(f.MediaType)
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			return nil, err
 		}
@@ -102,6 +106,20 @@ func (c Core) Retire(_ context.Context, req RetireRequest) error {
 	}
 
 	return os.RemoveAll(filepath.Join(c.Root, rel))
+}
+
+// fileName names an exported file after the creative, so a person uploads
+// it under the name results come back by: ff_ua_video_v2.mp4, or
+// ff_ua_video_v2_1.png and on when there are several files.
+func fileName(creative string, i, files int) string {
+	switch {
+	case creative == "" || strings.ContainsAny(creative, `/\`):
+		return strconv.Itoa(i + 1)
+	case files == 1:
+		return creative
+	}
+
+	return creative + "_" + strconv.Itoa(i+1)
 }
 
 // exportPath is where a deliverable instance is exported, relative to the

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/routes"
 	"github.com/layerai/orc/internal/spec"
 	"github.com/layerai/orc/internal/statestore"
@@ -128,6 +129,42 @@ func (v *validator) project() {
 	}
 	if _, ok := s.Axes["target"]; ok {
 		v.errorf(doc, "target is a built-in axis; list targets on each deliverable")
+	}
+
+	v.naming()
+}
+
+func (v *validator) naming() {
+	doc, n := v.p.Doc, v.p.Spec.Naming
+
+	check := func(where, sep string, fields []string) {
+		if sep != "" && !slices.Contains(naming.Separators, sep) {
+			v.errorf(doc, "%s.separator %q must be one of %s", where, sep, strings.Join(naming.Separators, " "))
+		}
+
+		versions := 0
+		for _, field := range fields {
+			if err := naming.CheckField(field); err != nil {
+				v.errorf(doc, "%s.fields: %v", where, err)
+				continue
+			}
+			if field == naming.FieldVersion {
+				versions++
+			}
+			if axis, ok := strings.CutPrefix(field, naming.PrefixAxis); ok && axis != "target" {
+				if _, declared := v.p.AxisValues(axis); !declared {
+					v.errorf(doc, "%s.fields: %s is not a declared axis", where, axis)
+				}
+			}
+		}
+		if versions > 1 {
+			v.errorf(doc, "%s.fields lists version more than once", where)
+		}
+	}
+
+	check("naming", n.Separator, n.Fields)
+	for _, network := range Sorted(n.Networks) {
+		check("naming.networks."+network, n.Networks[network].Separator, n.Networks[network].Fields)
 	}
 }
 

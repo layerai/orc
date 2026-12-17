@@ -110,7 +110,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
 </header>
 <nav>
   <a href="#summary">Summary</a><a href="#last-build">Last build</a><a href="#graph">Graph</a><a href="#outputs">Outputs</a>
-  <a href="#lint">Lint</a><a href="#tests">Tests</a><a href="#publish">Publishing</a><a href="#state">State</a><a href="#lock">Feeds and plugins</a>
+  <a href="#lint">Lint</a><a href="#tests">Tests</a><a href="#publish">Publishing</a>{{if .Results}}<a href="#results">Results</a>{{end}}<a href="#state">State</a><a href="#lock">Feeds and plugins</a>
 </nav>
 <main>
 
@@ -207,14 +207,29 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
 <section id="publish">
   <h2>Publishing<span class="count">{{len .Publish}} deliverables</span></h2>
   {{if .Publish}}
-  <table><tr><th>Deliverable</th><th>Next</th><th>Publisher</th><th>Why, or where</th></tr>
+  <table><tr><th>Deliverable</th><th>Next</th><th>Publisher</th><th>Name</th><th>Why, or where</th></tr>
   {{range .Publish}}<tr>
-    <td class="id"><a class="link" data-node="{{.Node}}">{{.Node}}</a></td><td><span class="badge s-{{.Action}}" title="orc publish: {{.Action}}">{{publishing .Action}}</span></td><td>{{.Publisher}}</td>
+    <td class="id"><a class="link" data-node="{{.Node}}">{{.Node}}</a></td><td><span class="badge s-{{.Action}}" title="orc publish: {{.Action}}">{{publishing .Action}}</span></td><td>{{.Publisher}}</td><td class="mono">{{.Name}}</td>
     <td>{{join .Reasons "; "}}{{if .ExternalID}}<div class="muted mono">{{if .URL}}<a href="{{.URL}}">{{.ExternalID}}</a>{{else}}{{.ExternalID}}{{end}} {{.PublishedAt}}</div>{{end}}</td>
   </tr>{{end}}
   </table>
   {{else}}<p class="empty">The project has no deliverables.</p>{{end}}
 </section>
+
+{{with .Results}}
+<section id="results">
+  <h2>Results<span class="count">{{day .Since}} to {{day .Until}}</span></h2>
+  {{if .Lines}}
+  <table><tr><th>Deliverable</th><th>Name</th><th>Rows</th>{{range .Metrics}}<th>{{.}}</th>{{end}}</tr>
+  {{range $line := .Lines}}<tr>
+    <td class="id"><a class="link" data-node="{{$line.Node}}">{{$line.Node}}</a></td><td class="mono">{{$line.Name}}</td><td>{{$line.Rows}}</td>
+    {{range $.Results.Metrics}}<td class="mono">{{metric $line.Metrics .}}</td>{{end}}
+  </tr>{{end}}
+  </table>
+  {{else}}<p class="empty">No results in this period match a published creative.</p>{{end}}
+  {{if .Unmatched}}<p class="muted">{{.Unmatched}} of {{.Rows}} rows name no creative orc published.</p>{{end}}
+</section>
+{{end}}
 
 <section id="state">
   <h2>State<span class="count">every node and what the state records for it</span></h2>

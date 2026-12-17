@@ -29,6 +29,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publish"
+	"github.com/layerai/orc/internal/results"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/testrun"
 )
@@ -75,6 +76,10 @@ type Report struct {
 	Lint    []Diag    `json:"lint,omitempty"`
 	Tests   []Case    `json:"tests,omitempty"`
 	Publish []Release `json:"publish,omitempty"`
+
+	// Results are what was measured about published deliverables over a
+	// recent period.
+	Results *Results `json:"results,omitempty"`
 
 	Feeds   []Feed   `json:"feeds,omitempty"`
 	Plugins []Plugin `json:"plugins,omitempty"`
@@ -224,6 +229,11 @@ type Release struct {
 	Action    string   `json:"action"`
 	Reasons   []string `json:"reasons,omitempty"`
 
+	// Name is the creative name it publishes, or published, under, at
+	// Version.
+	Name    string `json:"name,omitempty"`
+	Version int    `json:"version,omitempty"`
+
 	// Where it was published, if anywhere.
 	ExternalID  string `json:"external_id,omitempty"`
 	URL         string `json:"url,omitempty"`
@@ -255,6 +265,34 @@ type Options struct {
 
 	// OrcVersion is the release of orc writing the report.
 	OrcVersion string
+
+	// ResultsSince is where the period results are reported over starts; it
+	// ends at Now. Zero means 7 days before Now.
+	ResultsSince time.Time
+}
+
+// Results are the results of a period, by deliverable instance and version.
+type Results struct {
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+
+	// Metrics are the metrics any line has, in the order to show them.
+	Metrics []string     `json:"metrics"`
+	Lines   []ResultLine `json:"lines"`
+
+	// Rows is how many rows the period holds; Unmatched how many of them
+	// name no creative orc published.
+	Rows      int `json:"rows"`
+	Unmatched int `json:"unmatched"`
+}
+
+// ResultLine is one version of one deliverable instance, its rows combined.
+type ResultLine struct {
+	Node    string             `json:"node"`
+	Name    string             `json:"name"`
+	Version int                `json:"version"`
+	Rows    int                `json:"rows"`
+	Metrics map[string]float64 `json:"metrics"`
 }
 
 // Gather builds the report of an opened project.
@@ -296,6 +334,14 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 		return nil, fmt.Errorf("publishing: %w", err)
 	}
 	r.publish(published)
+
+	since := opts.ResultsSince
+	if since.IsZero() {
+		since = opts.Now.AddDate(0, 0, -7)
+	}
+	if err := r.results(ctx, w, since, opts.Now); err != nil {
+		return nil, fmt.Errorf("results: %w", err)
+	}
 
 	r.feeds(w)
 	r.plugins(w)
@@ -508,7 +554,7 @@ func (r *Report) publish(pl *publish.Plan) {
 	}
 
 	for _, it := range pl.Items {
-		rel := Release{Node: it.Node, Publisher: it.Publisher, Action: string(it.Action), Reasons: it.Reasons}
+		rel := Release{Node: it.Node, Publisher: it.Publisher, Action: string(it.Action), Reasons: it.Reasons, Name: it.Name, Version: it.Version}
 		if rec := it.Record; rec != nil {
 			rel.ExternalID, rel.URL, rel.PublishedAt = rec.ExternalID, rec.URL, rec.PublishedAt
 		}
@@ -518,6 +564,67 @@ func (r *Report) publish(pl *publish.Plan) {
 			n.Publication = &rel
 		}
 	}
+}
+
+// standardMetrics are shown first, in this order; other metrics follow by
+// name.
+var standardMetrics = []string{"impressions", "clicks", "installs", "spend", "revenue", "ctr", "cpi", "ipm", "cpm"}
+
+func (r *Report) results(ctx context.Context, w *engine.Workspace, since, until time.Time) error {
+	if len(w.State.Results) == 0 {
+		return nil
+	}
+
+	rows, err := results.Blobs{Backend: w.Backend, State: w.State}.Rows(ctx, since, until)
+	if err != nil {
+		return err
+	}
+
+	out := &Results{Since: since.UTC(), Until: until.UTC(), Rows: len(rows), Lines: []ResultLine{}}
+	type version struct {
+		node string
+		v    int
+	}
+	byVersion := map[version][]results.Row{}
+	names := map[version]string{}
+	for _, row := range rows {
+		issued, ok := results.Match(w.State, row)
+		if !ok {
+			out.Unmatched++
+			continue
+		}
+		key := version{issued.Deliverable, issued.Version}
+		byVersion[key] = append(byVersion[key], row)
+		names[key] = issued.Name
+	}
+
+	seen := map[string]bool{}
+	for key, rows := range byVersion {
+		line := ResultLine{Node: key.node, Name: names[key], Version: key.v, Rows: len(rows), Metrics: results.Aggregate(rows)}
+		for metric := range line.Metrics {
+			seen[metric] = true
+		}
+		out.Lines = append(out.Lines, line)
+	}
+	sort.Slice(out.Lines, func(i, j int) bool {
+		a, b := out.Lines[i], out.Lines[j]
+		if a.Node != b.Node {
+			return a.Node < b.Node
+		}
+		return a.Version < b.Version
+	})
+
+	for _, metric := range standardMetrics {
+		if seen[metric] {
+			out.Metrics = append(out.Metrics, metric)
+			delete(seen, metric)
+		}
+	}
+	out.Metrics = append(out.Metrics, slices.Sorted(maps.Keys(seen))...)
+
+	r.Results = out
+
+	return nil
 }
 
 func (r *Report) feeds(w *engine.Workspace) {

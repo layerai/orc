@@ -229,7 +229,7 @@ is skipped, and stand-in files are left out of the rest.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `publisher_publish` | deliverable ID and hash, creative name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
+| `publisher_publish` | deliverable ID and hash, `creative_name` and `version`, the deliverable's name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
 | `publisher_poll` | job | `{ "state": "running" }`, `{ "state": "done", "published": {...} }` or an error |
 | `publisher_retire` | deliverable ID, external ID | `{}` |
 

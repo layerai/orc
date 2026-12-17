@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -54,7 +56,23 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 	"axes":       axes,
 	"lower":      strings.ToLower,
 	"publishing": publishing,
+	"day":        func(t time.Time) string { return t.Format(time.DateOnly) },
+	"metric":     metricValue,
 }).Parse(htmlSource))
+
+// metricValue shows a metric of a line: whole numbers as they are, others
+// to four significant digits, and nothing for a metric the line lacks.
+func metricValue(metrics map[string]float64, name string) string {
+	v, ok := metrics[name]
+	switch {
+	case !ok:
+		return ""
+	case v == math.Trunc(v) && math.Abs(v) < 1e15:
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	}
+
+	return strconv.FormatFloat(v, 'g', 4, 64)
+}
 
 // preview is what the page's script needs to show an output.
 type preview struct {

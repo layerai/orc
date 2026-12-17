@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,7 +15,7 @@ import (
 )
 
 func newReportCmd() *cobra.Command {
-	var format, output string
+	var format, output, since string
 	var maxInline int64
 
 	cmd := &cobra.Command{
@@ -44,7 +46,12 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
-			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version()})
+			from, err := parseSince(since, time.Now())
+			if err != nil {
+				return err
+			}
+
+			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), ResultsSince: from})
 			if err != nil {
 				return err
 			}
@@ -69,7 +76,23 @@ func newReportCmd() *cobra.Command {
 
 	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write, or - for standard output (the default)")
 	cmd.Flags().StringVarP(&format, "format", "f", "", "report format: "+strings.Join(orcreport.Formats(), ", "))
+	cmd.Flags().StringVar(&since, "since", "7d", "where the period results are reported over starts: a date, such as 2026-12-01, or a number of days back, such as 30d")
 	cmd.Flags().Int64Var(&maxInline, "max-inline", orcreport.DefaultMaxInline, "largest output in bytes the html report embeds; larger ones link to the local store, and a negative value embeds none")
 
 	return cmd
+}
+
+// parseSince reads --since: a date, which starts at midnight UTC, or a
+// number of days back from now, 30d.
+func parseSince(value string, now time.Time) (time.Time, error) {
+	if days, ok := strings.CutSuffix(value, "d"); ok {
+		if n, err := strconv.Atoi(days); err == nil && n >= 0 {
+			return now.AddDate(0, 0, -n), nil
+		}
+	}
+	if t, err := time.Parse(time.DateOnly, value); err == nil {
+		return t, nil
+	}
+
+	return time.Time{}, fmt.Errorf("--since %q must be a date, such as 2026-12-01, or a number of days, such as 30d", value)
 }
