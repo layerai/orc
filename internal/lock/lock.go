@@ -77,6 +77,10 @@ type Plugin struct {
 	Protocol string   `json:"protocol"`
 	Types    []string `json:"types"`
 
+	// Annotations are the domains of the asset annotations the plugin reads
+	// as a generator, which the hash of what it builds covers.
+	Annotations []string `json:"annotations,omitempty"`
+
 	// Permissions are the hosts and credentials the user approved. The host
 	// enforces these, not whatever a later build of the plugin asks for.
 	Permissions Permissions `json:"permissions"`

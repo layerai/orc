@@ -185,6 +185,13 @@ type Asset struct {
 	Text   string     `yaml:"text"`
 	Per    string     `yaml:"per"`
 
+	// Annotations are settings for one generator, keyed by the domain the
+	// generator reads (fal.ai/model: bytedance/seedance-2.5). orc passes them
+	// through without reading them; a node's hash covers only the annotations
+	// of the plugin its recipe is routed to, so they stay out of the JSON form
+	// the hash would otherwise see.
+	Annotations map[string]string `yaml:"annotations" json:"-"`
+
 	// Params holds every other field, passed to the generator as recipe parameters.
 	Params map[string]any `yaml:",inline"`
 }

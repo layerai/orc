@@ -410,7 +410,7 @@ func (r *runner) jobOptions() jobs.Options {
 // request builds what a generator receives, with input files stored and
 // passed by reference.
 func (r *runner) request(ctx context.Context, n *graph.Node) (generator.Request, error) {
-	req := generator.Request{Node: n.ID, Recipe: n.Recipe, Model: n.Model, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
+	req := generator.Request{Node: n.ID, Recipe: n.Recipe, Model: n.Model, Annotations: n.Annotations, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
 
 	for _, dep := range n.Deps {
 		d := r.g.Nodes[dep]

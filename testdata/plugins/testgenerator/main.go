@@ -1,7 +1,7 @@
 // Command testgenerator is the generator plugin orc's build tests run, written
 // with the SDK. test.sync finishes on submit with an output it stored
 // through orc, asking the media server for the route's model when there is
-// one; test.async returns a job that finishes after the configured
+// one, or for the model a test.example/model annotation names; test.async returns a job that finishes after the configured
 // delay with an output URL orc downloads.
 //
 // It treats its inputs as a service would: it "uploads" each input file
@@ -28,10 +28,17 @@ func init() {
 			Name:        "testgenerator",
 			Version:     "0.0.1",
 			Types:       []string{"generator"},
-			Generator:   &sdk.GeneratorInfo{Recipes: []string{"test.*"}, Models: map[string][]string{"test.sync": {"sketch-v1", "sketch-v2"}}},
+			Generator:   &sdk.GeneratorInfo{Recipes: []string{"test.*"}, Models: map[string][]string{"test.sync": {"sketch-v1", "sketch-v2"}}, Annotations: []string{"test.example"}},
 			Permissions: sdk.Permissions{Hosts: []string{"127.0.0.1"}},
 		},
 		Generator: generator{},
+		Describe: func(d *sdk.Description) error {
+			// A server the project configures is a host to approve.
+			if host, ok := sdk.Config("server_host"); ok && host != "" {
+				d.Permissions.Hosts = append(d.Permissions.Hosts, host)
+			}
+			return nil
+		},
 	})
 }
 
@@ -58,7 +65,13 @@ func (generator) Submit(req sdk.Request) (*sdk.Submission, error) {
 
 	switch req.Recipe {
 	case "test.sync":
-		stored, err := sdk.StoreFetch(mediaURL(req.Node, req.Model), "")
+		// An asset's annotation picks the model over the route's.
+		model := req.Model
+		if annotated, ok := req.Annotations["test.example/model"]; ok {
+			model = annotated
+		}
+
+		stored, err := sdk.StoreFetch(mediaURL(req.Node, model), "")
 		if err != nil {
 			return nil, err
 		}

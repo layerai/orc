@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/layerai/orc/internal/spec"
 )
 
 // ProtocolVersion is the plugin protocol this engine speaks.
@@ -43,9 +45,12 @@ type Description struct {
 
 // GeneratorInfo lists the recipe patterns a generator handles and, optionally,
 // the models it serves for them, keyed by recipe pattern like a route table.
+// Annotations names the domains of the asset annotations it reads (fal.ai
+// for fal.ai/model); a node's hash covers only those.
 type GeneratorInfo struct {
-	Recipes []string            `json:"recipes"`
-	Models  map[string][]string `json:"models,omitempty"`
+	Recipes     []string            `json:"recipes"`
+	Models      map[string][]string `json:"models,omitempty"`
+	Annotations []string            `json:"annotations,omitempty"`
 
 	// Import says the generator implements generator_import, so assets
 	// routed to it can be imported.
@@ -118,6 +123,18 @@ var (
 	hostPattern    = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 )
 
+// annotationDomains returns the annotation domains a generator reads, sorted.
+func (d *Description) annotationDomains() []string {
+	if d.Generator == nil || len(d.Generator.Annotations) == 0 {
+		return nil
+	}
+
+	domains := slices.Clone(d.Generator.Annotations)
+	slices.Sort(domains)
+
+	return slices.Compact(domains)
+}
+
 // Check reports problems with a description: an unsupported protocol, an
 // unknown type, or malformed permissions.
 func (d *Description) Check() error {
@@ -137,6 +154,14 @@ func (d *Description) Check() error {
 
 	if slices.Contains(d.Types, "generator") && (d.Generator == nil || len(d.Generator.Recipes) == 0) {
 		problems = append(problems, "a generator must list the recipes it handles")
+	}
+
+	if d.Generator != nil {
+		for _, domain := range d.Generator.Annotations {
+			if !spec.ValidAnnotationDomain(domain) {
+				problems = append(problems, fmt.Sprintf("annotation domain %q must be a lowercase DNS name, like fal.ai", domain))
+			}
+		}
 	}
 
 	for _, host := range d.Permissions.Hosts {

@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/extism/go-pdk"
 )
@@ -46,6 +47,12 @@ type Plugin struct {
 	Publisher   Publisher
 	Storage     Storage
 	Feed        Feed
+
+	// Describe, when set, adjusts the description from the plugin's config
+	// before orc sees it, for example to ask for the host of a server the
+	// project configures. orc shows what it asks for at orc init, and asks
+	// again when a config change asks for more.
+	Describe func(*Description) error
 }
 
 var registered *Plugin
@@ -87,9 +94,14 @@ type Description struct {
 // Models optionally lists the models it serves, keyed by recipe pattern
 // ({"image.*": ["flux-1.1-pro"]}), so orc validate can warn about a route
 // that names a model the generator does not list.
+//
+// Annotations lists the domains of the asset annotations the generator reads,
+// such as fal.ai for fal.ai/model. Requests carry only those, and only they
+// make an asset stale when they change.
 type GeneratorInfo struct {
-	Recipes []string            `json:"recipes"`
-	Models  map[string][]string `json:"models,omitempty"`
+	Recipes     []string            `json:"recipes"`
+	Models      map[string][]string `json:"models,omitempty"`
+	Annotations []string            `json:"annotations,omitempty"`
 
 	// Import says the generator implements Importer, so a project can adopt
 	// what it already made on its service. Register sets it for a Generator
@@ -183,7 +195,16 @@ func describe() int32 {
 		return fail(Errorf(CodeInternal, "the plugin did not call sdk.Register"))
 	}
 
-	return output(registered.Description)
+	d := registered.Description
+	if registered.Describe != nil {
+		d.Permissions.Hosts = slices.Clone(d.Permissions.Hosts)
+		d.Permissions.Credentials = slices.Clone(d.Permissions.Credentials)
+		if err := registered.Describe(&d); err != nil {
+			return fail(err)
+		}
+	}
+
+	return output(d)
 }
 
 // handle decodes the input into In, runs fn, and writes its result.

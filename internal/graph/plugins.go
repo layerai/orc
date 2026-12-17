@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/spec"
 )
 
 // pluginInput is what a plugin contributes to the hash of the work it does:
@@ -52,4 +54,30 @@ func pluginHashes(p *project.Project, l *lock.Lock) map[string]string {
 // the built-in placeholder and plugins not yet installed.
 func (g *Graph) PluginHash(name string) string {
 	return g.plugins[name]
+}
+
+// annotationsFor keeps the annotations a plugin reads, by the domains the
+// lock records for it. The rest change nothing that plugin builds, so they
+// stay out of the hash, and out of its requests.
+func (b *builder) annotationsFor(plugin string, annotations map[string]string) map[string]string {
+	if len(annotations) == 0 || b.lock == nil {
+		return nil
+	}
+
+	entry, ok := b.lock.Plugins[plugin]
+	if !ok {
+		return nil
+	}
+
+	var kept map[string]string
+	for key, value := range annotations {
+		if domain, ok := spec.AnnotationDomain(key); ok && slices.Contains(entry.Annotations, domain) {
+			if kept == nil {
+				kept = map[string]string{}
+			}
+			kept[key] = value
+		}
+	}
+
+	return kept
 }

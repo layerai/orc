@@ -44,8 +44,28 @@ type HTTPRequest struct {
 	Body    []byte `json:"body,omitempty"`
 	BodyRef string `json:"body_ref,omitempty"`
 
+	// Multipart sends a multipart/form-data body instead, with its files
+	// streamed from the store, for upload APIs that take forms. orc sets
+	// the Content-Type header. Send one of Body, BodyRef and Multipart.
+	Multipart *Multipart `json:"multipart,omitempty"`
+
 	// Credential names an approved credential orc adds to the request.
 	Credential string `json:"credential,omitempty"`
+}
+
+// Multipart is a multipart/form-data body: text fields, then stored files.
+type Multipart struct {
+	Fields map[string]string `json:"fields,omitempty"`
+	Files  []MultipartFile   `json:"files,omitempty"`
+}
+
+// MultipartFile is one stored file in a form, sent under Field with the
+// given file name and media type (application/octet-stream when empty).
+type MultipartFile struct {
+	Field     string `json:"field"`
+	Filename  string `json:"filename"`
+	Ref       string `json:"ref"`
+	MediaType string `json:"media_type,omitempty"`
 }
 
 // HTTPResponse is the reply, capped at 8 MB. Use StoreFetch for larger
