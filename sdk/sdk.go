@@ -45,6 +45,7 @@ type Plugin struct {
 	Judge       Judge
 	Publisher   Publisher
 	Backend     Backend
+	Feed        Feed
 }
 
 var registered *Plugin
