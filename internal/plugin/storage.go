@@ -10,11 +10,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/resource"
+	"github.com/layerai/orc/internal/storage"
 )
 
-// storedFile describes a file a backend holds. ID is the plugin's own ID
+// storedFile describes a file a storage plugin holds. ID is the plugin's own ID
 // for it, which orc keeps in the state and passes back.
 type storedFile struct {
 	Ref       string `json:"ref"`
@@ -23,7 +23,7 @@ type storedFile struct {
 	ID        string `json:"id,omitempty"`
 }
 
-// transfer is a request orc makes for a backend plugin, with a file as the
+// transfer is a request orc makes for a storage plugin, with a file as the
 // body or as what comes back.
 type transfer struct {
 	URL        string            `json:"url"`
@@ -36,39 +36,39 @@ type transfer struct {
 	ID string `json:"id,omitempty"`
 }
 
-type backendHasRequest struct {
+type storageHasRequest struct {
 	Files []storedFile `json:"files"`
 }
 
-type backendHasResponse struct {
+type storageHasResponse struct {
 	Files []storedFile `json:"files"`
 }
 
-type backendGetRequest struct {
+type storageGetRequest struct {
 	Ref string `json:"ref"`
 	ID  string `json:"id,omitempty"`
 }
 
-// Backend returns a backend.Backend that stores outputs with this plugin's
-// backend_* functions. Everything it puts or gets is also kept in cache, the
+// Storage returns a storage.Storage that stores outputs with this plugin's
+// storage_* functions. Everything it puts or gets is also kept in cache, the
 // local store, so a file is downloaded once per machine and a file this
 // process uploaded can be read back before the storage lists it. It fails
-// when the plugin does not say it is a backend.
+// when the plugin does not say it is a storage plugin.
 //
 // The plugin's ID for each file it stores is kept in book, the state, under
 // the file's ref, and passed back on every later call, so the plugin never
 // has to find a file by its hash on its service.
-func (l *Loaded) Backend(cache *backend.Local, book resource.Book) (backend.Backend, error) {
-	if !slices.Contains(l.Description.Types, "backend") {
-		return nil, fmt.Errorf("plugin %s is not a backend", l.Name)
+func (l *Loaded) Storage(cache *storage.Local, book resource.Book) (storage.Storage, error) {
+	if !slices.Contains(l.Description.Types, "storage") {
+		return nil, fmt.Errorf("plugin %s is not a storage plugin", l.Name)
 	}
 
-	return &pluginBackend{p: l.Plugin, cache: cache, book: book, held: map[string]storedFile{}}, nil
+	return &pluginStorage{p: l.Plugin, cache: cache, book: book, held: map[string]storedFile{}}, nil
 }
 
-type pluginBackend struct {
+type pluginStorage struct {
 	p     *Plugin
-	cache *backend.Local
+	cache *storage.Local
 	book  resource.Book
 
 	// held remembers files the storage is known to hold, from this process's
@@ -79,7 +79,7 @@ type pluginBackend struct {
 
 // Put stores the content in the cache, then uploads it unless the storage
 // already holds it.
-func (b *pluginBackend) Put(ctx context.Context, content io.Reader) (string, error) {
+func (b *pluginStorage) Put(ctx context.Context, content io.Reader) (string, error) {
 	ref, err := b.cache.Put(ctx, content)
 	if err != nil {
 		return "", err
@@ -100,7 +100,7 @@ func (b *pluginBackend) Put(ctx context.Context, content io.Reader) (string, err
 	file := storedFile{Ref: ref, Size: size, MediaType: mediaType}
 
 	var t transfer
-	if err := b.p.Call(ctx, "backend_put_url", file, &t); err != nil {
+	if err := b.p.Call(ctx, "storage_put_url", file, &t); err != nil {
 		return "", err
 	}
 	if t.Method == "" {
@@ -129,7 +129,7 @@ func (b *pluginBackend) Put(ctx context.Context, content io.Reader) (string, err
 }
 
 // Get reads the cache, downloading into it what is not there yet.
-func (b *pluginBackend) Get(ctx context.Context, ref string) (io.ReadCloser, error) {
+func (b *pluginStorage) Get(ctx context.Context, ref string) (io.ReadCloser, error) {
 	cached, err := b.cache.Has(ctx, ref)
 	if err != nil {
 		return nil, err
@@ -137,7 +137,7 @@ func (b *pluginBackend) Get(ctx context.Context, ref string) (io.ReadCloser, err
 
 	if !cached {
 		var t transfer
-		if err := b.p.Call(ctx, "backend_get_url", backendGetRequest{Ref: ref, ID: resource.ID(b.book, ref, b.p.name)}, &t); err != nil {
+		if err := b.p.Call(ctx, "storage_get_url", storageGetRequest{Ref: ref, ID: resource.ID(b.book, ref, b.p.name)}, &t); err != nil {
 			return nil, err
 		}
 		t.Method = http.MethodGet
@@ -162,7 +162,7 @@ func (b *pluginBackend) Get(ctx context.Context, ref string) (io.ReadCloser, err
 
 // Has reports whether the storage holds a file. A copy only in the cache
 // does not count: someone else building against the storage could not get it.
-func (b *pluginBackend) Has(ctx context.Context, ref string) (bool, error) {
+func (b *pluginStorage) Has(ctx context.Context, ref string) (bool, error) {
 	if _, err := b.cache.Has(ctx, ref); err != nil {
 		return false, err
 	}
@@ -172,7 +172,7 @@ func (b *pluginBackend) Has(ctx context.Context, ref string) (bool, error) {
 	return ok, err
 }
 
-func (b *pluginBackend) Size(ctx context.Context, ref string) (int64, error) {
+func (b *pluginStorage) Size(ctx context.Context, ref string) (int64, error) {
 	if cached, err := b.cache.Has(ctx, ref); err != nil || cached {
 		if err != nil {
 			return 0, err
@@ -195,7 +195,7 @@ func (b *pluginBackend) Size(ctx context.Context, ref string) (int64, error) {
 // process has not seen, with the plugin's ID for it when orc has one. A file
 // the plugin says it no longer has loses its ID, and the next Put uploads it
 // again.
-func (b *pluginBackend) stat(ctx context.Context, ref string) (storedFile, bool, error) {
+func (b *pluginStorage) stat(ctx context.Context, ref string) (storedFile, bool, error) {
 	b.mu.Lock()
 	f, ok := b.held[ref]
 	b.mu.Unlock()
@@ -205,8 +205,8 @@ func (b *pluginBackend) stat(ctx context.Context, ref string) (storedFile, bool,
 
 	id := resource.ID(b.book, ref, b.p.name)
 
-	var resp backendHasResponse
-	if err := b.p.Call(ctx, "backend_has", backendHasRequest{Files: []storedFile{{Ref: ref, ID: id}}}, &resp); err != nil {
+	var resp storageHasResponse
+	if err := b.p.Call(ctx, "storage_has", storageHasRequest{Files: []storedFile{{Ref: ref, ID: id}}}, &resp); err != nil {
 		return storedFile{}, false, err
 	}
 
@@ -230,7 +230,7 @@ func (b *pluginBackend) stat(ctx context.Context, ref string) (storedFile, bool,
 	return storedFile{}, false, nil
 }
 
-func (b *pluginBackend) remember(f storedFile) {
+func (b *pluginStorage) remember(f storedFile) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -238,7 +238,7 @@ func (b *pluginBackend) remember(f storedFile) {
 }
 
 // sniff names a cached file's media type from its first bytes.
-func (b *pluginBackend) sniff(ctx context.Context, ref string) (string, error) {
+func (b *pluginStorage) sniff(ctx context.Context, ref string) (string, error) {
 	content, err := b.cache.Get(ctx, ref)
 	if err != nil {
 		return "", err
@@ -258,10 +258,10 @@ func (b *pluginBackend) sniff(ctx context.Context, ref string) (string, error) {
 
 // transfer makes a request the plugin described, under its approved hosts
 // and credentials, and hands a successful response's body to read.
-func (b *pluginBackend) transfer(ctx context.Context, what, ref string, t transfer, body io.Reader, read func(io.Reader) error) error {
+func (b *pluginStorage) transfer(ctx context.Context, what, ref string, t transfer, body io.Reader, read func(io.Reader) error) error {
 	fail := func(err *Error) error {
 		err.Message = fmt.Sprintf("%s of %s: %s", what, ref, err.Message)
-		return &CallError{Plugin: b.p.name, Function: "backend " + what, Err: err}
+		return &CallError{Plugin: b.p.name, Function: "storage " + what, Err: err}
 	}
 
 	resp, herr := b.p.host.do(ctx, t.Method, t.URL, t.Headers, t.Credential, body)

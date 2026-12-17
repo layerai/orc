@@ -3,7 +3,7 @@
 // The engine conforms what it can do exactly and deterministically: PNG and
 // JPEG images are scaled and center-cropped to the target's size, or cropped
 // to its nearest aspect ratio when it gives no size. Every other file passes
-// through unchanged; reshaping video or audio is work for a provider recipe,
+// through unchanged; reshaping video or audio is work for a generator recipe,
 // and lint reports what still does not fit.
 package conform
 

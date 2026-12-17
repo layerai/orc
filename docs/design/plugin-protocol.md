@@ -3,7 +3,7 @@
 Status: accepted. Rollout step 1, the host runtime, is implemented in `internal/plugin`.
 
 Everything outside the core engine is a plugin: generating assets, judging them, publishing
-deliverables, resolving feeds, importing results, supplying target specs, and storing outputs.
+deliverables, resolving feeds, importing metrics, supplying target specs, and storing outputs.
 This document defines how `orc` finds, trusts, runs and talks to plugins.
 
 ## Decision
@@ -134,16 +134,16 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "protocol": "orc-plugin/v1",
   "name": "layer",
   "version": "0.1.0",
-  "types": ["backend", "provider", "judge", "publisher", "feed", "results", "targets"],
-  "provider": {
+  "types": ["storage", "generator", "judge", "publisher", "feed", "metrics", "targets"],
+  "generator": {
     "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
     "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] }
   },
   "judge": { "models": ["claude-opus-5-5", "gemini-3-pro"] },
   "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
   "feed": { "schemes": ["layer://"] },
-  "results": { "settle_days": 7, "metrics": { "arpdau": { "additive": false } } },
-  "backend": { "results": true },
+  "metrics": { "settle_days": 7, "custom": { "arpdau": { "additive": false } } },
+  "storage": { "metrics": true },
   "permissions": {
     "hosts": ["api.layer.ai", "*.storage.googleapis.com"],
     "credentials": [{ "name": "layer", "description": "A Layer API key for the workspace", "header": "Authorization", "prefix": "Bearer " }]
@@ -156,8 +156,8 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
 checks. Config is for settings, never secrets: plugins can read their config.
 
 `orc validate` also uses `describe` to check routes: a route that sends `video.lip_sync` to a
-plugin whose recipes do not cover it is an error. `provider.models` is optional and maps recipe
-patterns, matched like routes, to the models the provider serves for them. A route that names a
+plugin whose recipes do not cover it is an error. `generator.models` is optional and maps recipe
+patterns, matched like routes, to the models the generator serves for them. A route that names a
 model the plugin does not list for the recipe is a warning, not an error: a plugin may accept
 models it does not list, such as a trained model's ID. A recipe with no list is not checked.
 
@@ -165,20 +165,20 @@ models it does not list, such as a trained model's ID. A recipe with no list is 
 
 Function names are prefixed by type. A plugin implements the functions of every type it lists.
 
-### Provider
+### Generator
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `provider_submit` | recipe, model, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
-| `provider_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
-| `provider_cancel` | job | `{}` |
+| `generator_submit` | recipe, model, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
+| `generator_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
+| `generator_cancel` | job | `{}` |
 
 An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
-URL, `orc` downloads the file into the backend itself, within the plugin's approved hosts. A ref
+URL, `orc` downloads the file into the storage itself, within the plugin's approved hosts. A ref
 must already be in the store, usually from `orc_store_fetch`.
 
-`model` is the model the project's build route for the recipe names, or absent when it names none.
-`orc` does not interpret it: the provider maps it to a model it serves, or fails the call with
+`model` is the model the project's generate route for the recipe names, or absent when it names none.
+`orc` does not interpret it: the generator maps it to a model it serves, or fails the call with
 `invalid_input` when it serves no such model.
 
 Each input carries its node and kind. Files arrive as store references (`refs`, and `views` for an
@@ -191,12 +191,12 @@ the content's first bytes. Entities also carry `entity_type`, `prompt` and `pale
 run that crashes or is interrupted resumes the job instead of paying for it twice; `orc plan`
 lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancels the old job and
 submits a new one. A poll error coded `rejected`, `invalid_input` or `not_found` means the job is over
-without outputs (refused, failed or unknown to the provider): `orc` removes it from the state, so the
+without outputs (refused, failed or unknown to the generator): `orc` removes it from the state, so the
 next build submits it again. Any other poll error keeps the job recorded, for the next build to resume. Polls start two seconds apart and double up to fifteen, unless the plugin
 returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
 Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
 
-Each call runs in a fresh instance, so a provider keeps nothing between calls: whatever `poll`
+Each call runs in a fresh instance, so a generator keeps nothing between calls: whatever `poll`
 needs must be in the job ID or with the service the plugin calls.
 
 ### Judge
@@ -207,7 +207,7 @@ needs must be in the job ID or with the service the plugin calls.
 | `judge_poll` | job | `{ "state": "running" }`, `{ "state": "done", "verdict": {...} }` or an error |
 | `judge_cancel` | job | `{}` |
 
-`model` is the model `routes.judge` names, or absent when it names none; like a provider's, it is
+`model` is the model `routes.judge` names, or absent when it names none; like a generator's, it is
 opaque to `orc`. A judge may list the models it serves in `describe` (`judge.models`), and a
 `routes.judge` model it does not list is a warning.
 
@@ -233,9 +233,9 @@ is skipped, and stand-in files are left out of the rest.
 | `publisher_poll` | job | `{ "state": "running" }`, `{ "state": "done", "published": {...} }` or an error |
 | `publisher_retire` | deliverable ID, external ID | `{}` |
 
-The creative name is the join key for [results](results.md): `orc` generates it from the project's
+The creative name is the join key for [metrics](metrics.md): `orc` generates it from the project's
 naming convention, with the instance's version, and a publisher uses it as the creative's name on
-the destination, since MMPs report results by name.
+the destination, since MMPs report metrics by name.
 
 Publishing is a job, since a destination may review what it gets before it goes live. `orc publish`
 ships a deliverable instance only when it is ready: its build is current, lint finds no error in it,
@@ -266,16 +266,16 @@ feeds is fetched, so commands that find every snapshot pinned run without it. A 
 cannot be loaded or fails is a failed refresh: the pinned snapshot stays, with a warning, and a
 feed with none is an error.
 
-### Results
+### Metrics
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `results_fetch` | `{ "names", "period": { "start", "end" } }`: the creative names routed to the plugin, and the period to fetch | `{ "rows": [...] }`, each with a `name`, a `period`, an optional `cohort` and `external_id`, `dimensions` and `metrics` |
+| `metrics_fetch` | `{ "names", "period": { "start", "end" } }`: the creative names routed to the plugin, and the period to fetch | `{ "rows": [...] }`, each with a `name`, a `period`, an optional `cohort` and `external_id`, `dimensions` and `metrics` |
 
-`routes.results` sends targets to results plugins; `orc results import` calls them, never a build.
+`routes.metrics` sends targets to metrics plugins; `orc metrics import` calls them, never a build.
 `settle_days` in `describe` says how far back each import fetches again, for numbers that change
-after the fact. `metrics` declares the plugin's own metrics as additive or not; the standard ones
-are known. `orc` matches rows to deliverable instances by name. [Results](results.md) has the row
+after the fact. `custom` declares the plugin's own metrics as additive or not; the standard ones
+are known. `orc` matches rows to deliverable instances by name. [Metrics](metrics.md) has the row
 format, the standard vocabulary and the matching rules.
 
 ### Targets
@@ -284,20 +284,20 @@ format, the standard vocabulary and the matching rules.
 | --- | --- | --- |
 | `targets_list` | `{}` | target specs in the `orc-targets/v1` format |
 
-### Backend
+### Storage
 
-A backend stores outputs, but bytes never pass through the plugin. The plugin tells `orc` where
+A storage plugin keeps outputs, but bytes never pass through the plugin. The plugin tells `orc` where
 to send and fetch them, and `orc` streams the data itself:
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `backend_has` | `{ "files": [{ "ref", "id" }] }` | `{ "files": [{ "ref", "size", "media_type", "id" }] }` for the files the storage holds; the rest are left out |
-| `backend_put_url` | `{ "ref", "size", "media_type" }` | `{ "url", "method", "headers", "credential", "id" }` for an upload `orc` performs, with the file as the body; `id` is the file's ID on the storage |
-| `backend_get_url` | `{ "ref", "id" }` | `{ "url", "headers", "credential" }` for a download `orc` performs; `not_found` for a file the storage does not hold |
+| `storage_has` | `{ "files": [{ "ref", "id" }] }` | `{ "files": [{ "ref", "size", "media_type", "id" }] }` for the files the storage holds; the rest are left out |
+| `storage_put_url` | `{ "ref", "size", "media_type" }` | `{ "url", "method", "headers", "credential", "id" }` for an upload `orc` performs, with the file as the body; `id` is the file's ID on the storage |
+| `storage_get_url` | `{ "ref", "id" }` | `{ "url", "headers", "credential" }` for a download `orc` performs; `not_found` for a file the storage does not hold |
 
 `id` is the storage's ID for a file, kept in the state as a [resource](#resources) of the ref:
-`orc` records the one `backend_put_url` returns once the upload succeeds, and passes it back on
-every later call. A file `backend_has` leaves out loses its ID, and the next build uploads it again.
+`orc` records the one `storage_put_url` returns once the upload succeeds, and passes it back on
+every later call. A file `storage_has` leaves out loses its ID, and the next build uploads it again.
 
 `orc` makes these requests itself, under the same rules as `orc_http`: the host must be among the
 plugin's approved hosts, redirects too, and `credential`, when set, names an approved credential
@@ -305,26 +305,26 @@ plugin's approved hosts, redirects too, and `credential`, when set, names an app
 `Content-Length`, and any 2xx answer is success. `orc` hashes every download and refuses one whose
 bytes are not the ref it asked for, so a plugin cannot swap an output.
 
-`orc` keeps the local store as a cache in front of a backend plugin. An output is written there
-first, then uploaded unless `backend_has` says the storage holds it already; a read is served from
+`orc` keeps the local store as a cache in front of a storage plugin. An output is written there
+first, then uploaded unless `storage_has` says the storage holds it already; a read is served from
 the cache, downloading into it what is missing, so each machine downloads a file once. Only the
-storage counts for `backend_has`: a file that is only in one machine's cache is not built for
-anyone else. `orc` loads the backend plugin the first time a command reads or writes an output, so
+storage counts for `storage_has`: a file that is only in one machine's cache is not built for
+anyone else. `orc` loads the storage plugin the first time a command reads or writes an output, so
 `plan` and `validate` work without it.
 
-The local backend is built into `orc`. The state, which records what each output was built from,
-is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
+The local storage is built into `orc`. The state, which records what each output was built from,
+is not storage's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
 Blob, Postgres, Kubernetes or HTTP), never in a plugin, because a store that loses or tears a
 write loses what everyone built.
 
-A backend that declares `"results": true` also stores [results](results.md):
+A storage plugin that declares `"metrics": true` also stores [metrics](metrics.md):
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `backend_results_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }`; importing the same source and period again replaces the record |
-| `backend_results_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
+| `storage_metrics_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }`; importing the same source and period again replaces the record |
+| `storage_metrics_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
 
-Without it, `orc` stores results as immutable blobs in the backend, indexed in the state, and
+Without it, `orc` stores metrics as immutable blobs in the storage, indexed in the state, and
 aggregates them itself.
 
 ## Resources
@@ -341,11 +341,11 @@ output, an asset made for a deliverable: each is a resource.
 ]
 ```
 
-- **Reporting.** `provider_submit`, `provider_poll`, `judge_submit`, `judge_poll`,
+- **Reporting.** `generator_submit`, `generator_poll`, `judge_submit`, `judge_poll`,
   `publisher_publish` and `publisher_poll` may answer with `resources`. `of` names the thing: a
   node of the request (the node built, judged or published, and the nodes it is made from) or a
   stored file, `sha256:<hex>`. A report about anything else, or one without an `id`, fails the
-  call and nothing of it is recorded. The backend reports a file's ID in `backend_put_url`'s `id`.
+  call and nothing of it is recorded. The storage reports a file's ID in `storage_put_url`'s `id`.
 - **Keeping.** `orc` keeps resources in the state under the thing and the plugin's name in
   `project.yaml`, so a plugin only ever sees its own. They are in no hash: losing them rebuilds
   nothing. They leave the state with the node they belong to.
@@ -363,8 +363,8 @@ output, an asset made for a deliverable: each is a resource.
 
 | Function | What it does |
 | --- | --- |
-| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the backend, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
-| `orc_store_fetch` | Downloads a URL straight into the backend and returns its ref. Same host and credential rules as `orc_http`. |
+| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
+| `orc_store_fetch` | Downloads a URL straight into the storage and returns its ref. Same host and credential rules as `orc_http`. |
 | `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
 
 A credential's `header` and `prefix` say how `orc` sends it; without them it goes as
@@ -403,10 +403,10 @@ ignore fields they do not know.
 ## Plugin SDKs
 
 - **Go:** `github.com/layerai/orc/sdk`, its own module in this repository's `sdk/` directory. A
-  plugin calls `sdk.Register` with its description and a `Provider` (other types follow), and the
+  plugin calls `sdk.Register` with its description and a `Generator` (other types follow), and the
   SDK exports the protocol's functions, converts JSON, reports errors in the protocol's format,
   and wraps the host functions (`sdk.HTTP`, `sdk.JSON`, `sdk.StoreFetch`, `sdk.Log`,
-  `sdk.Config`). `testdata/plugins/testprovider` is a complete provider written with it.
+  `sdk.Config`). `testdata/plugins/testgenerator` is a complete generator written with it.
 - **Other languages:** the message types are published as JSON Schemas in `schema/plugin/v1/`,
   and any Extism plugin SDK can call the host functions directly.
 - `orc plugin test <file.wasm>` runs a conformance suite against a plugin: `describe` is valid,
@@ -416,10 +416,10 @@ ignore fields they do not know.
 
 1. Host runtime in `orc`: loading, compilation cache, `describe`, permissions in the lock,
    `orc_http`, `orc_store_fetch`, `orc_log`, and a test plugin built by the tests. **Done.**
-2. Provider type end to end, and the Go SDK. **Done.**
-3. `orc-plugin-layer` as the first real plugin: backend and provider.
+2. Generator type end to end, and the Go SDK. **Done.**
+3. `orc-plugin-layer` as the first real plugin: storage and generator.
 4. Judge. **Done.**
-5. The remaining types: publisher, feed, results, targets.
+5. The remaining types: publisher, feed, metrics, targets.
 6. Conformance suite, and the JSON Schemas for other languages.
 
 ## Open questions
@@ -433,7 +433,7 @@ ignore fields they do not know.
 
 ## Spike results
 
-Extism Go SDK at commit `4e78694` (wazero v1.12.0), a provider plugin built with the standard Go
+Extism Go SDK at commit `4e78694` (wazero v1.12.0), a generator plugin built with the standard Go
 toolchain, on Apple Silicon:
 
 | Measure | Result |

@@ -116,13 +116,13 @@ func (h *hostFunctions) http(ctx context.Context, input []byte) any {
 	var body io.Reader
 	switch {
 	case req.BodyRef != "":
-		stored, err := h.host.Backend.Get(ctx, req.BodyRef)
+		stored, err := h.host.Storage.Get(ctx, req.BodyRef)
 		if err != nil {
 			return httpResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("body_ref %s: %v", req.BodyRef, err)}}
 		}
 		defer func() { _ = stored.Close() }()
 
-		size, err := h.host.Backend.Size(ctx, req.BodyRef)
+		size, err := h.host.Storage.Size(ctx, req.BodyRef)
 		if err != nil {
 			return httpResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("body_ref %s: %v", req.BodyRef, err)}}
 		}
@@ -159,7 +159,7 @@ func (h *hostFunctions) storeFetch(ctx context.Context, input []byte) any {
 	return h.fetchToStore(ctx, req)
 }
 
-// fetchToStore downloads a URL into the backend under the plugin's approved
+// fetchToStore downloads a URL into the storage under the plugin's approved
 // hosts and credentials.
 func (h *hostFunctions) fetchToStore(ctx context.Context, req storeFetchRequest) storeFetchResponse {
 	resp, herr := h.do(ctx, http.MethodGet, req.URL, req.Headers, req.Credential, nil)
@@ -173,7 +173,7 @@ func (h *hostFunctions) fetchToStore(ctx context.Context, req storeFetchRequest)
 	}
 
 	counted := &countingReader{r: resp.Body}
-	ref, err := h.host.Backend.Put(ctx, counted)
+	ref, err := h.host.Storage.Put(ctx, counted)
 	if err != nil {
 		return storeFetchResponse{Error: &Error{Code: CodeUnavailable, Message: "storing the download: " + err.Error(), Retryable: true}}
 	}

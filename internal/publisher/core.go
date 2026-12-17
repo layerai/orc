@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/storage"
 )
 
 // DistDir is the directory, inside a project, the core publisher exports to.
@@ -23,7 +23,7 @@ const DistDir = "dist"
 // account, so a project can publish end to end, and the export is what a
 // person uploads by hand where no publisher plugin reaches yet.
 type Core struct {
-	Backend backend.Backend
+	Storage storage.Storage
 
 	// Root is the project directory.
 	Root string
@@ -70,7 +70,7 @@ func (c Core) Publish(ctx context.Context, req Request) (*Submission, error) {
 	}
 
 	for i, f := range req.Files {
-		data, err := backend.ReadAll(ctx, c.Backend, f.Ref)
+		data, err := storage.ReadAll(ctx, c.Storage, f.Ref)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", f.Ref, err)
 		}
@@ -109,7 +109,7 @@ func (c Core) Retire(_ context.Context, req RetireRequest) error {
 }
 
 // fileName names an exported file after the creative, so a person uploads
-// it under the name results come back by: ff_ua_video_v2.mp4, or
+// it under the name metrics come back by: ff_ua_video_v2.mp4, or
 // ff_ua_video_v2_1.png and on when there are several files.
 func fileName(creative string, i, files int) string {
 	switch {

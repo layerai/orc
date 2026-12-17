@@ -14,7 +14,7 @@ import (
 	extism "github.com/extism/go-sdk"
 	"github.com/tetratelabs/wazero"
 
-	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/storage"
 )
 
 // Limits applied to every plugin call.
@@ -47,7 +47,7 @@ func NewRuntime(cacheDir string) (*Runtime, error) {
 
 // Host is what host functions need from the engine.
 type Host struct {
-	Backend     backend.Backend
+	Storage     storage.Storage
 	Credentials CredentialSource
 
 	// Log receives orc_log lines.

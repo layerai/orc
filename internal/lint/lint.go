@@ -17,14 +17,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/media"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -48,7 +48,7 @@ type Report struct {
 }
 
 // Run lints every deliverable of a project.
-func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend) (*Report, error) {
+func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store storage.Storage) (*Report, error) {
 	r := &linter{p: p, g: g, st: st, store: store, report: &Report{}, seen: map[string]bool{}}
 
 	r.unverified()
@@ -77,7 +77,7 @@ type linter struct {
 	p      *project.Project
 	g      *graph.Graph
 	st     *state.State
-	store  backend.Backend
+	store  storage.Storage
 	report *Report
 
 	// seen drops repeats: a copy problem shows once per deliverable, not
@@ -164,12 +164,12 @@ func (r *linter) files(ctx context.Context, n *graph.Node, t *targets.Spec) erro
 	}
 
 	for i, ref := range entry.Outputs {
-		data, err := backend.ReadAll(ctx, r.store, ref)
+		data, err := storage.ReadAll(ctx, r.store, ref)
 		if err != nil {
 			return fmt.Errorf("%s output %s: %w", n.ID, ref, err)
 		}
 
-		if provider.IsPlaceholder(data) {
+		if generator.IsPlaceholder(data) {
 			r.report.StandIns++
 			continue
 		}

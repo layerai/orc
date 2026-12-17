@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"sort"
@@ -157,11 +158,28 @@ func checkKeys(file string, node *yaml.Node, body any) diag.Diags {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := node.Content[i]
 		if !allowed[key.Value] {
-			diags.Errorf(file, key.Line, "unknown field %q (known: %s)", key.Value, strings.Join(sortedKeys(allowed), ", "))
+			diags.Errorf(file, key.Line, "unknown field %q%s (known: %s)", key.Value, renamedHint(key.Value, allowed), strings.Join(sortedKeys(allowed), ", "))
 		}
 	}
 
 	return diags
+}
+
+// renamed maps fields orc has renamed to their new names, so a project
+// written for an older release is told what to write instead.
+var renamed = map[string]string{
+	"backend": "storage",
+	"build":   "generate",
+}
+
+// renamedHint says what a field was renamed to, when the new name is one of
+// the allowed fields.
+func renamedHint(field string, allowed map[string]bool) string {
+	if to, ok := renamed[field]; ok && allowed[to] {
+		return fmt.Sprintf(", renamed to %q", to)
+	}
+
+	return ""
 }
 
 func yamlKeys(t reflect.Type) (map[string]bool, bool) {

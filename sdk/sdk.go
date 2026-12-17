@@ -6,16 +6,16 @@
 //
 //	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o plugin.wasm .
 //
-// A minimal provider:
+// A minimal generator:
 //
 //	func init() {
 //		sdk.Register(sdk.Plugin{
 //			Description: sdk.Description{
-//				Name: "example", Version: "0.1.0", Types: []string{"provider"},
-//				Provider:    &sdk.ProviderInfo{Recipes: []string{"image.*"}},
+//				Name: "example", Version: "0.1.0", Types: []string{"generator"},
+//				Generator:    &sdk.GeneratorInfo{Recipes: []string{"image.*"}},
 //				Permissions: sdk.Permissions{Hosts: []string{"api.example.com"}},
 //			},
-//			Provider: exampleProvider{},
+//			Generator: exampleGenerator{},
 //		})
 //	}
 //
@@ -41,10 +41,10 @@ const ProtocolVersion = "orc-plugin/v1"
 // plugin type it implements.
 type Plugin struct {
 	Description Description
-	Provider    Provider
+	Generator   Generator
 	Judge       Judge
 	Publisher   Publisher
-	Backend     Backend
+	Storage     Storage
 	Feed        Feed
 }
 
@@ -69,7 +69,7 @@ type Description struct {
 	Version  string   `json:"version"`
 	Types    []string `json:"types"`
 
-	Provider  *ProviderInfo  `json:"provider,omitempty"`
+	Generator *GeneratorInfo `json:"generator,omitempty"`
 	Judge     *JudgeInfo     `json:"judge,omitempty"`
 	Publisher *PublisherInfo `json:"publisher,omitempty"`
 	Feed      *FeedInfo      `json:"feed,omitempty"`
@@ -80,11 +80,11 @@ type Description struct {
 	Config map[string]any `json:"config,omitempty"`
 }
 
-// ProviderInfo lists the recipe patterns a provider handles, like image.*.
+// GeneratorInfo lists the recipe patterns a generator handles, like image.*.
 // Models optionally lists the models it serves, keyed by recipe pattern
 // ({"image.*": ["flux-1.1-pro"]}), so orc validate can warn about a route
-// that names a model the provider does not list.
-type ProviderInfo struct {
+// that names a model the generator does not list.
+type GeneratorInfo struct {
 	Recipes []string            `json:"recipes"`
 	Models  map[string][]string `json:"models,omitempty"`
 }

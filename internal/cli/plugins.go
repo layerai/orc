@@ -10,19 +10,19 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/resource"
+	"github.com/layerai/orc/internal/storage"
 )
 
 // ---- Wiring ----
 
 // newManager returns a plugin manager whose plugins store and read outputs
 // in store.
-func newManager(p *project.Project, l *lock.Lock, log io.Writer, store backend.Backend) (*plugin.Manager, error) {
+func newManager(p *project.Project, l *lock.Lock, log io.Writer, store storage.Storage) (*plugin.Manager, error) {
 	cacheDir, err := plugin.CacheDir()
 	if err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func newManager(p *project.Project, l *lock.Lock, log io.Writer, store backend.B
 		Lock:      l,
 		Installer: plugin.NewInstaller(cacheDir),
 		Runtime:   runtime,
-		Host:      &plugin.Host{Backend: store, Credentials: credentials, Log: log},
+		Host:      &plugin.Host{Storage: store, Credentials: credentials, Log: log},
 	}, nil
 }
 
@@ -60,7 +60,7 @@ func initPlugins(cmd *cobra.Command, dir string, yes bool) error {
 		return err
 	}
 
-	m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Backend(p))
+	m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Storage(p))
 	if err != nil {
 		return err
 	}
@@ -100,8 +100,8 @@ func describeRequest(w io.Writer, name string, d *plugin.Description, previous *
 	}
 
 	fmt.Fprintf(w, "  act as: %s\n", strings.Join(d.Types, ", "))
-	if d.Provider != nil {
-		fmt.Fprintf(w, "  provide recipes: %s\n", strings.Join(d.Provider.Recipes, ", "))
+	if d.Generator != nil {
+		fmt.Fprintf(w, "  generate recipes: %s\n", strings.Join(d.Generator.Recipes, ", "))
 	}
 	if len(d.Permissions.Hosts) > 0 {
 		fmt.Fprintf(w, "  reach hosts: %s\n", strings.Join(d.Permissions.Hosts, ", "))
@@ -251,7 +251,7 @@ func newPluginCallCmd() *cobra.Command {
 
 // loadPlugins loads a project's plugins with their approved permissions.
 // They store and read outputs in store, or in the local store when it is nil.
-func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store backend.Backend) (map[string]*plugin.Loaded, error) {
+func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store storage.Storage) (map[string]*plugin.Loaded, error) {
 	p, diags := project.Load(dir)
 	printDiags(cmd.ErrOrStderr(), diags)
 	if diags.HasErrors() || p == nil {
@@ -264,7 +264,7 @@ func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store back
 	}
 
 	if store == nil {
-		store = engine.Backend(p)
+		store = engine.Storage(p)
 	}
 
 	m, err := newManager(p, l, cmd.ErrOrStderr(), store)
@@ -275,20 +275,20 @@ func loadPlugins(ctx context.Context, cmd *cobra.Command, dir string, store back
 	return m.LoadAll(ctx)
 }
 
-// projectBackend returns where a project stores its outputs: the local
-// store, or a backend plugin in front of it. The plugin is loaded the first
+// projectStorage returns where a project stores its outputs: the local
+// store, or a storage plugin in front of it. The plugin is loaded the first
 // time a command reads or writes an output. The plugin's IDs for the files
 // it stores are kept in book, the state.
-func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock, book resource.Book) backend.Backend {
-	local := backend.NewLocal(p.Root)
-	if p.Spec.Backend == project.BackendLocal {
+func projectStorage(cmd *cobra.Command, p *project.Project, l *lock.Lock, book resource.Book) storage.Storage {
+	local := storage.NewLocal(p.Root)
+	if p.Spec.Storage == project.StorageLocal {
 		return local
 	}
 
-	name := p.Spec.Backend
+	name := p.Spec.Storage
 
-	return backend.Lazy(func(ctx context.Context) (backend.Backend, error) {
-		// The backend plugin's own host calls read and write the local store.
+	return storage.Lazy(func(ctx context.Context) (storage.Storage, error) {
+		// The storage plugin's own host calls read and write the local store.
 		m, err := newManager(p, l, cmd.ErrOrStderr(), local)
 		if err != nil {
 			return nil, err
@@ -296,10 +296,10 @@ func projectBackend(cmd *cobra.Command, p *project.Project, l *lock.Lock, book r
 
 		loaded, err := m.Load(ctx, name)
 		if err != nil {
-			return nil, fmt.Errorf("backend: %w", err)
+			return nil, fmt.Errorf("storage: %w", err)
 		}
 
-		return loaded.Backend(local, book)
+		return loaded.Storage(local, book)
 	})
 }
 

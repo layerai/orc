@@ -1,4 +1,4 @@
-package backend
+package storage
 
 import (
 	"context"
@@ -6,22 +6,22 @@ import (
 	"sync"
 )
 
-// Lazy returns a backend that opens the real one the first time it is used,
+// Lazy returns storage that opens the real one the first time it is used,
 // so a command that never touches outputs never opens it. A failed open is
 // returned by every call.
-func Lazy(open func(ctx context.Context) (Backend, error)) Backend {
+func Lazy(open func(ctx context.Context) (Storage, error)) Storage {
 	return &lazy{open: open}
 }
 
 type lazy struct {
-	open func(ctx context.Context) (Backend, error)
+	open func(ctx context.Context) (Storage, error)
 
 	once sync.Once
-	b    Backend
+	b    Storage
 	err  error
 }
 
-func (l *lazy) get(ctx context.Context) (Backend, error) {
+func (l *lazy) get(ctx context.Context) (Storage, error) {
 	l.once.Do(func() { l.b, l.err = l.open(ctx) })
 	return l.b, l.err
 }

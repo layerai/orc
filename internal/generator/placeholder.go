@@ -1,4 +1,4 @@
-package provider
+package generator
 
 import (
 	"bytes"
@@ -12,16 +12,16 @@ import (
 	"image/png"
 	"strings"
 
-	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/storage"
 )
 
-// Placeholder is a built-in provider that makes stand-in outputs without
+// Placeholder is a built-in generator that makes stand-in outputs without
 // generating anything: a flat-colored PNG for image recipes, a small JSON
 // description for everything else. The output is deterministic for a given
 // request, so a project can be built, planned and tested end to end with no
 // plugin, account or GPU. It finishes on Submit, so it never has a job.
 type Placeholder struct {
-	Backend backend.Backend
+	Storage storage.Storage
 }
 
 const placeholderSize = 64
@@ -32,7 +32,7 @@ func (p Placeholder) Submit(ctx context.Context, req Request) (*Submission, erro
 		return nil, err
 	}
 
-	ref, err := p.Backend.Put(ctx, bytes.NewReader(data))
+	ref, err := p.Storage.Put(ctx, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (p Placeholder) Submit(ctx context.Context, req Request) (*Submission, erro
 }
 
 func (Placeholder) Poll(context.Context, string) (*Status, error) {
-	return nil, errors.New("the placeholder provider has no jobs")
+	return nil, errors.New("the placeholder generator has no jobs")
 }
 
 func (Placeholder) Cancel(context.Context, string) error {
@@ -50,7 +50,7 @@ func (Placeholder) Cancel(context.Context, string) error {
 
 func (Placeholder) Collect(_ context.Context, out Output) (string, error) {
 	if out.Ref == "" {
-		return "", fmt.Errorf("the placeholder provider returned an output with no reference")
+		return "", fmt.Errorf("the placeholder generator returned an output with no reference")
 	}
 
 	return out.Ref, nil

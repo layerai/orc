@@ -1,33 +1,33 @@
-# Results
+# Metrics
 
 Status: accepted. Rollout step 2, names and CSV import, is implemented in `internal/naming` and
-`internal/results`.
+`internal/metrics`.
 
-A result is something measured about a published deliverable: an ad's spend, installs and ROAS, a
-store tile's conversion rate, a score from a study. Results come into `orc` by import only. `orc`
-publishes deliverables; it never pushes results anywhere.
+A metric is a number measured about a published deliverable: an ad's spend, installs and ROAS, a
+store tile's conversion rate, a score from a study. Metrics come into `orc` by import only. `orc`
+publishes deliverables; it never pushes metrics anywhere.
 
-This document defines how `orc` names what it publishes so results can be matched back, the shape
-of a result row, how results are imported and stored, and how a backend can understand them.
+This document defines how `orc` names what it publishes so metrics can be matched back, the shape
+of a metrics row, how metrics are imported and stored, and how a storage plugin can understand them.
 
 ## Goals
 
-- **Match results the way the industry does.** Mobile studios get results from an MMP (AppsFlyer,
+- **Match metrics the way the industry does.** Mobile studios get metrics from an MMP (AppsFlyer,
   Singular, Adjust), which reports by creative name, not by an ID `orc` could stamp. `orc` owns
   the name, so the name is the join key.
 - **Tell versions apart.** v1 and v2 of a deliverable instance must never share a name, or their
-  results cannot be compared.
+  metrics cannot be compared.
 - **Any granularity.** A row covers a period, from an hour to a month, and cohort metrics such as
   `roas_d7` carry the cohort they belong to.
 - **Re-imports are safe.** MMP numbers settle over days. Importing the same rows again replaces
   them, never double counts them.
 - **The engine stays generic.** MMPs, ad networks and analytics tools are plugins. Core knows a
   small standard vocabulary, not any vendor.
-- **A smart backend can do more.** A backend that understands results (Layer, with ClickHouse) can
-  store and aggregate them; any other backend still works.
+- **Smart storage can do more.** A storage plugin that understands metrics (Layer, with ClickHouse) can
+  store and aggregate them; any other storage still works.
 
-Non-goals for the first version: acting on results (pausing a losing variant, weighting a matrix)
-and feeding results into builds. Both come later and build on this.
+Non-goals for the first version: acting on metrics (pausing a losing variant, weighting a matrix)
+and feeding metrics into builds. Both come later and build on this.
 
 ## Creative names
 
@@ -69,18 +69,18 @@ values in matrix order: `ua_video_meta_reels_en_reward_v3`.
   `name.max_length`, in the target spec, or whose name another instance shares, or was issued to
   something else; `orc validate` warns about the first two ahead of time.
 - **Issued names.** On publish, `orc` records each name in the state with the instance and the
-  hash it was published at. Names stay in the state after an instance is retired, so late results
+  hash it was published at. Names stay in the state after an instance is retired, so late metrics
   still match. A name is never issued twice.
 - **Where names go.** The publish request carries the name, and a publisher uses it as the
   creative's name on the destination. The `core` publisher names the files it exports for hand
   upload with it.
 
 Changing the convention changes no hash and rebuilds nothing. New names apply to what is
-published next; results for names already issued still match through the state.
+published next; metrics for names already issued still match through the state.
 
-## Result rows
+## Metrics rows
 
-A results plugin, or a CSV file, returns rows:
+A metrics plugin, or a CSV file, returns rows:
 
 ```json
 {
@@ -103,7 +103,7 @@ The import adds `measured_at`, when the source was read.
 
 ### Standard vocabulary
 
-Plugins use these names when they apply, so every backend and report understands them. Any other
+Plugins use these names when they apply, so every storage and report understands them. Any other
 name is allowed and is passed through.
 
 | Kind | Names |
@@ -130,22 +130,22 @@ every creative in the account, most of them made without `orc`.
 
 ```yaml
 routes:
-  results:
+  metrics:
     "meta.*": appsflyer
     "tiktok.*": appsflyer
     "applovin.*": singular
 ```
 
-`routes.results` maps target patterns to results plugins, like the other routes. `orc results
+`routes.metrics` maps target patterns to metrics plugins, like the other routes. `orc metrics
 import` asks each routed plugin for the rows of the names it covers:
 
 ```
-orc results import [--since 2026-12-01] [--source appsflyer]
-orc results import --csv results.csv
+orc metrics import [--since 2026-12-01] [--source appsflyer]
+orc metrics import --csv metrics.csv
 ```
 
 Import is its own command, never part of `build` or `publish`, so a build never waits on an MMP.
-Each plugin declares a settle window in `describe`, `results.settle_days` (7 for AppsFlyer's
+Each plugin declares a settle window in `describe`, `metrics.settle_days` (7 for AppsFlyer's
 cohort metrics). Each import fetches from the last import's end minus the settle window, so
 numbers that changed since are read again. `--since` fetches from an earlier date.
 
@@ -159,73 +159,73 @@ serves one-off data and tests. Vendor formats belong in plugins.
 
 ## Storage
 
-Results are not outputs, so they do not go through the content-addressed store as files a build
-reads. Where they go depends on the backend.
+Metrics are not outputs, so they do not go through the content-addressed store as files a build
+reads. Where they go depends on the storage.
 
-### A backend that stores results
+### Storage that keeps metrics
 
-A backend plugin declares the capability in `describe`:
+A storage plugin declares the capability in `describe`:
 
 ```json
-"backend": { "results": true }
+"storage": { "metrics": true }
 ```
 
 `orc` then hands it each import as typed rows, and asks it questions instead of reading rows back:
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `backend_results_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }` |
-| `backend_results_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
+| `storage_metrics_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }` |
+| `storage_metrics_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
 
-Each import is one record the backend can list, replace or delete. Importing the same source and
-period again replaces the record. A backend that recognizes the standard vocabulary can load the
+Each import is one record the storage can list, replace or delete. Importing the same source and
+period again replaces the record. A storage plugin that recognizes the standard vocabulary can load the
 rows into its own campaign tables; anything else goes into a generic metrics table. `orc` never
 needs to know which happened.
 
 For Layer this follows its campaign results importer: an import is a results import record, and
 queries aggregate in ClickHouse, which honors the additive flag on each metric.
 
-### Any other backend
+### Any other storage
 
-Without the capability, `orc` keeps each import as an immutable JSON blob in the backend,
+Without the capability, `orc` keeps each import as an immutable JSON blob in the storage,
 addressed by its hash, one per source and month of the period it covers. The state indexes the
 blobs: source, month, hash and `measured_at`. A re-import writes a new blob and points the index
 at it, so history is never rewritten, like commits in git. `orc` reads the blobs it needs and
 aggregates them itself.
 
 Either way, everything above storage works the same: matching, `orc report`, and what later acts
-on results.
+on metrics.
 
 ## Reporting
 
-`orc report` shows results next to each deliverable instance it already lists: the standard
+`orc report` shows metrics next to each deliverable instance it already lists: the standard
 metrics, summed or recomputed over a period (`--since`, default the last 7 days), per version.
 Two versions of an instance are shown side by side, which is the comparison names were made
 for. How many rows of the period name no creative `orc` published is shown once, at the end.
 
 ## Plugins
 
-- **Results plugin:** `results_fetch` takes the names the route gives it, a period and the
+- **Metrics plugin:** `metrics_fetch` takes the names the route gives it, a period and the
   plugin's config, and returns rows. It declares its settle window and any metric of its own.
 - **AppsFlyer** first, then **Singular**, each in its own repository like `orc-plugin-layer`.
-- **Layer** declares the backend results capability. It can also be a results plugin for the
-  campaigns it runs, since it reads network results itself.
+- **Layer** declares the storage metrics capability. It can also be a metrics plugin for the
+  campaigns it runs, since it reads network metrics itself.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `results_fetch` | `{ "names", "period": { "start", "end" } }` | `{ "rows": [...] }` |
+| `metrics_fetch` | `{ "names", "period": { "start", "end" } }` | `{ "rows": [...] }` |
 
 ## Rollout
 
 1. **This document.**
 2. **Names and import, in `orc`:** the naming convention and its checks, the version counter,
    issued names in the state, the name in the publish request and in `core`'s exports,
-   `orc results import` with CSV, blob storage, and results in `orc report`. **Done.**
-3. **The protocol:** `results_fetch` and `routes.results`, the backend results capability, and
+   `orc metrics import` with CSV, blob storage, and metrics in `orc report`. **Done.**
+3. **The protocol:** `metrics_fetch` and `routes.metrics`, the storage metrics capability, and
    both in the Go SDK.
-4. **Layer:** the backend results capability in `orc-plugin-layer`.
+4. **Layer:** the storage metrics capability in `orc-plugin-layer`.
 5. **AppsFlyer**, then **Singular**.
-6. **Acting on results**, and feeding them into builds.
+6. **Acting on metrics**, and feeding them into builds.
 
 ## Open questions
 
@@ -234,4 +234,4 @@ for. How many rows of the period name no creative `orc` published is shown once,
    name normalization beyond that is open until AppsFlyer data shows it.
 2. **Currency.** `spend` and `revenue` are numbers in the source's currency. A `currency`
    dimension may be enough; conversion stays out of `orc`.
-3. **Retention.** How long blobs and backend records are kept, and whether `orc` prunes them.
+3. **Retention.** How long blobs and storage records are kept, and whether `orc` prunes them.

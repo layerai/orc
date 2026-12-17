@@ -7,11 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/storage"
 )
 
 func newPublishCmd() *cobra.Command {
@@ -42,7 +42,7 @@ func newPublishCmd() *cobra.Command {
 			}
 			p := w.Project
 
-			plan, err := publish.Compute(cmd.Context(), p, w.Graph, w.State, w.Backend, selector, time.Now())
+			plan, err := publish.Compute(cmd.Context(), p, w.Graph, w.State, w.Storage, selector, time.Now())
 			if err != nil {
 				return err
 			}
@@ -64,13 +64,13 @@ func newPublishCmd() *cobra.Command {
 				return nil
 			}
 
-			publishers, err := buildPublishers(cmd, dir, p, w.Backend)
+			publishers, err := buildPublishers(cmd, dir, p, w.Storage)
 			if err != nil {
 				return err
 			}
 
 			done, err := publish.Run(cmd.Context(), p, w.Graph, w.State, publish.Options{
-				Backend:    w.Backend,
+				Storage:    w.Storage,
 				Publishers: publishers,
 				Selector:   selector,
 				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
@@ -173,8 +173,8 @@ func blockedErr(plan *publish.Plan) error {
 
 // buildPublishers returns the core publisher and every publisher plugin the
 // project declares, after checking routes against what each plugin does.
-func buildPublishers(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]publisher.Publisher, error) {
-	publishers := map[string]publisher.Publisher{project.PluginCore: publisher.Core{Backend: store, Root: p.Root}}
+func buildPublishers(cmd *cobra.Command, dir string, p *project.Project, store storage.Storage) (map[string]publisher.Publisher, error) {
+	publishers := map[string]publisher.Publisher{project.PluginCore: publisher.Core{Storage: store, Root: p.Root}}
 
 	loaded, err := loadRouted(cmd, dir, p, store)
 	if err != nil {

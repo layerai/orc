@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -24,7 +24,7 @@ func installFake(t *testing.T, root, version, sha string) {
 	if l == nil {
 		l = lock.New()
 	}
-	l.Plugins["fake"] = lock.Plugin{Source: "test/fake", Version: version, SHA256: sha, Protocol: "orc-plugin/v1", Types: []string{"provider", "judge"}}
+	l.Plugins["fake"] = lock.Plugin{Source: "test/fake", Version: version, SHA256: sha, Protocol: "orc-plugin/v1", Types: []string{"generator", "judge"}}
 
 	if err := lock.Write(root, l); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func installFake(t *testing.T, root, version, sha string) {
 func TestPluginReleaseAndConfigRebuildWhatItBuilds(t *testing.T) {
 	root := fakeProject(t)
 	installFake(t, root, "1.0.0", "sha256:aaaa")
-	if err := runWith(context.Background(), t, root, &fakeProvider{}); err != nil {
+	if err := runWith(context.Background(), t, root, &fakeGenerator{}); err != nil {
 		t.Fatal(err)
 	}
 	if p := planFor(t, root); !p.Empty() {
@@ -60,7 +60,7 @@ func TestPluginReleaseAndConfigRebuildWhatItBuilds(t *testing.T) {
 
 	installFake(t, root, "1.1.0", "sha256:bbbb")
 	assertRebuilt("a new release")
-	if err := runWith(context.Background(), t, root, &fakeProvider{}); err != nil {
+	if err := runWith(context.Background(), t, root, &fakeGenerator{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,7 +81,7 @@ func TestJudgeReleaseRejudgesWithoutRebuilding(t *testing.T) {
 		t.Helper()
 
 		w := open(t, root)
-		plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, backend.NewLocal(root))
+		plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, storage.NewLocal(root))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func TestJudgeModelRejudgesWithoutRebuilding(t *testing.T) {
 		t.Helper()
 
 		w := open(t, root)
-		plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, backend.NewLocal(root))
+		plan, err := testrun.Plan(context.Background(), w.Project, w.Graph, w.State, storage.NewLocal(root))
 		if err != nil {
 			t.Fatal(err)
 		}

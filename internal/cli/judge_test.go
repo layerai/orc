@@ -52,7 +52,7 @@ name: frostfall
 plugins:
   checker: { path: plugins/testjudge.wasm, config: { endpoint: "`+server.URL+`", delay_ms: "30" } }
 routes:
-  build:
+  generate:
     "*": placeholder
   judge: checker
 locales: [en, de, ja]

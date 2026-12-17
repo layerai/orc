@@ -10,7 +10,7 @@
 // has passed is retired, and is not published again.
 //
 // Every version an instance publishes goes out under a creative name of its
-// own (package naming), which the state keeps so results can be matched back.
+// own (package naming), which the state keeps so metrics can be matched back.
 package publish
 
 import (
@@ -21,17 +21,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publisher"
 	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 )
 
@@ -138,7 +138,7 @@ func (p *Plan) Publishers() []string {
 // Compute works out what a run would do at now, without publishing anything.
 // With a selector, only the deliverable instances it matches are planned,
 // and nothing that left the project is retired.
-func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, selector map[string]string, now time.Time) (*Plan, error) {
+func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store storage.Storage, selector map[string]string, now time.Time) (*Plan, error) {
 	lintReport, err := lint.Run(ctx, p, g, st, store)
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ func nameProblems(conv naming.Convention, st *state.State, n *graph.Node, name s
 }
 
 // sameName holds back instances that would publish under the same name, so
-// results for that name could not be told apart.
+// metrics for that name could not be told apart.
 func sameName(plan *Plan) {
 	byName := map[string][]int{}
 	for i, it := range plan.Items {
@@ -277,7 +277,7 @@ func sameName(plan *Plan) {
 }
 
 // blockers lists why an instance is not ready to publish.
-func blockers(ctx context.Context, st *state.State, store backend.Backend, n *graph.Node, lintReport *lint.Report, cases []testrun.Case) ([]string, error) {
+func blockers(ctx context.Context, st *state.State, store storage.Storage, n *graph.Node, lintReport *lint.Report, cases []testrun.Case) ([]string, error) {
 	built, ok := st.Nodes[n.ID]
 	if !ok || built.Hash != n.Hash || built.Job != nil {
 		return []string{"not built, or changed since its build: run orc build"}, nil
@@ -308,12 +308,12 @@ func blockers(ctx context.Context, st *state.State, store backend.Backend, n *gr
 	// has no place. The core publisher exports it like anything else.
 	if n.Publisher != project.PluginCore {
 		for _, ref := range built.Outputs {
-			data, err := backend.ReadAll(ctx, store, ref)
+			data, err := storage.ReadAll(ctx, store, ref)
 			if err != nil {
 				return nil, err
 			}
-			if provider.IsPlaceholder(data) {
-				reasons = append(reasons, "its files are placeholder stand-ins: build it with a real provider")
+			if generator.IsPlaceholder(data) {
+				reasons = append(reasons, "its files are placeholder stand-ins: build it with a real generator")
 				break
 			}
 		}
@@ -326,7 +326,7 @@ func blockers(ctx context.Context, st *state.State, store backend.Backend, n *gr
 
 // Options configures a run.
 type Options struct {
-	Backend    backend.Backend
+	Storage    storage.Storage
 	Publishers map[string]publisher.Publisher
 
 	// Selector limits the run to the deliverable instances it matches.
@@ -357,7 +357,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.Stat
 	}
 	opts.Jobs.Defaults()
 
-	plan, err := Compute(ctx, p, g, st, opts.Backend, opts.Selector, opts.Now())
+	plan, err := Compute(ctx, p, g, st, opts.Storage, opts.Selector, opts.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -607,7 +607,7 @@ func (r *runner) request(ctx context.Context, it *Item) (publisher.Request, erro
 	}
 
 	for _, ref := range r.st.Nodes[n.ID].Outputs {
-		data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+		data, err := storage.ReadAll(ctx, r.opts.Storage, ref)
 		if err != nil {
 			return req, err
 		}

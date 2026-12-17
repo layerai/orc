@@ -17,7 +17,7 @@ import (
 const (
 	PluginCore        = "core"
 	PluginPlaceholder = "placeholder"
-	BackendLocal      = "local"
+	StorageLocal      = "local"
 )
 
 // Item pairs a document with its typed body.
@@ -121,8 +121,8 @@ func Assemble(root string, docs []*spec.Document) (*Project, diag.Diags) {
 }
 
 func applyDefaults(p *Project) {
-	if p.Spec.Backend == "" {
-		p.Spec.Backend = BackendLocal
+	if p.Spec.Storage == "" {
+		p.Spec.Storage = StorageLocal
 	}
 	if p.Spec.State.Type == "" {
 		p.Spec.State.Type = statestore.Local

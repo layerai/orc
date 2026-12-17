@@ -11,17 +11,17 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/feed"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 )
 
@@ -37,7 +37,7 @@ func newInitCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
 
-			if err := os.MkdirAll(filepath.Join(dir, backend.StoreDir), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(dir, storage.StoreDir), 0o755); err != nil {
 				return err
 			}
 			if err := ensureGitignore(dir); err != nil {
@@ -108,7 +108,7 @@ func newValidateCmd() *cobra.Command {
 			p, g := w.Project, w.Graph
 
 			if len(p.Spec.Plugins) > 0 {
-				loaded, err := loadPlugins(cmd.Context(), cmd, dir, w.Backend)
+				loaded, err := loadPlugins(cmd.Context(), cmd, dir, w.Storage)
 				if err != nil {
 					return err
 				}
@@ -192,17 +192,17 @@ func newBuildCmd() *cobra.Command {
 				return err
 			}
 
-			store := w.Backend
+			store := w.Storage
 
-			providers, err := buildProviders(cmd, dir, p, store)
+			generators, err := buildGenerators(cmd, dir, p, store)
 			if err != nil {
 				return err
 			}
 
 			opts := build.Options{
-				Backend:   store,
-				Providers: providers,
-				Progress:  func(line string) { fmt.Fprintf(out, "  %s\n", line) },
+				Storage:    store,
+				Generators: generators,
+				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			}
 
 			result, err := build.Run(cmd.Context(), p, g, l, st, opts)
@@ -221,10 +221,10 @@ func newBuildCmd() *cobra.Command {
 	return cmd
 }
 
-// buildProviders returns the placeholder and every provider plugin the
+// buildGenerators returns the placeholder and every generator plugin the
 // project declares, after checking routes against what each plugin does.
-func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]provider.Provider, error) {
-	providers := map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}}
+func buildGenerators(cmd *cobra.Command, dir string, p *project.Project, store storage.Storage) (map[string]generator.Generator, error) {
+	generators := map[string]generator.Generator{project.PluginPlaceholder: generator.Placeholder{Storage: store}}
 
 	loaded, err := loadRouted(cmd, dir, p, store)
 	if err != nil {
@@ -232,17 +232,17 @@ func buildProviders(cmd *cobra.Command, dir string, p *project.Project, store ba
 	}
 
 	for name, l := range loaded {
-		if pp, err := l.Provider(); err == nil {
-			providers[name] = pp
+		if pp, err := l.Generator(); err == nil {
+			generators[name] = pp
 		}
 	}
 
-	return providers, nil
+	return generators, nil
 }
 
 // buildJudges returns the placeholder and every judge plugin the project
 // declares, after checking routes against what each plugin does.
-func buildJudges(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]judge.Judge, error) {
+func buildJudges(cmd *cobra.Command, dir string, p *project.Project, store storage.Storage) (map[string]judge.Judge, error) {
 	judges := map[string]judge.Judge{project.PluginPlaceholder: judge.Placeholder{}}
 
 	loaded, err := loadRouted(cmd, dir, p, store)
@@ -261,7 +261,7 @@ func buildJudges(cmd *cobra.Command, dir string, p *project.Project, store backe
 
 // loadRouted loads the project's plugins and checks its routes against what
 // each one says it does.
-func loadRouted(cmd *cobra.Command, dir string, p *project.Project, store backend.Backend) (map[string]*plugin.Loaded, error) {
+func loadRouted(cmd *cobra.Command, dir string, p *project.Project, store storage.Storage) (map[string]*plugin.Loaded, error) {
 	if len(p.Spec.Plugins) == 0 {
 		return nil, nil
 	}
@@ -299,7 +299,7 @@ func newLintCmd() *cobra.Command {
 				return err
 			}
 
-			report, err := lint.Run(cmd.Context(), w.Project, w.Graph, w.State, w.Backend)
+			report, err := lint.Run(cmd.Context(), w.Project, w.Graph, w.State, w.Storage)
 			if err != nil {
 				return err
 			}
@@ -351,7 +351,7 @@ func newTestCmd() *cobra.Command {
 				return err
 			}
 			p := w.Project
-			store := w.Backend
+			store := w.Storage
 
 			plan, err := testrun.Plan(cmd.Context(), p, w.Graph, w.State, store)
 			if err != nil {
@@ -376,13 +376,13 @@ func newTestCmd() *cobra.Command {
 				}
 			}
 
-			judges, err := buildJudges(cmd, dir, p, w.Backend)
+			judges, err := buildJudges(cmd, dir, p, w.Storage)
 			if err != nil {
 				return err
 			}
 
 			report, err := testrun.Run(cmd.Context(), p, w.Graph, w.State, testrun.Options{
-				Backend:  store,
+				Storage:  store,
 				Judges:   judges,
 				Progress: func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			})

@@ -51,7 +51,7 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
-			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), ResultsSince: from})
+			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), MetricsSince: from})
 			if err != nil {
 				return err
 			}
@@ -76,7 +76,7 @@ func newReportCmd() *cobra.Command {
 
 	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write, or - for standard output (the default)")
 	cmd.Flags().StringVarP(&format, "format", "f", "", "report format: "+strings.Join(orcreport.Formats(), ", "))
-	cmd.Flags().StringVar(&since, "since", "7d", "where the period results are reported over starts: a date, such as 2026-12-01, or a number of days back, such as 30d")
+	cmd.Flags().StringVar(&since, "since", "7d", "where the period metrics are reported over starts: a date, such as 2026-12-01, or a number of days back, such as 30d")
 	cmd.Flags().Int64Var(&maxInline, "max-inline", orcreport.DefaultMaxInline, "largest output in bytes the html report embeds; larger ones link to the local store, and a negative value embeds none")
 
 	return cmd

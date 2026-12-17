@@ -44,7 +44,7 @@ func TestOpenUsesProjectSpecsWithoutAPin(t *testing.T) {
 kind: Project
 name: frostfall
 routes:
-  build:
+  generate:
     "*": placeholder
 locales: [en, de, ja]
 axes:

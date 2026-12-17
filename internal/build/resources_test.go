@@ -7,27 +7,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/resource"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
-// idProvider builds at once, and treats its inputs as a service would: it
+// idGenerator builds at once, and treats its inputs as a service would: it
 // makes a resource for each input it has no ID for, and uploads each file it
 // has no ID for, reporting what it made.
-type idProvider struct {
+type idGenerator struct {
 	mu       sync.Mutex
-	store    backend.Backend
-	requests []provider.Request
+	store    storage.Storage
+	requests []generator.Request
 
 	// extra is reported with every submission.
 	extra []resource.Resource
 }
 
-func (p *idProvider) Submit(ctx context.Context, req provider.Request) (*provider.Submission, error) {
+func (p *idGenerator) Submit(ctx context.Context, req generator.Request) (*generator.Submission, error) {
 	p.mu.Lock()
 	p.requests = append(p.requests, req)
 	p.mu.Unlock()
@@ -49,30 +49,30 @@ func (p *idProvider) Submit(ctx context.Context, req provider.Request) (*provide
 		return nil, err
 	}
 
-	return &provider.Submission{Outputs: []provider.Output{{Ref: ref}}, Resources: made}, nil
+	return &generator.Submission{Outputs: []generator.Output{{Ref: ref}}, Resources: made}, nil
 }
 
-func (p *idProvider) Poll(context.Context, string) (*provider.Status, error) {
+func (p *idGenerator) Poll(context.Context, string) (*generator.Status, error) {
 	return nil, nil
 }
 
-func (p *idProvider) Cancel(context.Context, string) error { return nil }
+func (p *idGenerator) Cancel(context.Context, string) error { return nil }
 
-func (p *idProvider) Collect(_ context.Context, out provider.Output) (string, error) {
+func (p *idGenerator) Collect(_ context.Context, out generator.Output) (string, error) {
 	return out.Ref, nil
 }
 
-func runIDs(t *testing.T, root string, p *idProvider) error {
+func runIDs(t *testing.T, root string, p *idGenerator) error {
 	t.Helper()
 
 	w := open(t, root)
-	store := backend.NewLocal(root)
+	store := storage.NewLocal(root)
 	p.store = store
 
 	_, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
-		Backend: store,
-		Providers: map[string]provider.Provider{
-			project.PluginPlaceholder: provider.Placeholder{Backend: store},
+		Storage: store,
+		Generators: map[string]generator.Generator{
+			project.PluginPlaceholder: generator.Placeholder{Storage: store},
 			"fake":                    p,
 		},
 		PollInterval: time.Millisecond,
@@ -82,7 +82,7 @@ func runIDs(t *testing.T, root string, p *idProvider) error {
 	return err
 }
 
-func keyArtRequest(t *testing.T, p *idProvider) provider.Request {
+func keyArtRequest(t *testing.T, p *idGenerator) generator.Request {
 	t.Helper()
 
 	for _, req := range p.requests {
@@ -92,12 +92,12 @@ func keyArtRequest(t *testing.T, p *idProvider) provider.Request {
 	}
 	t.Fatal("the key art was not built")
 
-	return provider.Request{}
+	return generator.Request{}
 }
 
 func TestResourcesComeBackToThePluginThatMadeThem(t *testing.T) {
 	root := fakeProject(t)
-	first := &idProvider{}
+	first := &idGenerator{}
 	if err := runIDs(t, root, first); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestResourcesComeBackToThePluginThatMadeThem(t *testing.T) {
 	// A new prompt rebuilds the key art: its request carries the IDs the
 	// plugin reported, and the plugin makes nothing again.
 	testutil.Write(t, root, "assets/assets.yaml", strings.Replace(readFile(t, root, "assets/assets.yaml"), "lanterns, night", "lanterns, dawn", 1))
-	second := &idProvider{}
+	second := &idGenerator{}
 	if err := runIDs(t, root, second); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestResourcesComeBackToThePluginThatMadeThem(t *testing.T) {
 
 func TestResourcesAreInNoHash(t *testing.T) {
 	root := fakeProject(t)
-	if err := runIDs(t, root, &idProvider{}); err != nil {
+	if err := runIDs(t, root, &idGenerator{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -164,7 +164,7 @@ func TestResourcesAreInNoHash(t *testing.T) {
 
 func TestResourcesForThingsOutsideTheRequestAreRefused(t *testing.T) {
 	root := fakeProject(t)
-	p := &idProvider{extra: []resource.Resource{{Of: "asset.vo[en]", ID: "not-mine"}}}
+	p := &idGenerator{extra: []resource.Resource{{Of: "asset.vo[en]", ID: "not-mine"}}}
 
 	err := runIDs(t, root, p)
 	if err == nil || !strings.Contains(err.Error(), `plugin fake reported resources for "asset.vo[en]", which was not in its request`) {

@@ -1,4 +1,4 @@
-package results
+package metrics
 
 import (
 	"bytes"
@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 )
 
 // Import is one batch of rows from one source.
@@ -37,12 +37,12 @@ func (s Summary) Unmatched() int {
 	return s.Rows - s.Matched
 }
 
-// Blobs keeps results in the project's backend as immutable JSON blobs, one
+// Blobs keeps metrics in the project's storage as immutable JSON blobs, one
 // per source and month, indexed in the state. A new import writes a new blob
 // holding the month's rows with the imported ones replacing those of the
 // same key, and moves the index to it, so history is never rewritten.
 type Blobs struct {
-	Backend backend.Backend
+	Storage storage.Storage
 	State   *state.State
 
 	// Now stamps imports; tests pin it.
@@ -87,7 +87,7 @@ func (b Blobs) Import(ctx context.Context, imp Import) (Summary, error) {
 		key := imp.Source + "/" + month
 
 		rows := map[string]Row{}
-		if old, ok := b.State.Results[key]; ok {
+		if old, ok := b.State.Metrics[key]; ok {
 			prior, err := b.read(ctx, old.Ref)
 			if err != nil {
 				return sum, fmt.Errorf("reading %s: %w", key, err)
@@ -113,12 +113,12 @@ func (b Blobs) Import(ctx context.Context, imp Import) (Summary, error) {
 		if err != nil {
 			return sum, err
 		}
-		ref, err := b.Backend.Put(ctx, bytes.NewReader(data))
+		ref, err := b.Storage.Put(ctx, bytes.NewReader(data))
 		if err != nil {
 			return sum, fmt.Errorf("storing %s: %w", key, err)
 		}
 
-		b.State.Results[key] = state.ResultsBlob{Ref: ref, Rows: len(stored.Rows), Unmatched: unmatched, ImportedAt: measured.Format(time.RFC3339)}
+		b.State.Metrics[key] = state.MetricsBlob{Ref: ref, Rows: len(stored.Rows), Unmatched: unmatched, ImportedAt: measured.Format(time.RFC3339)}
 		sum.Months = append(sum.Months, key)
 	}
 
@@ -130,7 +130,7 @@ func (b Blobs) Import(ctx context.Context, imp Import) (Summary, error) {
 func (b Blobs) Rows(ctx context.Context, from, to time.Time) ([]Row, error) {
 	var out []Row
 
-	for _, key := range project.Sorted(b.State.Results) {
+	for _, key := range project.Sorted(b.State.Metrics) {
 		// A row starts in its blob's month, so a month that starts at or
 		// after to holds none that overlap. Earlier months may: a row can
 		// run for longer than a month.
@@ -139,7 +139,7 @@ func (b Blobs) Rows(ctx context.Context, from, to time.Time) ([]Row, error) {
 			continue
 		}
 
-		stored, err := b.read(ctx, b.State.Results[key].Ref)
+		stored, err := b.read(ctx, b.State.Metrics[key].Ref)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", key, err)
 		}
@@ -154,7 +154,7 @@ func (b Blobs) Rows(ctx context.Context, from, to time.Time) ([]Row, error) {
 }
 
 func (b Blobs) read(ctx context.Context, ref string) (*blob, error) {
-	data, err := backend.ReadAll(ctx, b.Backend, ref)
+	data, err := storage.ReadAll(ctx, b.Storage, ref)
 	if err != nil {
 		return nil, err
 	}

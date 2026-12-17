@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/plugin"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -21,7 +21,7 @@ import (
 
 type fixture struct {
 	plugin  *plugin.Plugin
-	store   *backend.Local
+	store   *storage.Local
 	log     *bytes.Buffer
 	server  *httptest.Server
 	allowed string
@@ -74,8 +74,8 @@ func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials,
 		t.Fatal(err)
 	}
 
-	f := &fixture{store: backend.NewLocal(t.TempDir()), log: &bytes.Buffer{}, server: server, allowed: server.URL}
-	host := &plugin.Host{Backend: f.store, Credentials: creds, Log: f.log}
+	f := &fixture{store: storage.NewLocal(t.TempDir()), log: &bytes.Buffer{}, server: server, allowed: server.URL}
+	host := &plugin.Host{Storage: f.store, Credentials: creds, Log: f.log}
 
 	p, err := runtime.Load(context.Background(), testutil.TestPlugin(t), plugin.Options{
 		Name:        "testplugin",
@@ -120,7 +120,7 @@ func TestDescribe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if d.Name != "testplugin" || d.Protocol != plugin.ProtocolVersion || d.Provider.Recipes[0] != "image.*" {
+	if d.Name != "testplugin" || d.Protocol != plugin.ProtocolVersion || d.Generator.Recipes[0] != "image.*" {
 		t.Errorf("describe = %+v", d)
 	}
 	if !d.Permissions.HostAllowed("127.0.0.1") || d.Permissions.Credentials[0].Name != "test" {

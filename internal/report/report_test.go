@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/report"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -35,11 +35,11 @@ func buildAll(t *testing.T, root string) {
 	t.Helper()
 
 	w := open(t, root)
-	store := backend.NewLocal(root)
+	store := storage.NewLocal(root)
 	if _, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
-		Backend:   store,
-		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}},
-		Now:       func() time.Time { return now },
+		Storage:    store,
+		Generators: map[string]generator.Generator{project.PluginPlaceholder: generator.Placeholder{Storage: store}},
+		Now:        func() time.Time { return now },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestGatherReadsEveryOutputOnce(t *testing.T) {
 		}
 	}
 	if images == 0 || standIns == 0 {
-		t.Errorf("%d images and %d stand-ins, want both from the placeholder provider", images, standIns)
+		t.Errorf("%d images and %d stand-ins, want both from the placeholder generator", images, standIns)
 	}
 }
 

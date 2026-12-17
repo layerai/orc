@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/lock"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -133,7 +133,7 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 		t.Fatalf("lock targets = %+v, want layerai/orc-targets 0.4.0 with a digest", l.Targets)
 	}
 
-	store, st := backend.NewLocal(root), readState(t, root)
+	store, st := storage.NewLocal(root), readState(t, root)
 	size := func(id string) (int, int) {
 		t.Helper()
 
@@ -141,7 +141,7 @@ func TestBuildConformsDeliverablesAndRecordsTheTargets(t *testing.T) {
 		if len(outputs) != 1 {
 			t.Fatalf("%s has %d outputs, want 1", id, len(outputs))
 		}
-		data, err := backend.ReadAll(context.Background(), store, outputs[0])
+		data, err := storage.ReadAll(context.Background(), store, outputs[0])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestLintChecksCopyAndBuiltFiles(t *testing.T) {
 	// Before a build, lint checks copy only. The tagline is 20 characters
 	// in English: past meta.reels' truncation at 18, within every hard limit.
 	w := open(t, root)
-	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
+	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Storage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ verified: false
 	buildAll(t, root)
 
 	w = open(t, root)
-	report, err = lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
+	report, err = lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Storage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ matrix:
 	buildAll(t, root)
 
 	w := open(t, root)
-	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Backend)
+	report, err := lint.Run(context.Background(), w.Project, w.Graph, w.State, w.Storage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func runTests(t *testing.T, root string) (*testrun.Report, []string) {
 	j := &countingJudge{}
 	w := open(t, root)
 	report, err := testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{
-		Backend: backend.NewLocal(root),
+		Storage: storage.NewLocal(root),
 		Judges:  map[string]judge.Judge{"placeholder": j},
 		Now:     func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
 	})

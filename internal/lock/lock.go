@@ -5,7 +5,7 @@
 // of every feed its builds read. It lives in the project's repo, next to
 // project.yaml, so everyone builds with the same plugins, specs and feed
 // data. What was built is not here: that is the state, which lives in the
-// backend (see package state).
+// storage (see package state).
 package lock
 
 import (

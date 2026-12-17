@@ -6,39 +6,39 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/layerai/orc/internal/results"
+	"github.com/layerai/orc/internal/metrics"
 )
 
-func newResultsCmd() *cobra.Command {
+func newMetricsCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "results",
+		Use:   "metrics",
 		Short: "Import what was measured about published deliverables",
-		Long: "Results are matched to deliverables by the creative name each version was published under. " +
+		Long: "Metrics are matched to deliverables by the creative name each version was published under. " +
 			"Importing a row again replaces it, so numbers that settle later can be imported again.",
 	}
 
-	cmd.AddCommand(newResultsImportCmd())
+	cmd.AddCommand(newMetricsImportCmd())
 
 	return cmd
 }
 
-func newResultsImportCmd() *cobra.Command {
+func newMetricsImportCmd() *cobra.Command {
 	var file, source string
 
 	cmd := &cobra.Command{
 		Use:   "import --csv <file> [dir]",
-		Short: "Import results from a CSV file",
+		Short: "Import metrics from a CSV file",
 		Long: "import reads a CSV file in orc's own format: a name column with the creative name, then a date column for a day, " +
 			"or period_start and period_end; optional cohort and external_id columns; a dim.<name> column per dimension; " +
 			"and a column per metric. Rows replace earlier rows of the same source with the same name, period, cohort and dimensions.",
-		Example: "  orc results import --csv appsflyer-2026-12.csv\n  orc results import --csv study.csv --source study",
+		Example: "  orc metrics import --csv appsflyer-2026-12.csv\n  orc metrics import --csv study.csv --source study",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f, err := os.Open(file)
 			if err != nil {
 				return err
 			}
-			rows, err := results.ReadCSV(f)
+			rows, err := metrics.ReadCSV(f)
 			_ = f.Close()
 			if err != nil {
 				return fmt.Errorf("%s: %w", file, err)
@@ -49,7 +49,7 @@ func newResultsImportCmd() *cobra.Command {
 				return err
 			}
 
-			sum, err := results.Blobs{Backend: w.Backend, State: w.State}.Import(cmd.Context(), results.Import{Source: source, Rows: rows})
+			sum, err := metrics.Blobs{Storage: w.Storage, State: w.State}.Import(cmd.Context(), metrics.Import{Source: source, Rows: rows})
 			if err != nil {
 				return err
 			}

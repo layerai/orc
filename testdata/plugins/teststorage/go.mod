@@ -1,4 +1,4 @@
-module github.com/layerai/orc/testdata/plugins/testbackend
+module github.com/layerai/orc/testdata/plugins/teststorage
 
 go 1.27.4
 

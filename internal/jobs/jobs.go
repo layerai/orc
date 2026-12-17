@@ -1,6 +1,6 @@
 // Package jobs runs calls to a plugin's services: retrying the errors a
 // plugin marks retryable, and polling a submitted job until it is done.
-// Builds use it for provider jobs and tests for judge jobs.
+// Builds use it for generator jobs and tests for judge jobs.
 package jobs
 
 import (

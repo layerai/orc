@@ -1,4 +1,4 @@
-package backend
+package storage
 
 import (
 	"context"
@@ -22,7 +22,7 @@ type Local struct {
 	dir string
 }
 
-// NewLocal returns the local backend for a project directory.
+// NewLocal returns the local storage for a project directory.
 func NewLocal(projectRoot string) *Local {
 	return &Local{dir: filepath.Join(projectRoot, StoreDir)}
 }

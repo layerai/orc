@@ -16,7 +16,7 @@ type built struct {
 	err  error
 }
 
-var plugins = map[string]*built{"testplugin": {}, "testprovider": {}, "testjudge": {}, "testpublisher": {}, "testbackend": {}, "testfeed": {}}
+var plugins = map[string]*built{"testplugin": {}, "testgenerator": {}, "testjudge": {}, "testpublisher": {}, "teststorage": {}, "testfeed": {}}
 
 // TestPlugin returns testdata/plugins/testplugin, which exercises every host
 // function, compiled to WebAssembly once per test binary.
@@ -24,10 +24,10 @@ func TestPlugin(t *testing.T) []byte {
 	return buildOnce(t, "testplugin")
 }
 
-// TestProvider returns testdata/plugins/testprovider, a provider written with
+// TestGenerator returns testdata/plugins/testgenerator, a generator written with
 // the SDK, compiled to WebAssembly once per test binary.
-func TestProvider(t *testing.T) []byte {
-	return buildOnce(t, "testprovider")
+func TestGenerator(t *testing.T) []byte {
+	return buildOnce(t, "testgenerator")
 }
 
 // TestPublisher returns testdata/plugins/testpublisher, a publisher written
@@ -42,10 +42,10 @@ func TestJudge(t *testing.T) []byte {
 	return buildOnce(t, "testjudge")
 }
 
-// TestBackend returns testdata/plugins/testbackend, a backend written with
+// TestStorage returns testdata/plugins/teststorage, a storage plugin written with
 // the SDK, compiled to WebAssembly once per test binary.
-func TestBackend(t *testing.T) []byte {
-	return buildOnce(t, "testbackend")
+func TestStorage(t *testing.T) []byte {
+	return buildOnce(t, "teststorage")
 }
 
 func buildOnce(t *testing.T, name string) []byte {

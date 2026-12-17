@@ -28,7 +28,7 @@ func openFeeds(cmd *cobra.Command, dir string, mode feed.Mode, persist bool, rep
 		return nil, errFailed
 	}
 
-	w.Backend = projectBackend(cmd, w.Project, w.Lock, w.State)
+	w.Storage = projectStorage(cmd, w.Project, w.Lock, w.State)
 
 	renderFeedChanges(report, w.FeedChanges, updates)
 	if persist && feed.Persist(w.FeedChanges) {
@@ -44,7 +44,7 @@ func openFeeds(cmd *cobra.Command, dir string, mode feed.Mode, persist bool, rep
 // orc.lock approved, and checks that it resolves the schemes routed to it.
 func feedPlugin(cmd *cobra.Command) func(*project.Project, *lock.Lock, string) (feed.Resolver, error) {
 	return func(p *project.Project, l *lock.Lock, name string) (feed.Resolver, error) {
-		m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Backend(p))
+		m, err := newManager(p, l, cmd.ErrOrStderr(), engine.Storage(p))
 		if err != nil {
 			return nil, err
 		}

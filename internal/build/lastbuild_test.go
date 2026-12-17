@@ -28,7 +28,7 @@ func TestBuildRecordsTheLastBuildAndNothingGoesStale(t *testing.T) {
 
 func TestAFailedBuildRecordsWhereItStopped(t *testing.T) {
 	root := fakeProject(t)
-	fake := &fakeProvider{submitErrs: []error{errors.New("out of credits")}}
+	fake := &fakeGenerator{submitErrs: []error{errors.New("out of credits")}}
 
 	if err := runWith(context.Background(), t, root, fake); err == nil {
 		t.Fatal("the build did not fail")

@@ -11,7 +11,7 @@ import (
 	"github.com/layerai/orc/internal/testutil"
 )
 
-func TestResultsImportMatchesPublishedNames(t *testing.T) {
+func TestMetricsImportMatchesPublishedNames(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := testutil.Frostfall(t)
 	testutil.Write(t, root, "project.yaml", readFile(t, root, "project.yaml")+"labels: {code: ff}\n")
@@ -27,7 +27,7 @@ func TestResultsImportMatchesPublishedNames(t *testing.T) {
 	// the first day again with settled numbers.
 	day := time.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly)
 	next := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-	csv := filepath.Join(t.TempDir(), "results.csv")
+	csv := filepath.Join(t.TempDir(), "metrics.csv")
 	write := func(body string) {
 		if err := os.WriteFile(csv, []byte("name,date,dim.country,impressions,installs,spend\n"+body), 0o644); err != nil {
 			t.Fatal(err)
@@ -37,13 +37,13 @@ func TestResultsImportMatchesPublishedNames(t *testing.T) {
 	write("FF_UA_VIDEO_META_EN_REWARD_V1," + day + ",US,1000,10,50\n" +
 		"ff_ua_video_meta_en_reward_v1," + next + ",US,3000,20,100\n" +
 		"winter_sale_banner," + day + ",US,500,1,2\n")
-	out, _, err := run(t, "", "results", "import", "--csv", csv, root)
+	out, _, err := run(t, "", "metrics", "import", "--csv", csv, root)
 	if err != nil || !strings.Contains(out, "Imported 3 rows from "+csv+" as source csv: 2 matched a published creative, 1 did not.") {
-		t.Fatalf("results import: %v\n%s", err, out)
+		t.Fatalf("metrics import: %v\n%s", err, out)
 	}
 
 	write("ff_ua_video_meta_en_reward_v1," + day + ",US,1000,30,50\n")
-	if _, _, err := run(t, "", "results", "import", "--csv", csv, root); err != nil {
+	if _, _, err := run(t, "", "metrics", "import", "--csv", csv, root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,7 +52,7 @@ func TestResultsImportMatchesPublishedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report struct {
-		Results struct {
+		Metrics struct {
 			Lines []struct {
 				Node, Name string
 				Version    int
@@ -66,9 +66,9 @@ func TestResultsImportMatchesPublishedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lines := report.Results.Lines
-	if len(lines) != 1 || report.Results.Unmatched != 1 {
-		t.Fatalf("results = %+v", report.Results)
+	lines := report.Metrics.Lines
+	if len(lines) != 1 || report.Metrics.Unmatched != 1 {
+		t.Fatalf("metrics = %+v", report.Metrics)
 	}
 	line := lines[0]
 	if line.Node != "deliverable.ua_video[meta.reels,en,reward]" || line.Name != "ff_ua_video_meta_en_reward_v1" || line.Version != 1 || line.Rows != 2 ||
@@ -81,7 +81,7 @@ func TestResultsImportMatchesPublishedNames(t *testing.T) {
 		t.Errorf("report --since today: %v\n%.400s", err, out)
 	}
 
-	if _, _, err := run(t, "", "results", "import", root); err == nil || !strings.Contains(err.Error(), `"csv" not set`) {
+	if _, _, err := run(t, "", "metrics", "import", root); err == nil || !strings.Contains(err.Error(), `"csv" not set`) {
 		t.Errorf("import without --csv: %v", err)
 	}
 }

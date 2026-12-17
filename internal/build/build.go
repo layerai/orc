@@ -20,30 +20,30 @@ import (
 	"strings"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/conform"
+	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
-	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/targets"
 )
 
 // Options configures a build.
 type Options struct {
-	Backend backend.Backend
+	Storage storage.Storage
 
-	// Providers maps a build route's plugin name to what runs it.
-	Providers map[string]provider.Provider
+	// Generators maps a generate route's plugin name to what runs it.
+	Generators map[string]generator.Generator
 
 	// Progress reports what the build is doing, one line at a time.
 	Progress func(line string)
 
 	// PollInterval is the first wait between polls of a job; it doubles up to
-	// MaxPollInterval unless the provider asks for a specific wait.
+	// MaxPollInterval unless the generator asks for a specific wait.
 	PollInterval    time.Duration
 	MaxPollInterval time.Duration
 
@@ -51,7 +51,7 @@ type Options struct {
 	// recorded in the state, and the next build resumes it.
 	JobTimeout time.Duration
 
-	// Retries is how many times a retryable provider error is retried, and
+	// Retries is how many times a retryable generator error is retried, and
 	// RetryDelay the first wait between tries.
 	Retries    int
 	RetryDelay time.Duration
@@ -99,7 +99,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 
 	r := &runner{p: p, g: g, st: st, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}, conformed: map[string]string{}}
 
-	if err := r.checkProviders(); err != nil {
+	if err := r.checkGenerators(); err != nil {
 		return nil, err
 	}
 
@@ -191,17 +191,17 @@ type runner struct {
 	mediaTypes map[string]string
 }
 
-// checkProviders fails before building anything when an asset that needs
-// building routes to a provider that is not loaded.
-func (r *runner) checkProviders() error {
+// checkGenerators fails before building anything when an asset that needs
+// building routes to a generator that is not loaded.
+func (r *runner) checkGenerators() error {
 	for _, id := range r.g.Order {
 		n := r.g.Nodes[id]
 		if n.Kind != graph.KindAsset {
 			continue
 		}
 
-		if _, ok := r.opts.Providers[n.Plugin]; !ok {
-			return fmt.Errorf("%s is routed to %q, which is not a loaded provider: declare it under plugins and run orc init", id, n.Plugin)
+		if _, ok := r.opts.Generators[n.Plugin]; !ok {
+			return fmt.Errorf("%s is routed to %q, which is not a loaded generator: declare it under plugins and run orc init", id, n.Plugin)
 		}
 	}
 
@@ -222,7 +222,7 @@ func (r *runner) buildNode(ctx context.Context, n *graph.Node) error {
 // ---- Assets ----
 
 func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
-	prov := r.opts.Providers[n.Plugin]
+	prov := r.opts.Generators[n.Plugin]
 	job := r.recordedJob(ctx, n, prov)
 
 	if job == "" {
@@ -231,7 +231,7 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 			return err
 		}
 
-		var sub *provider.Submission
+		var sub *generator.Submission
 		err = r.retry(ctx, func() (err error) {
 			sub, err = prov.Submit(ctx, req)
 			return err
@@ -273,7 +273,7 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 	return r.collect(ctx, n, prov, outputs)
 }
 
-// jobFailed handles a job that could not be waited for. A job the provider
+// jobFailed handles a job that could not be waited for. A job the generator
 // says is over leaves the state, so the next build submits it again; any
 // other failure keeps it recorded for the next build to resume.
 func (r *runner) jobFailed(ctx context.Context, n *graph.Node, job string, err error) error {
@@ -291,7 +291,7 @@ func (r *runner) jobFailed(ctx context.Context, n *graph.Node, job string, err e
 
 // recordedJob returns the job the state holds for this node when it can be
 // resumed. A job for an older version of the node is canceled, best effort.
-func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.Provider) string {
+func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov generator.Generator) string {
 	entry, ok := r.st.Nodes[n.ID]
 	if !ok || entry.Job == nil {
 		return ""
@@ -302,7 +302,7 @@ func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.P
 		return entry.Job.ID
 	}
 
-	if old, ok := r.opts.Providers[entry.Plugin]; ok && old == prov {
+	if old, ok := r.opts.Generators[entry.Plugin]; ok && old == prov {
 		_ = prov.Cancel(ctx, entry.Job.ID)
 		r.opts.Progress(fmt.Sprintf("canceled %s (job %s): its inputs changed", n.ID, entry.Job.ID))
 	}
@@ -311,8 +311,8 @@ func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov provider.P
 }
 
 // wait polls a job until it is done, and returns its outputs.
-func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider, job string) ([]provider.Output, error) {
-	var outputs []provider.Output
+func (r *runner) wait(ctx context.Context, n *graph.Node, prov generator.Generator, job string) ([]generator.Output, error) {
+	var outputs []generator.Output
 
 	err := jobs.Wait(ctx, r.jobOptions(), job, func() (bool, time.Duration, error) {
 		status, err := prov.Poll(ctx, job)
@@ -324,10 +324,10 @@ func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider
 		}
 
 		switch status.State {
-		case provider.StateDone:
+		case generator.StateDone:
 			outputs = status.Outputs
 			return true, 0, nil
-		case provider.StateRunning:
+		case generator.StateRunning:
 			return false, time.Duration(status.PollAfterMS) * time.Millisecond, nil
 		}
 
@@ -337,15 +337,15 @@ func (r *runner) wait(ctx context.Context, n *graph.Node, prov provider.Provider
 	return outputs, err
 }
 
-// accept records the resources a provider reports while building a node.
+// accept records the resources a generator reports while building a node.
 func (r *runner) accept(n *graph.Node, reported []resource.Resource) error {
 	return resource.Accept(r.st, n.Plugin, reported, resource.For(n.ID, n.Deps...))
 }
 
-// collect stores a provider's outputs and records the built node.
-func (r *runner) collect(ctx context.Context, n *graph.Node, prov provider.Provider, outputs []provider.Output) error {
+// collect stores a generator's outputs and records the built node.
+func (r *runner) collect(ctx context.Context, n *graph.Node, prov generator.Generator, outputs []generator.Output) error {
 	if len(outputs) == 0 {
-		return fmt.Errorf("the provider returned no outputs")
+		return fmt.Errorf("the generator returned no outputs")
 	}
 
 	refs := make([]string, 0, len(outputs))
@@ -362,7 +362,7 @@ func (r *runner) collect(ctx context.Context, n *graph.Node, prov provider.Provi
 	return nil
 }
 
-// retry runs fn, retrying errors the provider marks retryable.
+// retry runs fn, retrying errors the generator marks retryable.
 func (r *runner) retry(ctx context.Context, fn func() error) error {
 	return jobs.Retry(ctx, r.jobOptions(), fn)
 }
@@ -380,14 +380,14 @@ func (r *runner) jobOptions() jobs.Options {
 
 // ---- Requests ----
 
-// request builds what a provider receives, with input files stored and
+// request builds what a generator receives, with input files stored and
 // passed by reference.
-func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, error) {
-	req := provider.Request{Node: n.ID, Recipe: n.Recipe, Model: n.Model, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
+func (r *runner) request(ctx context.Context, n *graph.Node) (generator.Request, error) {
+	req := generator.Request{Node: n.ID, Recipe: n.Recipe, Model: n.Model, Prompt: n.Prompt, Params: n.Params, Axes: n.Axes}
 
 	for _, dep := range n.Deps {
 		d := r.g.Nodes[dep]
-		in := provider.Input{Node: dep, Kind: d.Kind}
+		in := generator.Input{Node: dep, Kind: d.Kind}
 
 		switch d.Kind {
 		case graph.KindAsset:
@@ -448,7 +448,7 @@ func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, 
 	return req, nil
 }
 
-// store puts a local file in the backend once per build.
+// store puts a local file in the storage once per build.
 func (r *runner) store(ctx context.Context, path string) (string, error) {
 	if ref, ok := r.stored[path]; ok {
 		return ref, nil
@@ -460,7 +460,7 @@ func (r *runner) store(ctx context.Context, path string) (string, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	ref, err := r.opts.Backend.Put(ctx, f)
+	ref, err := r.opts.Storage.Put(ctx, f)
 	if err != nil {
 		return "", err
 	}
@@ -475,15 +475,15 @@ func (r *runner) store(ctx context.Context, path string) (string, error) {
 // describeFiles lists the size and media type of every file an input refers
 // to, in Refs order, then its views in name order, with the plugin's own ID
 // for each one it reported before.
-func (r *runner) describeFiles(ctx context.Context, in provider.Input, plugin string) ([]provider.File, error) {
+func (r *runner) describeFiles(ctx context.Context, in generator.Input, plugin string) ([]generator.File, error) {
 	refs := append([]string(nil), in.Refs...)
 	for _, view := range sortedKeys(in.Views) {
 		refs = append(refs, in.Views[view])
 	}
 
-	files := make([]provider.File, 0, len(refs))
+	files := make([]generator.File, 0, len(refs))
 	for _, ref := range refs {
-		size, err := r.opts.Backend.Size(ctx, ref)
+		size, err := r.opts.Storage.Size(ctx, ref)
 		if err != nil {
 			return nil, fmt.Errorf("describing %s: %w", ref, err)
 		}
@@ -493,7 +493,7 @@ func (r *runner) describeFiles(ctx context.Context, in provider.Input, plugin st
 			return nil, err
 		}
 
-		files = append(files, provider.File{Ref: ref, Size: size, MediaType: mediaType, ID: resource.ID(r.st, ref, plugin)})
+		files = append(files, generator.File{Ref: ref, Size: size, MediaType: mediaType, ID: resource.ID(r.st, ref, plugin)})
 	}
 
 	return files, nil
@@ -506,7 +506,7 @@ func (r *runner) mediaType(ctx context.Context, ref string) (string, error) {
 		return mediaType, nil
 	}
 
-	content, err := r.opts.Backend.Get(ctx, ref)
+	content, err := r.opts.Storage.Get(ctx, ref)
 	if err != nil {
 		return "", err
 	}
@@ -553,7 +553,7 @@ func (r *runner) buildDeliverable(ctx context.Context, n *graph.Node) error {
 		switch d.Kind {
 		case graph.KindAsset:
 			for _, ref := range r.st.Nodes[dep].Outputs {
-				data, err := backend.ReadAll(ctx, r.opts.Backend, ref)
+				data, err := storage.ReadAll(ctx, r.opts.Storage, ref)
 				if err != nil {
 					return fmt.Errorf("%s output %s: %w", dep, ref, err)
 				}
@@ -597,7 +597,7 @@ func (r *runner) conform(ctx context.Context, data []byte, t *targets.Spec) (str
 		return "", err
 	}
 
-	ref, err := r.opts.Backend.Put(ctx, bytes.NewReader(conformed.Data))
+	ref, err := r.opts.Storage.Put(ctx, bytes.NewReader(conformed.Data))
 	if err != nil {
 		return "", err
 	}

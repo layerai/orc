@@ -1,4 +1,4 @@
-package results
+package metrics
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore/local"
+	"github.com/layerai/orc/internal/storage"
 )
 
 func TestReadCSV(t *testing.T) {
@@ -81,7 +81,7 @@ func TestBlobsReplaceRowsByKey(t *testing.T) {
 	st.Names["ff_ua_video_v1"] = state.IssuedName{Name: "ff_ua_video_v1", Deliverable: "deliverable.ua_video[meta.reels]", Version: 1, Hash: "sha256:01"}
 
 	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
-	b := Blobs{Backend: backend.NewLocal(dir), State: st, Now: func() time.Time { return now }}
+	b := Blobs{Storage: storage.NewLocal(dir), State: st, Now: func() time.Time { return now }}
 
 	day := func(d int) Period {
 		start := time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC)
@@ -99,7 +99,7 @@ func TestBlobsReplaceRowsByKey(t *testing.T) {
 	if sum.Rows != 3 || sum.Matched != 2 || sum.Unmatched() != 1 || strings.Join(sum.Months, " ") != "csv/2026-11 csv/2026-12" {
 		t.Errorf("first import: %+v", sum)
 	}
-	november := st.Results["csv/2026-11"]
+	november := st.Metrics["csv/2026-11"]
 	if november.Rows != 2 || november.Unmatched != 1 {
 		t.Errorf("index = %+v", november)
 	}
@@ -110,10 +110,10 @@ func TestBlobsReplaceRowsByKey(t *testing.T) {
 	if _, err := b.Import(ctx, Import{Source: "csv", Rows: []Row{{Name: "ff_ua_video_v1", Period: day(30), Metrics: map[string]float64{"installs": 12}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if st.Results["csv/2026-11"].Ref == november.Ref {
+	if st.Metrics["csv/2026-11"].Ref == november.Ref {
 		t.Error("a re-import changed no blob")
 	}
-	if has, _ := b.Backend.Has(ctx, november.Ref); !has {
+	if has, _ := b.Storage.Has(ctx, november.Ref); !has {
 		t.Error("the replaced blob is gone; blobs are never changed or removed")
 	}
 
@@ -135,8 +135,8 @@ func TestBlobsReplaceRowsByKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Results["csv/2026-12"].Rows != 1 {
-		t.Errorf("saved index = %+v", again.Results)
+	if again.Metrics["csv/2026-12"].Rows != 1 {
+		t.Errorf("saved index = %+v", again.Metrics)
 	}
 
 	if _, err := b.Import(ctx, Import{Source: "Apps Flyer", Rows: first}); err == nil {

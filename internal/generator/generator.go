@@ -1,11 +1,11 @@
-// Package provider defines what the engine asks of whatever generates assets:
+// Package generator defines what the engine asks of whatever generates assets:
 // a plugin, or the built-in placeholder.
 //
 // Generation is a job. Submit starts it and may finish at once; otherwise
 // Poll reports on it until it is done. The engine records a submitted job in
 // the state before polling, so an interrupted build resumes the job instead of
 // paying for it twice.
-package provider
+package generator
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // Request asks for one asset instance. Model is the model the project's
 // route for the recipe names, if any; orc treats it as opaque. The JSON form
-// is what provider plugins receive.
+// is what generator plugins receive.
 type Request struct {
 	Node   string            `json:"node"`
 	Recipe string            `json:"recipe"`
@@ -73,7 +73,7 @@ type File struct {
 	ID string `json:"id,omitempty"`
 }
 
-// Output is one file a provider produced: already stored (Ref), or at a URL
+// Output is one file a generator produced: already stored (Ref), or at a URL
 // the engine downloads into the store.
 type Output struct {
 	Ref       string `json:"ref,omitempty"`
@@ -111,8 +111,8 @@ type Status struct {
 	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
-// Provider generates assets.
-type Provider interface {
+// Generator generates assets.
+type Generator interface {
 	Submit(ctx context.Context, req Request) (*Submission, error)
 	Poll(ctx context.Context, job string) (*Status, error)
 	Cancel(ctx context.Context, job string) error

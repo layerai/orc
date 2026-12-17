@@ -54,7 +54,7 @@ type Test struct {
 }
 
 // Entity is an entity a test checks against. Its reference files are
-// stored and passed by reference, like a provider's inputs.
+// stored and passed by reference, like a generator's inputs.
 type Entity struct {
 	Node       string            `json:"node"`
 	EntityType string            `json:"entity_type,omitempty"`

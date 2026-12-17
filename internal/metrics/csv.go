@@ -1,4 +1,4 @@
-package results
+package metrics
 
 import (
 	"encoding/csv"

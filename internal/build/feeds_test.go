@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/lock"
@@ -15,6 +14,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
 
@@ -47,7 +47,7 @@ func publishPlanAt(t *testing.T, root string, now time.Time) *publish.Plan {
 	t.Helper()
 
 	w := open(t, root)
-	p, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Backend, nil, now)
+	p, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Storage, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func publishPlanAt(t *testing.T, root string, now time.Time) *publish.Plan {
 func publishAt(t *testing.T, root string, now time.Time) (*publish.Plan, error) {
 	t.Helper()
 
-	store := backend.NewLocal(root)
+	store := storage.NewLocal(root)
 	w := open(t, root)
 	return publish.Run(context.Background(), w.Project, w.Graph, w.State, publish.Options{
-		Backend:    store,
-		Publishers: map[string]publisher.Publisher{project.PluginCore: publisher.Core{Backend: store, Root: root}},
+		Storage:    store,
+		Publishers: map[string]publisher.Publisher{project.PluginCore: publisher.Core{Storage: store, Root: root}},
 		Now:        func() time.Time { return now },
 	})
 }

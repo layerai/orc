@@ -2,13 +2,13 @@ package sdk
 
 import "encoding/json"
 
-// Provider generates assets. Submit starts a generation; when it finishes at
+// Generator generates assets. Submit starts a generation; when it finishes at
 // once, it returns outputs instead of a job. Otherwise orc records the job
 // and calls Poll until the job is done, resuming it in a later build if the
 // first one is interrupted. Each call runs in a fresh plugin instance, so a
-// provider keeps no state between calls: everything Poll needs must be in
+// generator keeps no state between calls: everything Poll needs must be in
 // the job ID or with the service it calls.
-type Provider interface {
+type Generator interface {
 	Submit(req Request) (*Submission, error)
 	Poll(job string) (*Status, error)
 	Cancel(job string) error
@@ -147,18 +147,18 @@ type jobRequest struct {
 
 // ---- Exports ----
 
-func registeredProvider() (Provider, error) {
-	if registered == nil || registered.Provider == nil {
-		return nil, Errorf(CodeNotFound, "the plugin registered no provider")
+func registeredGenerator() (Generator, error) {
+	if registered == nil || registered.Generator == nil {
+		return nil, Errorf(CodeNotFound, "the plugin registered no generator")
 	}
 
-	return registered.Provider, nil
+	return registered.Generator, nil
 }
 
-//go:wasmexport provider_submit
-func providerSubmit() int32 {
+//go:wasmexport generator_submit
+func generatorSubmit() int32 {
 	return handle(func(req Request) (*Submission, error) {
-		p, err := registeredProvider()
+		p, err := registeredGenerator()
 		if err != nil {
 			return nil, err
 		}
@@ -167,10 +167,10 @@ func providerSubmit() int32 {
 	})
 }
 
-//go:wasmexport provider_poll
-func providerPoll() int32 {
+//go:wasmexport generator_poll
+func generatorPoll() int32 {
 	return handle(func(req jobRequest) (*Status, error) {
-		p, err := registeredProvider()
+		p, err := registeredGenerator()
 		if err != nil {
 			return nil, err
 		}
@@ -179,10 +179,10 @@ func providerPoll() int32 {
 	})
 }
 
-//go:wasmexport provider_cancel
-func providerCancel() int32 {
+//go:wasmexport generator_cancel
+func generatorCancel() int32 {
 	return handle(func(req jobRequest) (struct{}, error) {
-		p, err := registeredProvider()
+		p, err := registeredGenerator()
 		if err != nil {
 			return struct{}{}, err
 		}

@@ -37,11 +37,11 @@ func hostCall(fn func(uint64) uint64, v any) []byte {
 //go:wasmexport describe
 func describe() int32 {
 	return output(map[string]any{
-		"protocol": "orc-plugin/v1",
-		"name":     "testplugin",
-		"version":  "0.0.1",
-		"types":    []string{"provider"},
-		"provider": map[string]any{"recipes": []string{"image.*", "test.*"}},
+		"protocol":  "orc-plugin/v1",
+		"name":      "testplugin",
+		"version":   "0.0.1",
+		"types":     []string{"generator"},
+		"generator": map[string]any{"recipes": []string{"image.*", "test.*"}},
 		"permissions": map[string]any{
 			"hosts":       []string{"127.0.0.1"},
 			"credentials": []map[string]string{{"name": "test", "description": "A token for the test server"}},

@@ -1,5 +1,5 @@
 // Package engine opens a project the way every command needs it: documents
-// read and validated, the lock, the backend, the state, the target specs, the
+// read and validated, the lock, the storage, the state, the target specs, the
 // feed snapshots and the expanded graph.
 package engine
 
@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/graph"
@@ -19,6 +18,7 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore"
+	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/targets"
 )
 
@@ -43,7 +43,7 @@ type Options struct {
 type Workspace struct {
 	Project *project.Project
 	Lock    *lock.Lock
-	Backend backend.Backend
+	Storage storage.Storage
 	State   *state.State
 	Targets *targets.Set
 	Graph   *graph.Graph
@@ -113,7 +113,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 	}
 	diags.Extend(CheckNames(p, g))
 
-	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
+	return &Workspace{Project: p, Lock: l, Storage: Storage(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
 }
 
 // CheckNames warns about deliverable instances whose creative names, at
@@ -187,11 +187,11 @@ func Feeds(p *project.Project, l *lock.Lock, plugins func(*project.Project, *loc
 	}
 }
 
-// Backend returns the backend a project stores its outputs in.
-func Backend(p *project.Project) backend.Backend {
-	// Backend plugins arrive with the plugin protocol; validate already
+// Storage returns the storage a project stores its outputs in.
+func Storage(p *project.Project) storage.Storage {
+	// Storage plugins arrive with the plugin protocol; validate already
 	// accepts them, and until then everything is stored locally.
-	return backend.NewLocal(p.Root)
+	return storage.NewLocal(p.Root)
 }
 
 // migrate moves the build records of a format 1 lock into the state, then

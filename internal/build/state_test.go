@@ -28,7 +28,7 @@ func readJSON(t *testing.T, path string) map[string]json.RawMessage {
 	return doc
 }
 
-func TestBuildRecordsLiveInTheBackendNotTheLock(t *testing.T) {
+func TestBuildRecordsLiveInTheStorageNotTheLock(t *testing.T) {
 	root := testutil.Frostfall(t)
 	buildAll(t, root)
 
@@ -41,10 +41,10 @@ func TestBuildRecordsLiveInTheBackendNotTheLock(t *testing.T) {
 		t.Errorf("orc.lock version = %s with feeds %s, want 3 with the example's", doc["version"], doc["feeds"])
 	}
 	if len(readState(t, root).Nodes) == 0 {
-		t.Fatal("the backend's state holds no build records")
+		t.Fatal("the state holds no build records")
 	}
 
-	// A backend without the state, like a fresh clone with the same lock,
+	// A storage plugin without the state, like a fresh clone with the same lock,
 	// has built nothing: every output is stale again.
 	if err := os.Remove(filepath.Join(root, local.DefaultPath)); err != nil {
 		t.Fatal(err)

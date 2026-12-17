@@ -35,12 +35,12 @@ func save(t *testing.T, st *state.State) {
 	}
 }
 
-func TestEmptyBackendHasNoState(t *testing.T) {
+func TestEmptyStorageHasNoState(t *testing.T) {
 	b := newStore(t)
 
 	st := load(t, b)
 	if st.Exists() || len(st.Nodes) != 0 || len(st.Tests) != 0 {
-		t.Fatalf("state of an empty backend = %+v", st)
+		t.Fatalf("state of an empty storage = %+v", st)
 	}
 
 	save(t, st)
@@ -49,7 +49,7 @@ func TestEmptyBackendHasNoState(t *testing.T) {
 	}
 }
 
-func TestBuildersSharingABackendKeepEachOthersRecords(t *testing.T) {
+func TestBuildersSharingAStorageKeepEachOthersRecords(t *testing.T) {
 	b := newStore(t)
 
 	first := load(t, b)
@@ -186,7 +186,7 @@ func TestNamesTakeFormat2(t *testing.T) {
 	ctx := context.Background()
 	b := newStore(t)
 
-	// Without names or results, the state stays readable by orc releases
+	// Without names or metrics, the state stays readable by orc releases
 	// from before them.
 	st := load(t, b)
 	st.Nodes["asset.key_art"] = state.Entry{Hash: "sha256:01"}

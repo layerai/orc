@@ -1,18 +1,18 @@
 package sdk
 
-// Backend stores a project's outputs somewhere other than the machine that
+// Storage keeps a project's outputs somewhere other than the machine that
 // builds them, so everyone building against it shares them. Outputs are
 // content-addressed: a reference is sha256:<hex> of the bytes.
 //
 // Bytes never pass through the plugin. Has says what the storage holds;
 // PutURL and GetURL say where orc sends and fetches a file, and orc moves the
 // bytes itself, within the plugin's approved hosts. Each call runs in a fresh
-// plugin instance, so a backend keeps nothing between calls.
+// plugin instance, so a storage plugin keeps nothing between calls.
 //
 // Return your storage's ID for an upload in Transfer.ID. orc keeps it in the
-// project's state and passes it back as File.ID, so a backend never has to
+// project's state and passes it back as File.ID, so a storage plugin never has to
 // find a file by its hash on its storage.
-type Backend interface {
+type Storage interface {
 	// Has describes the files the storage holds, leaving out the rest. Each
 	// carries the ID orc recorded for it, if any; one whose ID the storage no
 	// longer knows is not held. Return a file's ID when it differs.
@@ -28,7 +28,7 @@ type Backend interface {
 	GetURL(f File) (*Transfer, error)
 }
 
-// Transfer is a request orc makes for a backend: the upload of a file as the
+// Transfer is a request orc makes for a storage plugin: the upload of a file as the
 // body, or the download of one. The host must be among the plugin's approved
 // hosts, and Credential, when set, names an approved credential orc adds.
 type Transfer struct {
@@ -42,30 +42,30 @@ type Transfer struct {
 	ID string `json:"id,omitempty"`
 }
 
-type backendHasRequest struct {
+type storageHasRequest struct {
 	Files []File `json:"files"`
 }
 
-type backendHasResponse struct {
+type storageHasResponse struct {
 	Files []File `json:"files"`
 }
 
 // ---- Exports ----
 
-func registeredBackend() (Backend, error) {
-	if registered == nil || registered.Backend == nil {
-		return nil, Errorf(CodeNotFound, "the plugin registered no backend")
+func registeredStorage() (Storage, error) {
+	if registered == nil || registered.Storage == nil {
+		return nil, Errorf(CodeNotFound, "the plugin registered no storage")
 	}
 
-	return registered.Backend, nil
+	return registered.Storage, nil
 }
 
-//go:wasmexport backend_has
-func backendHas() int32 {
-	return handle(func(req backendHasRequest) (backendHasResponse, error) {
-		b, err := registeredBackend()
+//go:wasmexport storage_has
+func storageHas() int32 {
+	return handle(func(req storageHasRequest) (storageHasResponse, error) {
+		b, err := registeredStorage()
 		if err != nil {
-			return backendHasResponse{}, err
+			return storageHasResponse{}, err
 		}
 
 		files, err := b.Has(req.Files)
@@ -73,14 +73,14 @@ func backendHas() int32 {
 			files = []File{}
 		}
 
-		return backendHasResponse{Files: files}, err
+		return storageHasResponse{Files: files}, err
 	})
 }
 
-//go:wasmexport backend_put_url
-func backendPutURL() int32 {
+//go:wasmexport storage_put_url
+func storagePutURL() int32 {
 	return handle(func(req File) (*Transfer, error) {
-		b, err := registeredBackend()
+		b, err := registeredStorage()
 		if err != nil {
 			return nil, err
 		}
@@ -89,10 +89,10 @@ func backendPutURL() int32 {
 	})
 }
 
-//go:wasmexport backend_get_url
-func backendGetURL() int32 {
+//go:wasmexport storage_get_url
+func storageGetURL() int32 {
 	return handle(func(req File) (*Transfer, error) {
-		b, err := registeredBackend()
+		b, err := registeredStorage()
 		if err != nil {
 			return nil, err
 		}
