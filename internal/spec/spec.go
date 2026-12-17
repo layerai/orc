@@ -24,11 +24,13 @@ const (
 	KindAsset       Kind = "Asset"
 	KindDeliverable Kind = "Deliverable"
 	KindTest        Kind = "Test"
+	KindImport      Kind = "Import"
+	KindMoved       Kind = "Moved"
 	KindModule      Kind = "Module"
 )
 
 // Kinds lists every kind a document may declare.
-var Kinds = []Kind{KindProject, KindEntity, KindMaterial, KindCopy, KindFeed, KindAsset, KindDeliverable, KindTest, KindModule}
+var Kinds = []Kind{KindProject, KindEntity, KindMaterial, KindCopy, KindFeed, KindAsset, KindDeliverable, KindTest, KindImport, KindMoved, KindModule}
 
 // Prefix is the kind's address prefix: entity.yeti, asset.key_art.
 func (k Kind) Prefix() string {

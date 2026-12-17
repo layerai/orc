@@ -83,6 +83,10 @@ type Node struct {
 	own   any
 	files []string
 	data  json.RawMessage
+
+	// hashed is what the node's hash covers, kept to hash it again under
+	// other names (HashesAs).
+	hashed hashInput
 }
 
 // Files returns the local files an input node reads.

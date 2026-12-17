@@ -40,6 +40,13 @@ func (p Placeholder) Submit(ctx context.Context, req Request) (*Submission, erro
 	return &Submission{Outputs: []Output{{Ref: ref, MediaType: mediaType}}}, nil
 }
 
+// Import makes a stand-in for the imported ID, so a project can try its
+// imports before routing them to a real generator.
+func (p Placeholder) Import(ctx context.Context, req ImportRequest) (*Submission, error) {
+	req.Prompt = "imported " + req.ID
+	return p.Submit(ctx, req.Request)
+}
+
 func (Placeholder) Poll(context.Context, string) (*Status, error) {
 	return nil, errors.New("the placeholder generator has no jobs")
 }

@@ -137,6 +137,7 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "types": ["storage", "generator", "judge", "publisher", "feed", "metrics", "targets"],
   "generator": {
     "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
+    "import": true,
     "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] }
   },
   "judge": { "models": ["claude-opus-5-5", "gemini-3-pro"] },
@@ -172,6 +173,7 @@ Function names are prefixed by type. A plugin implements the functions of every 
 | `generator_submit` | recipe, model, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
 | `generator_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
 | `generator_cancel` | job | `{}` |
+| `generator_import` | the request `generator_submit` would get, and `id`: the service's ID of something the generator already made | like `generator_submit`: `{ "outputs": [...] }`, or `{ "job": "..." }` to poll with `generator_poll` |
 
 An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
 URL, `orc` downloads the file into the storage itself, within the plugin's approved hosts. A ref
@@ -198,6 +200,14 @@ Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
 
 Each call runs in a fresh instance, so a generator keeps nothing between calls: whatever `poll`
 needs must be in the job ID or with the service the plugin calls.
+
+`generator_import` adopts what a project made on the service before it used `orc`. An `Import`
+document, or `orc state import`, names the asset and the service's ID; `orc` sends the request the
+asset would be generated with, so the generator can check the two fit, and stores the outputs it
+returns as the asset's, at the asset's hash. A generator that imports sets `generator.import: true`
+in `describe` (the Go SDK sets it for a generator that implements `Importer`), and `orc validate`
+refuses an import routed to one that does not. Report the ID as the asset's resource to have it
+passed back in later requests.
 
 ### Judge
 

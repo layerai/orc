@@ -129,6 +129,10 @@ type Entry struct {
 	// Job is a generation submitted but not yet collected. The next build
 	// resumes it instead of submitting again.
 	Job *Job `json:"job,omitempty"`
+
+	// Imported is the generator's ID of what the node's outputs were imported
+	// from, when an Import declaration adopted them instead of a build.
+	Imported string `json:"imported,omitempty"`
 }
 
 // Job is a generator or judge job in flight.
@@ -445,6 +449,36 @@ func (s *State) Forget(of, plugin string) {
 		return
 	}
 	s.Resources[of] = byPlugin
+}
+
+// MoveThing moves every plugin's resources for a thing to a new name, such
+// as a node whose document was renamed. It reports whether there were any.
+func (s *State) MoveThing(from, to string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	byPlugin, ok := s.Resources[from]
+	if !ok || from == to {
+		return false
+	}
+	delete(s.Resources, from)
+	s.Resources[to] = byPlugin
+
+	return true
+}
+
+// Things lists every thing the state keeps resources for.
+func (s *State) Things() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	things := make([]string, 0, len(s.Resources))
+	for of := range s.Resources {
+		things = append(things, of)
+	}
+	slices.Sort(things)
+
+	return things
 }
 
 // ForgetThing drops every plugin's resources for a thing that left the

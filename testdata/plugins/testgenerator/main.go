@@ -7,6 +7,9 @@
 // It treats its inputs as a service would: it "uploads" each input file
 // and "makes" a resource for each input node, reporting their IDs, and logs
 // when orc passes an ID back instead, so tests see the IDs round-trip.
+//
+// It imports any ID but "missing" at once, with an output the media server
+// makes for the ID, and reports the ID as the asset's resource.
 package main
 
 import (
@@ -67,6 +70,23 @@ func (generator) Submit(req sdk.Request) (*sdk.Submission, error) {
 	}
 
 	return nil, sdk.Errorf(sdk.CodeInvalidInput, "unknown recipe %s", req.Recipe)
+}
+
+func (generator) Import(req sdk.ImportRequest) (*sdk.Submission, error) {
+	if req.ID == "missing" {
+		return nil, sdk.Errorf(sdk.CodeNotFound, "no such thing as %s", req.ID)
+	}
+
+	stored, err := sdk.StoreFetch(endpoint()+"/media?"+url.Values{"node": {"import " + req.ID}}.Encode(), "")
+	if err != nil {
+		return nil, err
+	}
+	sdk.Log("info", fmt.Sprintf("imported %s as %s", req.ID, req.Node))
+
+	return &sdk.Submission{
+		Outputs:   []sdk.Output{{Ref: stored.Ref, MediaType: stored.MediaType}},
+		Resources: []sdk.Resource{{Of: req.Node, ID: req.ID}},
+	}, nil
 }
 
 // resources reuses the IDs orc passes for the inputs and their files, and

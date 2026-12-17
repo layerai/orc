@@ -56,6 +56,9 @@ func Register(p Plugin) {
 	if p.Description.Protocol == "" {
 		p.Description.Protocol = ProtocolVersion
 	}
+	if _, ok := p.Generator.(Importer); ok && p.Description.Generator != nil {
+		p.Description.Generator.Import = true
+	}
 
 	registered = &p
 }
@@ -87,6 +90,11 @@ type Description struct {
 type GeneratorInfo struct {
 	Recipes []string            `json:"recipes"`
 	Models  map[string][]string `json:"models,omitempty"`
+
+	// Import says the generator implements Importer, so a project can adopt
+	// what it already made on its service. Register sets it for a Generator
+	// that implements Importer.
+	Import bool `json:"import,omitempty"`
 }
 
 // JudgeInfo optionally lists the models a judge serves, so orc validate can

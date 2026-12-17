@@ -21,6 +21,7 @@ import (
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publisher"
+	"github.com/layerai/orc/internal/statedecl"
 	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
 )
@@ -151,7 +152,9 @@ func newPlanCmd() *cobra.Command {
 				return err
 			}
 
-			plan.Compute(w.Graph, w.State).Render(cmd.OutOrStdout())
+			pl := plan.Compute(w.Graph, w.State)
+			pl.Declare(w.Moves, w.Imports)
+			pl.Render(cmd.OutOrStdout())
 
 			return nil
 		},
@@ -178,8 +181,16 @@ func newBuildCmd() *cobra.Command {
 			p, g, l, st := w.Project, w.Graph, w.Lock, w.State
 
 			pl := plan.Compute(g, st)
+			pl.Declare(w.Moves, w.Imports)
 			pl.Render(out)
 			if pl.Empty() {
+				// Moves and adopted publications are kept even when nothing
+				// is built.
+				if pl.Recorded() {
+					if err := st.Save(cmd.Context()); err != nil {
+						return err
+					}
+				}
 				// A new snapshot nothing reads yet is still the one to pin.
 				return pinFeeds(w)
 			}
@@ -202,6 +213,7 @@ func newBuildCmd() *cobra.Command {
 			opts := build.Options{
 				Storage:    store,
 				Generators: generators,
+				Imports:    statedecl.Assets(w.Imports),
 				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			}
 

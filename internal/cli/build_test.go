@@ -185,3 +185,60 @@ func TestPluginResourcesRoundTrip(t *testing.T) {
 		t.Errorf("the rebuild made resources again:\n%s", stderr)
 	}
 }
+
+func TestStateImportMvAndRm(t *testing.T) {
+	root, _ := generatorProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// Import the sketch from the generator instead of generating it.
+	out, stderr, err := run(t, "", "state", "import", "-C", root, "asset.sketch", "sk_7")
+	if err != nil {
+		t.Fatalf("state import: %v\n%s%s", err, out, stderr)
+	}
+	if !strings.Contains(out, "Imported asset.sketch from sk_7.") || !strings.Contains(stderr, "[gen] info: imported sk_7 as asset.sketch") {
+		t.Errorf("state import output:\n%s%s", out, stderr)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "generator-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := st.Nodes["asset.sketch"]
+	path, _ := storage.NewLocal(root).Path(entry.Outputs[0])
+	if content, _ := os.ReadFile(path); string(content) != "generated for import sk_7" || entry.Imported != "sk_7" {
+		t.Errorf("asset.sketch = %+v with %q", entry, content)
+	}
+	if r, ok := st.Resource("asset.sketch", "gen"); !ok || r.ID != "sk_7" {
+		t.Errorf("the generator's resource for asset.sketch = %+v, %v", r, ok)
+	}
+
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "Plan: 2 to create, 0 to rebuild, 0 to retire, 1 unchanged.") {
+		t.Errorf("plan after the import:\n%s", out)
+	}
+	if out, _, _ := run(t, "", "state", "list", "-C", root); !strings.Contains(out, "asset.sketch  current, imported sk_7") {
+		t.Errorf("state list:\n%s", out)
+	}
+
+	// An ID the generator does not know fails, and records nothing.
+	if _, _, err := run(t, "", "state", "rm", "-C", root, "asset.sketch"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "", "state", "import", "-C", root, "asset.sketch", "missing"); err == nil || !strings.Contains(err.Error(), "no such thing as missing") {
+		t.Errorf("importing a missing ID: %v", err)
+	}
+
+	// Rename the sketch, then move its records.
+	if _, _, err := run(t, "", "state", "import", "-C", root, "asset.sketch", "sk_7"); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Write(t, root, "assets.yaml", strings.NewReplacer("name: sketch", "name: draft", "asset.sketch", "asset.draft").Replace(readFile(t, root, "assets.yaml")))
+	out, stderr, err = run(t, "", "state", "mv", "-C", root, "asset.sketch", "asset.draft")
+	if err != nil || !strings.Contains(out, "from asset.sketch to asset.draft") {
+		t.Fatalf("state mv: %v\n%s%s", err, out, stderr)
+	}
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "Plan: 2 to create, 0 to rebuild, 0 to retire, 1 unchanged.") {
+		t.Errorf("plan after the move:\n%s", out)
+	}
+}

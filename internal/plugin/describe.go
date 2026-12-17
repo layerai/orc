@@ -46,6 +46,10 @@ type Description struct {
 type GeneratorInfo struct {
 	Recipes []string            `json:"recipes"`
 	Models  map[string][]string `json:"models,omitempty"`
+
+	// Import says the generator implements generator_import, so assets
+	// routed to it can be imported.
+	Import bool `json:"import,omitempty"`
 }
 
 // JudgeInfo optionally lists the models a judge serves.

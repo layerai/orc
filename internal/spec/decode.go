@@ -106,6 +106,10 @@ func newBody(kind Kind) any {
 		return &Deliverable{}
 	case KindTest:
 		return &Test{}
+	case KindImport:
+		return &Import{}
+	case KindMoved:
+		return &Moved{}
 	}
 
 	return nil

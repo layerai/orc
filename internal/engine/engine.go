@@ -17,6 +17,7 @@ import (
 	"github.com/layerai/orc/internal/naming"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statedecl"
 	"github.com/layerai/orc/internal/statestore"
 	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/targets"
@@ -50,6 +51,13 @@ type Workspace struct {
 
 	// FeedChanges is what refreshing the feeds did.
 	FeedChanges []feed.Change
+
+	// Moves are the Moved declarations the state took, and Imports the
+	// Import declarations it does not hold yet. Open applies the moves to
+	// the state and records the publications of the deliverable imports, in
+	// memory: the next command that saves the state keeps them.
+	Moves   []statedecl.Move
+	Imports []statedecl.Import
 }
 
 // Open loads the project in dir. It returns nil and the diagnostics when the
@@ -113,7 +121,16 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 	}
 	diags.Extend(CheckNames(p, g))
 
-	return &Workspace{Project: p, Lock: l, Storage: Storage(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
+	moves, moveDiags := statedecl.Apply(p, g, st, statedecl.Moves(p))
+	diags.Extend(moveDiags)
+	imports, importDiags := statedecl.Pending(p, g, st)
+	diags.Extend(importDiags)
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	statedecl.Adopt(st, imports)
+
+	return &Workspace{Project: p, Lock: l, Storage: Storage(p), State: st, Targets: set, Graph: g, FeedChanges: changes, Moves: moves, Imports: imports}, diags
 }
 
 // CheckNames warns about deliverable instances whose creative names, at
