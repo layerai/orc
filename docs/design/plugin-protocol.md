@@ -246,16 +246,19 @@ publish` shows its plan and asks; `-y` skips the question.
 
 The engine's own publisher, `core`, takes every deliverable no route sends elsewhere: it exports the
 files and a manifest with the join key, target and text to `dist/` in the project, for upload by
-hand. Pausing, and retiring a deliverable when its `expires_with` feed says so, arrive with feeds.
+hand. A deliverable whose `expires_with` feed value has passed is retired, and is not published
+again.
 
 ### Feed
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `feed_resolve` | source, previous snapshot hash | `{ "snapshot": "...", "items": [...] }` |
+| `feed_resolve` | `{ "feed", "source", "previous" }`: the feed's name, its source URI, and the hash of the pinned snapshot | the snapshot, as any JSON value |
 
-`orc` hashes the snapshot into the lock. A different snapshot is a feed change, handled by the
-feed's `on_change` policy.
+`orc` pins the snapshot in `orc.lock` with the hash of its canonical form. A different snapshot is
+a feed change, handled by the feed's `on_change` policy. A snapshot of items is a list of objects
+with an `id` each, so `feed.trends#8a1f` can select one. The engine resolves `http(s)://` and
+`file://` sources itself, with the same request.
 
 ### Results
 

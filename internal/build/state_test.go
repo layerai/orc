@@ -36,8 +36,9 @@ func TestBuildRecordsLiveInTheBackendNotTheLock(t *testing.T) {
 	if _, ok := doc["nodes"]; ok {
 		t.Error("orc.lock holds build records")
 	}
-	if string(doc["version"]) != "2" {
-		t.Errorf("orc.lock version = %s, want 2", doc["version"])
+	// The example's feed snapshot is pinned, which takes format 3.
+	if string(doc["version"]) != "3" || doc["feeds"] == nil {
+		t.Errorf("orc.lock version = %s with feeds %s, want 3 with the example's", doc["version"], doc["feeds"])
 	}
 	if len(readState(t, root).Nodes) == 0 {
 		t.Fatal("the backend's state holds no build records")
@@ -94,7 +95,7 @@ func TestFormat1LockMovesToTheStateWithNothingStale(t *testing.T) {
 	if len(after) != len(before) {
 		t.Errorf("the state holds %d records, want the lock's %d", len(after), len(before))
 	}
-	if doc := readJSON(t, lock.Path(root)); doc["nodes"] != nil || string(doc["version"]) != "2" || doc["targets"] == nil {
+	if doc := readJSON(t, lock.Path(root)); doc["nodes"] != nil || string(doc["version"]) != "3" || doc["targets"] == nil || doc["feeds"] == nil {
 		t.Errorf("orc.lock after moving the records = %s", mustJSON(t, doc))
 	}
 }

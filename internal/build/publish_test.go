@@ -39,7 +39,7 @@ func publishPlan(t *testing.T, root string) *publish.Plan {
 	t.Helper()
 
 	w := open(t, root)
-	plan, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Backend, nil)
+	plan, err := publish.Compute(context.Background(), w.Project, w.Graph, w.State, w.Backend, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

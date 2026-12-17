@@ -6,7 +6,8 @@
 // is published again, and the publisher replaces the old version. One that
 // left the project is retired. Where each instance was published is kept in
 // the state, so a run publishes only what changed, and a publication job
-// that is interrupted is resumed.
+// that is interrupted is resumed. A deliverable whose expires_with feed value
+// has passed is retired, and is not published again.
 package publish
 
 import (
@@ -44,8 +45,13 @@ const (
 	// Resume waits for a publication job still in flight.
 	Resume Action = "resume"
 
-	// Retire takes down an instance no longer in the project.
+	// Retire takes down an instance no longer in the project, or one that
+	// expired.
 	Retire Action = "retire"
+
+	// Expired instances are past the moment their expires_with feed value
+	// marks, and were not published.
+	Expired Action = "expired"
 
 	// Current instances are published as they are now.
 	Current Action = "current"
@@ -60,7 +66,8 @@ type Item struct {
 	Publisher string
 	Action    Action
 
-	// Reasons say why a blocked instance is held back.
+	// Reasons say why a blocked instance is held back, or why one is
+	// retired while still in the project.
 	Reasons []string
 
 	// Record is where the instance is published now, if anywhere.
@@ -118,10 +125,10 @@ func (p *Plan) Publishers() []string {
 	return names
 }
 
-// Compute works out what a run would do, without publishing anything. With a
-// selector, only the deliverable instances it matches are planned, and
-// nothing is retired.
-func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, selector map[string]string) (*Plan, error) {
+// Compute works out what a run would do at now, without publishing anything.
+// With a selector, only the deliverable instances it matches are planned,
+// and nothing that left the project is retired.
+func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, store backend.Backend, selector map[string]string, now time.Time) (*Plan, error) {
 	lintReport, err := lint.Run(ctx, p, g, st, store)
 	if err != nil {
 		return nil, err
@@ -151,7 +158,20 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 			it.Record = &rec
 		}
 
+		expired := !n.ExpiresAt.IsZero() && !now.Before(n.ExpiresAt)
+
 		switch rec := it.Record; {
+		case expired && rec != nil && rec.Job != nil:
+			// The publisher may still put it out; let the job finish, and
+			// the next run takes it down.
+			it.Action = Resume
+		case expired && rec != nil:
+			it.Action = Retire
+			it.Publisher = rec.Publisher
+			it.Reasons = []string{"expired with " + n.ExpiresWith}
+		case expired:
+			it.Action = Expired
+			it.Reasons = []string{"expired with " + n.ExpiresWith}
 		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher && rec.Job != nil:
 			it.Action = Resume
 		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher:
@@ -274,7 +294,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, st *state.Stat
 	}
 	opts.Jobs.Defaults()
 
-	plan, err := Compute(ctx, p, g, st, opts.Backend, opts.Selector)
+	plan, err := Compute(ctx, p, g, st, opts.Backend, opts.Selector, opts.Now())
 	if err != nil {
 		return nil, err
 	}

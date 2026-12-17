@@ -1,15 +1,17 @@
 // Package engine opens a project the way every command needs it: documents
-// read and validated, the lock, the backend, the state, the target specs and
-// the expanded graph.
+// read and validated, the lock, the backend, the state, the target specs, the
+// feed snapshots and the expanded graph.
 package engine
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
@@ -23,6 +25,11 @@ type Options struct {
 	// Fetcher downloads pinned target specs; nil uses GitHub and the user's
 	// cache directory.
 	Fetcher *targets.Fetcher
+
+	// Feeds says which feeds to refresh before the graph is built. Its
+	// zero value fetches only the feeds with no snapshot pinned. Open
+	// changes the lock in memory; writing it is the caller's call.
+	Feeds feed.Options
 }
 
 // Workspace is an opened project.
@@ -33,6 +40,9 @@ type Workspace struct {
 	State   *state.State
 	Targets *targets.Set
 	Graph   *graph.Graph
+
+	// FeedChanges is what refreshing the feeds did.
+	FeedChanges []feed.Change
 }
 
 // Open loads the project in dir. It returns nil and the diagnostics when the
@@ -79,13 +89,41 @@ func Open(ctx context.Context, dir string, opts Options) (*Workspace, diag.Diags
 		return nil, diags
 	}
 
+	feedOpts := opts.Feeds
+	if feedOpts.Resolver == nil {
+		feedOpts.Resolver = CoreFeeds(p)
+	}
+	changes, err := feed.Refresh(ctx, p, l, feedOpts)
+	if err != nil {
+		diags.Errorf(p.Doc.Pos.File, p.Doc.Pos.Line, "feeds: %v", err)
+		return nil, diags
+	}
+
 	g, graphDiags := graph.Build(p, set, l)
 	diags.Extend(graphDiags)
 	if graphDiags.HasErrors() {
 		return nil, diags
 	}
 
-	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g}, diags
+	return &Workspace{Project: p, Lock: l, Backend: Backend(p), State: st, Targets: set, Graph: g, FeedChanges: changes}, diags
+}
+
+// CoreFeeds returns the engine's own feed resolver for the schemes it
+// handles, and an error for the rest.
+func CoreFeeds(p *project.Project) func(scheme string) (feed.Resolver, error) {
+	core := feed.Core{Dir: func(name string) string {
+		if f, ok := p.Feeds[name]; ok {
+			return p.DocPath(f.Doc, ".")
+		}
+		return p.Root
+	}}
+
+	return func(scheme string) (feed.Resolver, error) {
+		if slices.Contains(feed.CoreSchemes, scheme) {
+			return core, nil
+		}
+		return nil, fmt.Errorf("%s:// sources are resolved by feed plugins, which this orc cannot run yet", scheme)
+	}
 }
 
 // Backend returns the backend a project stores its outputs in.

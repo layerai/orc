@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,6 @@ import (
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/provider"
 	"github.com/layerai/orc/internal/resource"
-	"github.com/layerai/orc/internal/spec"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/targets"
 )
@@ -411,8 +411,10 @@ func (r *runner) request(ctx context.Context, n *graph.Node) (provider.Request, 
 			in.Text = d.Text()
 
 		case graph.KindFeed:
-			if f, ok := d.Spec().(*spec.Feed); ok {
-				in.Text = f.Source
+			in.Data = d.Data()
+			var text string
+			if json.Unmarshal(in.Data, &text) == nil {
+				in.Text = text
 			}
 		}
 
