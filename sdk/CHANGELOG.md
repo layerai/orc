@@ -2,6 +2,24 @@
 
 The ORC plugin SDK, released as github.com/layerai/orc/sdk with tags sdk/vX.Y.Z.
 
+## [0.7.0](https://github.com/layerai/orc/compare/sdk/v0.6.0...sdk/v0.7.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* the plugin types provider, backend and results are now generator, storage and metrics, with their functions renamed to match (generator_submit, storage_put_url, metrics_fetch). The project keys backend and routes.build are now storage and routes.generate, and orc results import is orc metrics import. Plugins must be rebuilt with the new SDK.
+* a project with a feed needs its source readable once, to pin the first snapshot, and orc releases before this one cannot read a lock that pins feeds. Assets that read a whole feed rebuild once, as its hash now covers the snapshot instead of the declaration.
+
+### Features
+
+* generator annotations, multipart uploads and config-derived hosts ([#56](https://github.com/layerai/orc/issues/56)) ([3b54e0d](https://github.com/layerai/orc/commit/3b54e0d390974dde2c2eb5f0aec69da14659d6f9))
+* import existing work and carry state over renames ([#53](https://github.com/layerai/orc/issues/53)) ([74f0529](https://github.com/layerai/orc/commit/74f05295b0d45d6dac6dc93617696d696fed9304))
+* name published creatives and import results from CSV ([#52](https://github.com/layerai/orc/issues/52)) ([3e413a5](https://github.com/layerai/orc/commit/3e413a53daf31ff8cddc427f54800dd4c8feebd8))
+* pin feed snapshots in orc.lock and act on their change policies ([#47](https://github.com/layerai/orc/issues/47)) ([8022ae8](https://github.com/layerai/orc/commit/8022ae8527154b2bc8cb891cd70ccd719d7258e6))
+* rename plugin types to generator, storage and metrics ([#54](https://github.com/layerai/orc/issues/54)) ([f764ecb](https://github.com/layerai/orc/commit/f764ecb4de9a48a584390fc6e2c3febb35261059))
+* resolve feed sources with feed plugins ([#49](https://github.com/layerai/orc/issues/49)) ([d34dbac](https://github.com/layerai/orc/commit/d34dbac19e3e2021e5a2e7229d84004f6cfbb46d))
+* send a credential as a query parameter ([#55](https://github.com/layerai/orc/issues/55)) ([41fae8e](https://github.com/layerai/orc/commit/41fae8e2716b53ca16091c9394836b1d0cbbed1a))
+
 ## [0.6.0](https://github.com/layerai/orc/compare/sdk/v0.5.0...sdk/v0.6.0) (2026-12-16)
 
 
