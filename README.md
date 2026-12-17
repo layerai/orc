@@ -304,6 +304,26 @@ hash at the destination, so results can be matched back. Before calling a publis
 publish` shows its plan and asks (`-y` skips the question); `-l key=value` publishes only the
 deliverables whose label or axis matches.
 
+## Reports
+
+`orc report` writes where a project stands, without building, judging or publishing anything: the
+node graph and what is current, new or stale in it, what the state records for every node, what
+the last build did, lint findings, test verdicts, what `orc publish` would do with each
+deliverable, and the feeds and plugins `orc.lock` pins.
+
+```sh
+orc report -o report.html          # one self-contained page
+orc report --format csv > nodes.csv
+orc report --format json
+```
+
+The format follows the output file's extension, or `--format`; without `-o` the report goes to
+standard output. The HTML page needs nothing but a browser: its styles, script and graph are inside
+it, and so are previews of the outputs, read from the backend. An output larger than
+`--max-inline` (16 MiB by default) is shown from the local store by its `file://` URL instead,
+which works on the machine that wrote the report. The CSV has one row per node; the JSON has the
+whole model, without the outputs' content.
+
 ## What works and what is next
 
 | Area | State |
@@ -328,6 +348,7 @@ deliverables whose label or axis matches.
 | Safe zones, checked by a judge | Works, given a judge that checks them |
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Works |
+| `report`: HTML, CSV and JSON | Works |
 
 ## Contributing
 

@@ -1,6 +1,7 @@
 // Package state records what was built: every node's hash, the outputs it
 // produced, the provider, judge and publisher jobs in flight, the verdict of
-// every test case, and where every deliverable was published.
+// every test case, where every deliverable was published, and what the last
+// build did.
 //
 // The state lives in a state store, not in the project's repo. The local
 // store keeps it in .orc/state.json; a remote store (package statestore)
@@ -78,6 +79,10 @@ type State struct {
 	// each plugin made of it on its service, by plugin name.
 	Resources map[string]map[string]resource.Resource `json:"resources,omitempty"`
 
+	// LastBuild is what the most recent build did, for reports. It is history,
+	// not a record anything is decided from.
+	LastBuild *Build `json:"last_build,omitempty"`
+
 	// mu guards Resources, which plugin calls may record into while a
 	// command works.
 	mu sync.Mutex
@@ -111,6 +116,22 @@ type Entry struct {
 type Job struct {
 	ID          string `json:"id"`
 	SubmittedAt string `json:"submitted_at"`
+}
+
+// Build is what one run of orc build did.
+type Build struct {
+	StartedAt  string `json:"started_at"`
+	FinishedAt string `json:"finished_at"`
+
+	// Built and Retired list the outputs the build built and retired, in the
+	// order it did so.
+	Built   []string `json:"built,omitempty"`
+	Retired []string `json:"retired,omitempty"`
+
+	// Failed is the output the build stopped at, and Error why. Both are
+	// empty after a build that finished.
+	Failed string `json:"failed,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // TestResult is one test case's verdict.
@@ -188,7 +209,8 @@ func (s *State) Save(ctx context.Context) error {
 	s.mu.Lock()
 	resources := changes(s.base.Resources, s.Resources)
 	s.mu.Unlock()
-	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(resources) == 0 && s.Exists() {
+	lastBuild := !reflect.DeepEqual(s.base.LastBuild, s.LastBuild)
+	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(resources) == 0 && !lastBuild && s.Exists() {
 		return nil
 	}
 
@@ -226,6 +248,9 @@ func (s *State) Save(ctx context.Context) error {
 		apply(newer.Resources, s.Resources, resources)
 		s.Resources = newer.Resources
 		s.mu.Unlock()
+		if !lastBuild {
+			s.LastBuild = newer.LastBuild
+		}
 		s.Nodes, s.Tests, s.Published, s.version = newer.Nodes, newer.Tests, newer.Published, version
 	}
 

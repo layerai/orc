@@ -1,0 +1,226 @@
+package report_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/build"
+	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/report"
+	"github.com/layerai/orc/internal/testutil"
+)
+
+var now = time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+func open(t *testing.T, root string) *engine.Workspace {
+	t.Helper()
+
+	w, diags := engine.Open(context.Background(), root, engine.Options{})
+	if w == nil {
+		t.Fatalf("open:\n%s", diags)
+	}
+
+	return w
+}
+
+func buildAll(t *testing.T, root string) {
+	t.Helper()
+
+	w := open(t, root)
+	store := backend.NewLocal(root)
+	if _, err := build.Run(context.Background(), w.Project, w.Graph, w.Lock, w.State, build.Options{
+		Backend:   store,
+		Providers: map[string]provider.Provider{project.PluginPlaceholder: provider.Placeholder{Backend: store}},
+		Now:       func() time.Time { return now },
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func gather(t *testing.T, root string) *report.Report {
+	t.Helper()
+
+	r, err := report.Gather(context.Background(), open(t, root), report.Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return r
+}
+
+// builtThenEdited is the example project built, then with its English
+// tagline changed, so the outputs that read it are stale.
+func builtThenEdited(t *testing.T) *report.Report {
+	t.Helper()
+
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+	testutil.Write(t, root, "copy.yaml", `version: orc/v1
+kind: Copy
+name: tagline
+text:
+  en: The winter festival is here
+  de: Das Fest beginnt
+  ja: 祭りが始まる
+`)
+
+	return gather(t, root)
+}
+
+func TestGatherTellsWhatIsCurrentAndWhatIsStale(t *testing.T) {
+	r := builtThenEdited(t)
+
+	byID := map[string]*report.Node{}
+	for _, n := range r.Nodes {
+		byID[n.ID] = n
+	}
+
+	if n := byID["copy.tagline[en]"]; n == nil || n.Status != report.Changed || n.Text != "The winter festival is here" {
+		t.Errorf("copy.tagline[en] = %+v, want changed, with its new text", n)
+	}
+	if n := byID["asset.vo[en]"]; n == nil || n.Status != report.Stale || len(n.Because) != 1 || n.Because[0] != "copy.tagline[en]" {
+		t.Errorf("asset.vo[en] = %+v, want stale because of copy.tagline[en]", n)
+	}
+	if n := byID["asset.vo[de]"]; n == nil || n.Status != report.Current || len(n.Outputs) != 1 {
+		t.Errorf("asset.vo[de] = %+v, want current with its output", n)
+	}
+
+	s := r.Summary
+	if s.Outputs != 29 || s.Current+s.Stale != 29 || s.Stale == 0 || s.New != 0 {
+		t.Errorf("summary = %+v, want 29 outputs, some stale and the rest current", s)
+	}
+
+	if r.LastBuild == nil || len(r.LastBuild.Built) != 29 {
+		t.Errorf("last build = %+v, want the 29 outputs built", r.LastBuild)
+	}
+	if len(r.Feeds) != 1 || r.Feeds[0].Hash == "" {
+		t.Errorf("feeds = %+v, want the example's pinned feed", r.Feeds)
+	}
+	if len(r.Publish) == 0 {
+		t.Error("the report says nothing about publishing")
+	}
+}
+
+func TestGatherReadsEveryOutputOnce(t *testing.T) {
+	r := builtThenEdited(t)
+
+	refs := map[string]bool{}
+	for _, n := range r.Nodes {
+		for _, ref := range n.Outputs {
+			refs[ref] = true
+		}
+	}
+	if len(r.Files) != len(refs) {
+		t.Fatalf("%d files for %d distinct outputs", len(r.Files), len(refs))
+	}
+
+	images, standIns := 0, 0
+	for ref, f := range r.Files {
+		if f.Missing || f.Size == 0 || len(f.Data()) == 0 || f.Path == "" {
+			t.Errorf("%s = %+v, want it read from the local store", ref, f)
+		}
+		if f.Kind == "image" {
+			images++
+		}
+		if f.Placeholder {
+			standIns++
+		}
+	}
+	if images == 0 || standIns == 0 {
+		t.Errorf("%d images and %d stand-ins, want both from the placeholder provider", images, standIns)
+	}
+}
+
+func TestHTMLIsSelfContained(t *testing.T) {
+	r := builtThenEdited(t)
+
+	var buf bytes.Buffer
+	if err := (report.HTML{}).Write(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+
+	// Nothing to fetch: no external scripts, styles or images.
+	for _, ref := range []string{`src="http`, `href="http`, `<link `, `@import`} {
+		if strings.Contains(page, ref) {
+			t.Errorf("the page loads something from outside it: %s", ref)
+		}
+	}
+	for _, want := range []string{"data:image/png;base64,", "asset.vo[en]", `id="last-build"`, "<svg"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %q", want)
+		}
+	}
+
+	// With nothing inlined, images point to the local store instead.
+	buf.Reset()
+	if err := (report.HTML{MaxInline: -1}).Write(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "data:image/png") || !strings.Contains(buf.String(), `file://`) {
+		t.Error("with inlining off, images are still embedded or not linked from the store")
+	}
+}
+
+func TestCSVHasARowPerNode(t *testing.T) {
+	r := builtThenEdited(t)
+
+	var buf bytes.Buffer
+	if err := (report.CSV{}).Write(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := csv.NewReader(&buf).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(r.Nodes)+1 {
+		t.Fatalf("%d rows for %d nodes and a header", len(rows), len(r.Nodes))
+	}
+
+	col := map[string]int{}
+	for i, name := range rows[0] {
+		col[name] = i
+	}
+	for _, row := range rows[1:] {
+		if row[col["id"]] == "asset.vo[en]" && row[col["status"]] != "stale" {
+			t.Errorf("asset.vo[en] row = %v, want stale", row)
+		}
+	}
+}
+
+func TestJSONRoundTrips(t *testing.T) {
+	r := builtThenEdited(t)
+
+	var buf bytes.Buffer
+	if err := (report.JSON{}).Write(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+
+	var back report.Report
+	if err := json.Unmarshal(buf.Bytes(), &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Nodes) != len(r.Nodes) || back.Summary.Stale != r.Summary.Stale {
+		t.Error("the JSON report does not hold the model")
+	}
+}
+
+func TestFormats(t *testing.T) {
+	for path, want := range map[string]string{"r.html": "html", "R.HTM": "html", "nodes.csv": "csv", "r.json": "json", "r.txt": "", "-": ""} {
+		if got := report.FormatOf(path); got != want {
+			t.Errorf("FormatOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+	if _, err := report.New("pdf", report.Settings{}); err == nil || !strings.Contains(err.Error(), "csv, html, json") {
+		t.Errorf("New(pdf) err = %v, want the known formats listed", err)
+	}
+}

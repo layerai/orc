@@ -162,3 +162,22 @@ func TestSaveOutlivesACanceledCommand(t *testing.T) {
 		t.Error("an interrupted build lost the job it submitted")
 	}
 }
+
+func TestTheLastBuildSurvivesAnotherBuildersSave(t *testing.T) {
+	b := newStore(t)
+	save(t, load(t, b))
+
+	builder, tester := load(t, b), load(t, b)
+
+	builder.LastBuild = &state.Build{StartedAt: "t0", FinishedAt: "t1", Built: []string{"asset.a"}}
+	save(t, builder)
+
+	// A save that did not touch the last build keeps the newer one.
+	tester.Tests["test.brand/asset.a"] = state.TestResult{Hash: "t", Pass: true}
+	save(t, tester)
+
+	got := load(t, b).LastBuild
+	if got == nil || got.FinishedAt != "t1" || len(got.Built) != 1 {
+		t.Fatalf("last build = %+v, want the builder's", got)
+	}
+}
