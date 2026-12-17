@@ -18,9 +18,14 @@ import (
 // route for the recipe names, if any; orc treats it as opaque. The JSON form
 // is what generator plugins receive.
 type Request struct {
-	Node   string            `json:"node"`
-	Recipe string            `json:"recipe"`
-	Model  string            `json:"model,omitempty"`
+	Node   string `json:"node"`
+	Recipe string `json:"recipe"`
+	Model  string `json:"model,omitempty"`
+
+	// Annotations are the asset's annotations in the domains this
+	// generator's describe lists, such as fal.ai/model.
+	Annotations map[string]string `json:"annotations,omitempty"`
+
 	Prompt string            `json:"prompt,omitempty"`
 	Params map[string]any    `json:"params,omitempty"`
 	Axes   map[string]string `json:"axes,omitempty"`

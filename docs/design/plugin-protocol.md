@@ -138,7 +138,8 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "generator": {
     "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
     "import": true,
-    "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] }
+    "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] },
+    "annotations": ["layer.ai"]
   },
   "judge": { "models": ["claude-opus-5-5", "gemini-3-pro"] },
   "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
@@ -182,6 +183,12 @@ must already be in the store, usually from `orc_store_fetch`.
 `model` is the model the project's generate route for the recipe names, or absent when it names none.
 `orc` does not interpret it: the generator maps it to a model it serves, or fails the call with
 `invalid_input` when it serves no such model.
+
+`annotations` are the asset's annotations whose keys start with a domain the generator's `describe`
+lists under `generator.annotations` (`fal.ai/model` for `fal.ai`), or absent when there are none.
+`orc init` records the domains in `orc.lock`, and an asset's hash covers only the annotations in
+the domains of the plugin its recipe is routed to. A generator decides what its annotations mean;
+the convention for a model annotation is that it overrides the route's `model` for that asset.
 
 Each input carries its node and kind. Files arrive as store references (`refs`, and `views` for an
 entity's named views), which a plugin can upload with `orc_http`'s `body_ref` without reading
@@ -373,7 +380,7 @@ output, an asset made for a deliverable: each is a resource.
 
 | Function | What it does |
 | --- | --- |
-| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header or query parameter; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
+| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header or query parameter; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. `multipart` sends a `multipart/form-data` body instead: `fields` of text and `files`, each a `field`, `filename`, `ref` and optional `media_type`, streamed from the storage with an exact `Content-Length`. Send one of `body`, `body_ref` and `multipart`. Responses are capped (default 8 MB) and returned inline. |
 | `orc_store_fetch` | Downloads a URL straight into the storage and returns its ref. Same host and credential rules as `orc_http`. |
 | `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
 
@@ -421,6 +428,10 @@ ignore fields they do not know.
   SDK exports the protocol's functions, converts JSON, reports errors in the protocol's format,
   and wraps the host functions (`sdk.HTTP`, `sdk.JSON`, `sdk.StoreFetch`, `sdk.Log`,
   `sdk.Config`). `testdata/plugins/testgenerator` is a complete generator written with it.
+  `describe` runs with the plugin's config, so a plugin can set `Plugin.Describe` to adjust its
+  description from it, such as asking for the host of a server the project configures. `orc init`
+  shows that host for approval, and every later run describes the plugin again and stops when the
+  config asks for a host that was not approved.
 - **Other languages:** the message types are published as JSON Schemas in `schema/plugin/v1/`,
   and any Extism plugin SDK can call the host functions directly.
 - `orc plugin test <file.wasm>` runs a conformance suite against a plugin: `describe` is valid,

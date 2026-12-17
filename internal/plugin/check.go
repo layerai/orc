@@ -26,9 +26,26 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		return ok && slices.Contains(d.Types, kind)
 	}
 
+	// Annotation domains some declared generator reads; an annotation outside
+	// them is likely a typo, since nothing reads it.
+	read := map[string]bool{}
+	for _, d := range plugins {
+		if d.Generator != nil {
+			for _, domain := range d.Generator.Annotations {
+				read[domain] = true
+			}
+		}
+	}
+
 	// Assets: the routed plugin must provide the recipe.
 	for _, name := range project.Sorted(p.Assets) {
 		a := p.Assets[name]
+
+		for _, key := range project.Sorted(a.Spec.Annotations) {
+			if domain, ok := spec.AnnotationDomain(key); ok && !read[domain] {
+				diags.Warnf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: annotation %s is read by none of the project's plugins", a.Doc.Address(), key)
+			}
+		}
 
 		route, _, ok := routes.Match(p.Spec.Routes.Generate, a.Spec.Recipe)
 		plugin := route.Plugin

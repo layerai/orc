@@ -152,6 +152,70 @@ func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
 	}
 }
 
+func TestAnAnnotationReachesTheGeneratorThatReadsIt(t *testing.T) {
+	root, _ := generatorProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	// The test generator reads test.example annotations; nothing reads
+	// nobody.example, which validate warns about without failing.
+	assets := strings.Replace(readFile(t, root, "assets.yaml"), "recipe: test.sync\n",
+		"recipe: test.sync\nannotations: { test.example/model: sketch-v7, nobody.example/model: x }\n", 1)
+	testutil.Write(t, root, "assets.yaml", assets)
+
+	_, stderr, err := run(t, "", "validate", root)
+	if err != nil {
+		t.Fatalf("validate: %v\n%s", err, stderr)
+	}
+	if want := "asset.sketch: annotation nobody.example/model is read by none of the project's plugins"; !strings.Contains(stderr, want) {
+		t.Errorf("validate does not warn %q:\n%s", want, stderr)
+	}
+	if strings.Contains(stderr, "test.example/model") {
+		t.Errorf("validate warns about an annotation the generator reads:\n%s", stderr)
+	}
+
+	if out, stderr, err := run(t, "", "build", "--yes", root); err != nil {
+		t.Fatalf("build: %v\n%s%s", err, out, stderr)
+	}
+
+	// The annotation picked the model over the route's sketch-v2.
+	store := storage.NewLocal(root)
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "generator-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := store.Path(st.Nodes["asset.sketch"].Outputs[0])
+	if content, _ := os.ReadFile(path); string(content) != "generated for asset.sketch by sketch-v7" {
+		t.Errorf("asset.sketch stored %q, want the annotated model's output", content)
+	}
+}
+
+func TestAConfiguredServerIsAHostToApprove(t *testing.T) {
+	root, _ := generatorProject(t)
+
+	withServer := func(host string) {
+		project := readFile(t, root, "project.yaml")
+		project = strings.Replace(project, "delay_ms: 30", "delay_ms: 30, server_host: "+host, 1)
+		testutil.Write(t, root, "project.yaml", project)
+	}
+
+	withServer("gpu-box.local")
+	out, _, err := run(t, "", "init", "--yes", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "gpu-box.local") {
+		t.Errorf("init does not show the configured host:\n%s", out)
+	}
+
+	// Pointing the config at another server asks for a host nobody approved.
+	testutil.Write(t, root, "project.yaml", strings.Replace(readFile(t, root, "project.yaml"), "gpu-box.local", "elsewhere.example", 1))
+	if _, stderr, err := run(t, "", "build", "--yes", root); err == nil || !strings.Contains(stderr+fmt.Sprint(err), "asks for permissions that were not approved") {
+		t.Errorf("build with an unapproved server: err = %v\n%s", err, stderr)
+	}
+}
+
 func TestPluginResourcesRoundTrip(t *testing.T) {
 	root, _ := generatorProject(t)
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {

@@ -287,6 +287,12 @@ func (v *validator) assets() {
 	for _, name := range Sorted(v.p.Assets) {
 		a := v.p.Assets[name]
 
+		for _, key := range Sorted(a.Spec.Annotations) {
+			if _, ok := spec.AnnotationDomain(key); !ok {
+				v.errorf(a.Doc, "annotation %q must be a domain and a name, like fal.ai/model", key)
+			}
+		}
+
 		if !recipePattern.MatchString(a.Spec.Recipe) {
 			v.errorf(a.Doc, "recipe %q must name a task like image.key_art", a.Spec.Recipe)
 		} else if _, _, ok := routes.Match(v.p.Spec.Routes.Generate, a.Spec.Recipe); !ok {

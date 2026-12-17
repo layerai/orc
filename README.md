@@ -189,6 +189,27 @@ routes:
 `orc` passes the model to the plugin as is, and `orc plan` shows it. It is part of the hash of
 every asset the route builds, so changing it rebuilds those assets and what is made from them.
 
+When one asset needs a setting only its generator understands, such as a different model for that
+asset alone, put it in the asset's `annotations`. Each key starts with the domain of the plugin
+that reads it, which the plugin lists in its `describe`:
+
+```yaml
+version: orc/v1
+kind: Asset
+name: hero_clip
+recipe: video.image_to_video
+from: asset.key_art
+annotations:
+  fal.ai/model: bytedance/seedance-2.5
+  comfy.org/checkpoint: wan2.2_i2v_14B.safetensors
+```
+
+A plugin receives only the annotations in its own domains, and only those are part of the asset's
+hash: changing `comfy.org/checkpoint` while the recipe is routed to fal rebuilds nothing. So an
+asset can carry settings for several generators, and moving its route between them is still one
+line. `orc validate` warns about an annotation that none of the project's plugins reads. What an
+annotation means, and whether it overrides the route's model, is up to the plugin.
+
 `orc init` installs each plugin and shows what it asks for: the hosts it may call and the
 credentials it needs. Once you approve, `orc.lock` records the plugin's version, checksum and
 permissions, and `orc` enforces them on every call. A plugin never sees a credential: `orc` adds it

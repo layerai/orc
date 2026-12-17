@@ -61,6 +61,7 @@ func (m *Manager) Init(ctx context.Context, approve Approver) error {
 			SHA256:      art.SHA256,
 			Protocol:    d.Protocol,
 			Types:       d.Types,
+			Annotations: d.annotationDomains(),
 			Permissions: toLock(d.Permissions),
 		}
 

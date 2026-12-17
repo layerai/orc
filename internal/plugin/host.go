@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 
 	extism "github.com/extism/go-sdk"
@@ -29,6 +32,10 @@ type httpRequest struct {
 	// Body is sent as is; BodyRef streams a stored output as the body instead.
 	Body    []byte `json:"body,omitempty"`
 	BodyRef string `json:"body_ref,omitempty"`
+
+	// Multipart sends a multipart/form-data body instead, streaming its
+	// files from the store, for upload APIs that take forms.
+	Multipart *multipartBody `json:"multipart,omitempty"`
 
 	// Credential names an approved credential the host adds to the request.
 	Credential string `json:"credential,omitempty"`
@@ -113,8 +120,30 @@ func (h *hostFunctions) http(ctx context.Context, input []byte) any {
 		return httpResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
 	}
 
+	set := 0
+	for _, given := range []bool{len(req.Body) > 0, req.BodyRef != "", req.Multipart != nil} {
+		if given {
+			set++
+		}
+	}
+	if set > 1 {
+		return httpResponse{Error: &Error{Code: CodeInvalidInput, Message: "send one of body, body_ref and multipart"}}
+	}
+
 	var body io.Reader
 	switch {
+	case req.Multipart != nil:
+		form, contentType, closeAll, herr := h.multipart(ctx, req.Multipart)
+		if herr != nil {
+			return httpResponse{Error: herr}
+		}
+		defer closeAll()
+
+		if req.Headers == nil {
+			req.Headers = map[string]string{}
+		}
+		req.Headers["Content-Type"] = contentType
+		body = form
 	case req.BodyRef != "":
 		stored, err := h.host.Storage.Get(ctx, req.BodyRef)
 		if err != nil {
@@ -146,6 +175,101 @@ func (h *hostFunctions) http(ctx context.Context, input []byte) any {
 	}
 
 	return httpResponse{Status: resp.StatusCode, Headers: flatten(resp.Header), Body: content}
+}
+
+// multipartBody is a multipart/form-data body: text fields, then files from
+// the store.
+type multipartBody struct {
+	Fields map[string]string `json:"fields,omitempty"`
+	Files  []multipartFile   `json:"files,omitempty"`
+}
+
+// multipartFile is one stored file in a form.
+type multipartFile struct {
+	Field     string `json:"field"`
+	Filename  string `json:"filename"`
+	Ref       string `json:"ref"`
+	MediaType string `json:"media_type,omitempty"`
+}
+
+// multipart assembles a form whose length is known up front: the framing is
+// written to memory and the files are streamed from the store between it.
+func (h *hostFunctions) multipart(ctx context.Context, form *multipartBody) (sizedBody, string, func(), *Error) {
+	var (
+		parts  []io.Reader
+		size   int64
+		opened []io.Closer
+		frame  bytes.Buffer
+	)
+	closeAll := func() {
+		for _, c := range opened {
+			_ = c.Close()
+		}
+	}
+
+	w := multipart.NewWriter(&frame)
+	flush := func() {
+		if frame.Len() > 0 {
+			chunk := bytes.Clone(frame.Bytes())
+			parts = append(parts, bytes.NewReader(chunk))
+			size += int64(len(chunk))
+			frame.Reset()
+		}
+	}
+
+	keys := make([]string, 0, len(form.Fields))
+	for key := range form.Fields {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if err := w.WriteField(key, form.Fields[key]); err != nil {
+			return sizedBody{}, "", closeAll, &Error{Code: CodeInvalidInput, Message: err.Error()}
+		}
+	}
+
+	for _, file := range form.Files {
+		if file.Field == "" || file.Ref == "" {
+			closeAll()
+			return sizedBody{}, "", func() {}, &Error{Code: CodeInvalidInput, Message: "a multipart file needs a field and a ref"}
+		}
+
+		fileSize, err := h.host.Storage.Size(ctx, file.Ref)
+		if err != nil {
+			closeAll()
+			return sizedBody{}, "", func() {}, &Error{Code: CodeNotFound, Message: fmt.Sprintf("multipart file %s: %v", file.Ref, err)}
+		}
+		stored, err := h.host.Storage.Get(ctx, file.Ref)
+		if err != nil {
+			closeAll()
+			return sizedBody{}, "", func() {}, &Error{Code: CodeNotFound, Message: fmt.Sprintf("multipart file %s: %v", file.Ref, err)}
+		}
+		opened = append(opened, stored)
+
+		header := textproto.MIMEHeader{}
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name=%q; filename=%q`, file.Field, file.Filename))
+		mediaType := file.MediaType
+		if mediaType == "" {
+			mediaType = "application/octet-stream"
+		}
+		header.Set("Content-Type", mediaType)
+		if _, err := w.CreatePart(header); err != nil {
+			closeAll()
+			return sizedBody{}, "", func() {}, &Error{Code: CodeInternal, Message: err.Error()}
+		}
+
+		flush()
+		parts = append(parts, stored)
+		size += fileSize
+	}
+
+	if err := w.Close(); err != nil {
+		closeAll()
+		return sizedBody{}, "", func() {}, &Error{Code: CodeInternal, Message: err.Error()}
+	}
+	flush()
+
+	return sizedBody{Reader: io.MultiReader(parts...), size: size}, w.FormDataContentType(), closeAll, nil
 }
 
 // ---- orc_store_fetch ----

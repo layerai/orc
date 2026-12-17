@@ -28,6 +28,16 @@ func TestValidateReportsProblems(t *testing.T) {
 			"version: orc/v1\nkind: Asset\nname: key_art\nrecipe: image.key_art\nuses: [entity.dragon]\n",
 			"entity.dragon is not defined",
 		},
+		"annotation without a domain": {
+			"assets/assets.yaml",
+			"version: orc/v1\nkind: Asset\nname: key_art\nrecipe: image.key_art\nannotations: { model: flux }\n",
+			`annotation "model" must be a domain and a name, like fal.ai/model`,
+		},
+		"annotation with a bare domain": {
+			"assets/assets.yaml",
+			"version: orc/v1\nkind: Asset\nname: key_art\nrecipe: image.key_art\nannotations: { fal/model: flux }\n",
+			`annotation "fal/model" must be a domain and a name`,
+		},
 		"undeclared axis": {
 			"deliverables/store_tile.yaml",
 			"version: orc/v1\nkind: Deliverable\nname: store_tile\nfrom: asset.key_art\nmatrix:\n  target: [ios.promo]\n  season: [winter]\n",

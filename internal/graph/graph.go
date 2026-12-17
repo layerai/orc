@@ -64,6 +64,9 @@ type Node struct {
 	Prompt string
 	Params map[string]any
 
+	// Annotations are the asset's annotations the routing plugin reads.
+	Annotations map[string]string
+
 	// Plugin builds an asset with Model, when its route names one;
 	// Publisher ships a deliverable.
 	Plugin    string
@@ -144,7 +147,7 @@ func Naming(p *project.Project, set *targets.Set) naming.Convention {
 // Build expands and hashes a validated project. Every target a deliverable
 // ships to must have a spec in set.
 func Build(p *project.Project, set *targets.Set, l *lock.Lock) (*Graph, diag.Diags) {
-	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set, plugins: pluginHashes(p, l)}, feeds: l.Feeds}
+	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set, plugins: pluginHashes(p, l)}, feeds: l.Feeds, lock: l}
 
 	b.inputs()
 	b.assets()
@@ -167,6 +170,7 @@ type builder struct {
 	p     *project.Project
 	g     *Graph
 	feeds map[string]lock.Feed
+	lock  *lock.Lock
 	diags diag.Diags
 }
 
@@ -316,6 +320,8 @@ func (b *builder) assets() {
 				Plugin: route.Plugin,
 				Model:  route.Model,
 				own:    a.Spec,
+
+				Annotations: b.annotationsFor(route.Plugin, a.Spec.Annotations),
 			}
 
 			var values []string

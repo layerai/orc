@@ -65,6 +65,23 @@ func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials,
 		body, _ := io.ReadAll(r.Body)
 		fmt.Fprintf(w, "received=%d length=%d", len(body), r.ContentLength)
 	})
+	mux.HandleFunc("/form", func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength < 0 || len(r.TransferEncoding) > 0 {
+			http.Error(w, "the form was sent without a length", http.StatusLengthRequired)
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		file, header, err := r.FormFile("image")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		content, _ := io.ReadAll(file)
+		fmt.Fprintf(w, "type=%s overwrite=%s file=%s %s %d", r.FormValue("type"), r.FormValue("overwrite"), header.Filename, header.Header.Get("Content-Type"), len(content))
+	})
 	mux.HandleFunc("/away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, strings.Replace(r.Host, "127.0.0.1", "http://localhost", 1)+"/whoami", http.StatusFound)
 	})
@@ -272,6 +289,37 @@ func TestStoreFetchKeepsBytesOutOfThePlugin(t *testing.T) {
 	upload := f.http(t, map[string]any{"method": "PUT", "url": f.allowed + "/upload", "body_ref": reply.Ref})
 	if string(upload.Body) != fmt.Sprintf("received=%d length=%d", 3<<20, 3<<20) {
 		t.Errorf("upload reply = %q, %+v", upload.Body, upload.Error)
+	}
+}
+
+func TestMultipartUploadStreamsStoredFiles(t *testing.T) {
+	f := newFixture(t, approved, nil, 0)
+
+	ref, err := f.store.Put(context.Background(), bytes.NewReader(bytes.Repeat([]byte("i"), 3<<20)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	form := map[string]any{
+		"fields": map[string]string{"type": "input", "overwrite": "true"},
+		"files":  []map[string]string{{"field": "image", "filename": "front.png", "ref": ref, "media_type": "image/png"}},
+	}
+	reply := f.http(t, map[string]any{"method": "POST", "url": f.allowed + "/form", "multipart": form})
+	if want := fmt.Sprintf("type=input overwrite=true file=front.png image/png %d", 3<<20); string(reply.Body) != want || reply.Error != nil {
+		t.Errorf("reply = %d %q, %+v; want %q", reply.Status, reply.Body, reply.Error, want)
+	}
+
+	// One body at a time.
+	reply = f.http(t, map[string]any{"method": "POST", "url": f.allowed + "/form", "multipart": form, "body_ref": ref})
+	if reply.Error == nil || reply.Error.Code != plugin.CodeInvalidInput {
+		t.Errorf("multipart and body_ref together = %+v", reply)
+	}
+
+	// A file that is not in the store.
+	missing := map[string]any{"files": []map[string]string{{"field": "image", "filename": "x.png", "ref": "sha256:" + strings.Repeat("0", 64)}}}
+	reply = f.http(t, map[string]any{"method": "POST", "url": f.allowed + "/form", "multipart": missing})
+	if reply.Error == nil || reply.Error.Code != plugin.CodeNotFound {
+		t.Errorf("a missing file = %+v", reply)
 	}
 }
 
