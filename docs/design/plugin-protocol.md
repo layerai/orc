@@ -142,6 +142,8 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "judge": { "models": ["claude-opus-5-5", "gemini-3-pro"] },
   "publisher": { "targets": ["meta.*", "tiktok.*", "google.*"] },
   "feed": { "schemes": ["layer://"] },
+  "results": { "settle_days": 7, "metrics": { "arpdau": { "additive": false } } },
+  "backend": { "results": true },
   "permissions": {
     "hosts": ["api.layer.ai", "*.storage.googleapis.com"],
     "credentials": [{ "name": "layer", "description": "A Layer API key for the workspace", "header": "Authorization", "prefix": "Bearer " }]
@@ -227,12 +229,13 @@ is skipped, and stand-in files are left out of the rest.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `publisher_publish` | deliverable ID and hash, name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
+| `publisher_publish` | deliverable ID and hash, creative name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
 | `publisher_poll` | job | `{ "state": "running" }`, `{ "state": "done", "published": {...} }` or an error |
 | `publisher_retire` | deliverable ID, external ID | `{}` |
 
-The deliverable ID and hash are the join key: a publisher must stamp them where the destination
-allows (ad name, UTM parameters, metadata) so results can be matched back.
+The creative name is the join key for [results](results.md): `orc` generates it from the project's
+naming convention, with the instance's version, and a publisher uses it as the creative's name on
+the destination, since MMPs report results by name.
 
 Publishing is a job, since a destination may review what it gets before it goes live. `orc publish`
 ships a deliverable instance only when it is ready: its build is current, lint finds no error in it,
@@ -267,7 +270,13 @@ feed with none is an error.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `results_fetch` | external IDs, time window | rows of `{ external_id, date, metrics }` |
+| `results_fetch` | `{ "names", "period": { "start", "end" } }`: the creative names routed to the plugin, and the period to fetch | `{ "rows": [...] }`, each with a `name`, a `period`, an optional `cohort` and `external_id`, `dimensions` and `metrics` |
+
+`routes.results` sends targets to results plugins; `orc results import` calls them, never a build.
+`settle_days` in `describe` says how far back each import fetches again, for numbers that change
+after the fact. `metrics` declares the plugin's own metrics as additive or not; the standard ones
+are known. `orc` matches rows to deliverable instances by name. [Results](results.md) has the row
+format, the standard vocabulary and the matching rules.
 
 ### Targets
 
@@ -307,6 +316,16 @@ The local backend is built into `orc`. The state, which records what each output
 is not a backend's concern: `orc` keeps it in a state store it builds in (local, S3, GCS, Azure
 Blob, Postgres, Kubernetes or HTTP), never in a plugin, because a store that loses or tears a
 write loses what everyone built.
+
+A backend that declares `"results": true` also stores [results](results.md):
+
+| Function | Input | Output |
+| --- | --- | --- |
+| `backend_results_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }`; importing the same source and period again replaces the record |
+| `backend_results_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
+
+Without it, `orc` stores results as immutable blobs in the backend, indexed in the state, and
+aggregates them itself.
 
 ## Resources
 
