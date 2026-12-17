@@ -108,6 +108,7 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	}
 
 	result := &Result{}
+	run := &state.Build{StartedAt: r.stamp()}
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
@@ -123,6 +124,8 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		}
 
 		if err := r.buildNode(ctx, n); err != nil {
+			run.Failed, run.Error = id, err.Error()
+			r.finish(run, result)
 			_ = st.Save(ctx)
 			return result, fmt.Errorf("building %s: %w", id, err)
 		}
@@ -135,8 +138,22 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	}
 
 	result.Retired = r.retire()
+	r.finish(run, result)
 
 	return result, st.Save(ctx)
+}
+
+// finish records what the build did as the state's last build.
+func (r *runner) finish(run *state.Build, result *Result) {
+	run.FinishedAt = r.stamp()
+	run.Built = append([]string(nil), result.Built...)
+	run.Retired = append([]string(nil), result.Retired...)
+	r.st.LastBuild = run
+}
+
+// stamp is the time now, as the state records it.
+func (r *runner) stamp() string {
+	return r.opts.Now().UTC().Format(time.RFC3339)
 }
 
 // pinTargets records the targets release in the lock when it changed.
@@ -596,7 +613,7 @@ func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 		Hash:    n.Hash,
 		Outputs: outputs,
 		Plugin:  plugin,
-		BuiltAt: r.opts.Now().UTC().Format(time.RFC3339),
+		BuiltAt: r.stamp(),
 	}
 }
 

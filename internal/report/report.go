@@ -1,0 +1,635 @@
+// Package report gathers what a project is and where it stands into one
+// model, and writes it in a format people read: a self-contained HTML page,
+// a CSV table, or JSON.
+//
+// Gathering only reads. It plans the build, lint, tests and publishing the
+// way their commands would, without building, judging or publishing
+// anything, and reads every output the state records, from the project's
+// backend, to tell what it is.
+package report
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/conform"
+	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/graph"
+	"github.com/layerai/orc/internal/lint"
+	"github.com/layerai/orc/internal/plan"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/provider"
+	"github.com/layerai/orc/internal/publish"
+	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/testrun"
+)
+
+// Status is where a node stands against the state.
+type Status string
+
+const (
+	// Current outputs are built from what the project holds now.
+	Current Status = "current"
+
+	// Unbuilt outputs were never built.
+	Unbuilt Status = "new"
+
+	// Stale outputs were built from something that has since changed.
+	Stale Status = "stale"
+
+	// InFlight outputs have a job a build submitted and has not collected.
+	InFlight Status = "in-flight"
+
+	// Retired outputs are in the state but no longer in the project.
+	Retired Status = "retired"
+
+	// Input nodes are what outputs are built from; Changed inputs changed
+	// since the last build.
+	Input   Status = "input"
+	Changed Status = "changed"
+)
+
+// Report is everything a report shows.
+type Report struct {
+	GeneratedAt time.Time `json:"generated_at"`
+	OrcVersion  string    `json:"orc_version,omitempty"`
+
+	Project Project `json:"project"`
+	Summary Summary `json:"summary"`
+
+	// Nodes are the project's nodes in dependency order, then the outputs
+	// the state still records that left the project.
+	Nodes []*Node `json:"nodes"`
+
+	LastBuild *state.Build `json:"last_build,omitempty"`
+
+	Lint    []Diag    `json:"lint,omitempty"`
+	Tests   []Case    `json:"tests,omitempty"`
+	Publish []Release `json:"publish,omitempty"`
+
+	Feeds   []Feed   `json:"feeds,omitempty"`
+	Plugins []Plugin `json:"plugins,omitempty"`
+
+	// Files are the outputs the state records, by store reference.
+	Files map[string]*File `json:"files,omitempty"`
+}
+
+// Project is what the project declares about itself.
+type Project struct {
+	Name    string              `json:"name"`
+	Root    string              `json:"root"`
+	Backend string              `json:"backend"`
+	State   string              `json:"state"`
+	Locales []string            `json:"locales,omitempty"`
+	Axes    map[string][]string `json:"axes,omitempty"`
+	Judge   string              `json:"judge,omitempty"`
+	Targets string              `json:"targets,omitempty"`
+}
+
+// Summary counts what the rest of the report lists.
+type Summary struct {
+	Nodes   int `json:"nodes"`
+	Outputs int `json:"outputs"`
+
+	Current  int `json:"current"`
+	New      int `json:"new"`
+	Stale    int `json:"stale"`
+	InFlight int `json:"in_flight"`
+	Retired  int `json:"retired"`
+
+	LintErrors   int `json:"lint_errors"`
+	LintWarnings int `json:"lint_warnings"`
+
+	TestsPassed  int `json:"tests_passed"`
+	TestsFailed  int `json:"tests_failed"`
+	TestsPending int `json:"tests_pending"`
+	TestsSkipped int `json:"tests_skipped"`
+
+	// Publish counts deliverable instances by what orc publish would do.
+	Publish map[string]int `json:"publish,omitempty"`
+}
+
+// Node is one node of the graph, with where it stands.
+type Node struct {
+	ID     string            `json:"id"`
+	Kind   string            `json:"kind"`
+	Name   string            `json:"name"`
+	Axes   map[string]string `json:"axes,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+	Deps   []string          `json:"deps,omitempty"`
+	Hash   string            `json:"hash,omitempty"`
+	File   string            `json:"file,omitempty"`
+
+	Status Status `json:"status"`
+
+	// Because lists the changed dependencies behind a stale output.
+	Because []string `json:"because,omitempty"`
+
+	Recipe    string `json:"recipe,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+	Plugin    string `json:"plugin,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Target    string `json:"target,omitempty"`
+	Publisher string `json:"publisher,omitempty"`
+
+	// Text is a copy node's text, and TextFields a deliverable's text fields
+	// filled from copy.
+	Text       string            `json:"text,omitempty"`
+	TextFields map[string]string `json:"text_fields,omitempty"`
+
+	// Inputs are the project files an input node reads, relative to the
+	// project's root.
+	Inputs []string `json:"inputs,omitempty"`
+
+	// What the state records: the outputs of the node's last build, which
+	// may be out of date, and the job in flight.
+	BuiltAt string   `json:"built_at,omitempty"`
+	BuiltBy string   `json:"built_by,omitempty"`
+	Outputs []string `json:"outputs,omitempty"`
+	Job     string   `json:"job,omitempty"`
+
+	// LintErrors are what lint finds wrong with a deliverable.
+	LintErrors []string `json:"lint_errors,omitempty"`
+
+	// Publication is what orc publish would do with a deliverable, and
+	// where it was published.
+	Publication *Release `json:"publication,omitempty"`
+}
+
+// Buildable reports whether the node is an output the engine builds.
+func (n *Node) Buildable() bool {
+	return n.Kind == graph.KindAsset || n.Kind == graph.KindDeliverable
+}
+
+// File is an output in the store.
+type File struct {
+	Ref       string `json:"ref"`
+	MediaType string `json:"media_type,omitempty"`
+
+	// Kind is image, video or audio, or empty for anything else.
+	Kind string `json:"kind,omitempty"`
+	Size int64  `json:"size"`
+
+	// Placeholder marks a placeholder provider's JSON stand-in.
+	Placeholder bool `json:"placeholder,omitempty"`
+
+	// Path is where the local store keeps the file, when it does.
+	Path string `json:"path,omitempty"`
+
+	// Missing means the backend could not return the file; Error says why.
+	Missing bool   `json:"missing,omitempty"`
+	Error   string `json:"error,omitempty"`
+
+	data []byte
+}
+
+// Data returns the file's content, or nil when it is missing.
+func (f *File) Data() []byte {
+	return f.data
+}
+
+// Diag is a lint finding.
+type Diag struct {
+	Severity string `json:"severity"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Message  string `json:"message"`
+}
+
+// Case is one test applied to one output.
+type Case struct {
+	Test    string   `json:"test"`
+	Output  string   `json:"output"`
+	Status  string   `json:"status"`
+	Pass    bool     `json:"pass"`
+	Score   *float64 `json:"score,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Judge   string   `json:"judge,omitempty"`
+	RanAt   string   `json:"ran_at,omitempty"`
+}
+
+// Release is a deliverable instance as orc publish sees it.
+type Release struct {
+	Node      string   `json:"node"`
+	Publisher string   `json:"publisher"`
+	Action    string   `json:"action"`
+	Reasons   []string `json:"reasons,omitempty"`
+
+	// Where it was published, if anywhere.
+	ExternalID  string `json:"external_id,omitempty"`
+	URL         string `json:"url,omitempty"`
+	PublishedAt string `json:"published_at,omitempty"`
+}
+
+// Feed is a feed's pinned snapshot.
+type Feed struct {
+	Name      string `json:"name"`
+	Source    string `json:"source"`
+	OnChange  string `json:"on_change,omitempty"`
+	Hash      string `json:"hash,omitempty"`
+	FetchedAt string `json:"fetched_at,omitempty"`
+}
+
+// Plugin is a plugin orc.lock records.
+type Plugin struct {
+	Name    string   `json:"name"`
+	Source  string   `json:"source"`
+	Version string   `json:"version"`
+	Types   []string `json:"types,omitempty"`
+	Hosts   []string `json:"hosts,omitempty"`
+}
+
+// Options configures Gather.
+type Options struct {
+	// Now is the moment publishing is planned at; zero means time.Now.
+	Now time.Time
+
+	// OrcVersion is the release of orc writing the report.
+	OrcVersion string
+}
+
+// Gather builds the report of an opened project.
+func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, error) {
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
+	}
+
+	p, g, st := w.Project, w.Graph, w.State
+
+	r := &Report{
+		GeneratedAt: opts.Now.UTC(),
+		OrcVersion:  opts.OrcVersion,
+		Project:     describeProject(w),
+		LastBuild:   st.LastBuild,
+		Files:       map[string]*File{},
+	}
+
+	r.nodes(p, g, st)
+
+	if err := r.files(ctx, p, w.Backend); err != nil {
+		return nil, err
+	}
+
+	lintReport, err := lint.Run(ctx, p, g, st, w.Backend)
+	if err != nil {
+		return nil, fmt.Errorf("lint: %w", err)
+	}
+	r.lint(lintReport)
+
+	tests, err := testrun.Plan(ctx, p, g, st, w.Backend)
+	if err != nil {
+		return nil, fmt.Errorf("tests: %w", err)
+	}
+	r.tests(tests, st)
+
+	published, err := publish.Compute(ctx, p, g, st, w.Backend, nil, opts.Now)
+	if err != nil {
+		return nil, fmt.Errorf("publishing: %w", err)
+	}
+	r.publish(published)
+
+	r.feeds(w)
+	r.plugins(w)
+	r.summarize()
+
+	return r, nil
+}
+
+func describeProject(w *engine.Workspace) Project {
+	p := w.Project
+
+	desc := Project{
+		Name:    p.Doc.Name,
+		Root:    absolute(p.Root),
+		Backend: p.Spec.Backend,
+		State:   p.Spec.State.Type,
+		Locales: p.Spec.Locales,
+		Axes:    p.Spec.Axes,
+		Judge:   p.Spec.Routes.Judge.Plugin,
+	}
+	if desc.Backend == "" {
+		desc.Backend = project.BackendLocal
+	}
+	if desc.State == "" {
+		desc.State = project.BackendLocal
+	}
+	if m := p.Spec.Routes.Judge.Model; m != "" {
+		desc.Judge += " (" + m + ")"
+	}
+	if pin := w.Lock.Targets; pin != nil {
+		desc.Targets = pin.Source + " " + pin.Version
+	} else if ref := p.Spec.Targets; ref.Version != "" {
+		desc.Targets = ref.Source + " " + ref.Version
+	}
+
+	return desc
+}
+
+// nodes lists the graph's nodes with where each stands.
+func (r *Report) nodes(p *project.Project, g *graph.Graph, st *state.State) {
+	changes := map[string]plan.Change{}
+	for _, c := range plan.Compute(g, st).Changes {
+		changes[c.ID] = c
+	}
+
+	for _, id := range g.Order {
+		n := g.Nodes[id]
+
+		node := &Node{
+			ID:        id,
+			Kind:      n.Kind,
+			Name:      n.Name,
+			Axes:      n.Axes,
+			Labels:    n.Labels,
+			Deps:      n.Deps,
+			Hash:      n.Hash,
+			Recipe:    n.Recipe,
+			Prompt:    n.Prompt,
+			Plugin:    n.Plugin,
+			Model:     n.Model,
+			Target:    n.Target,
+			Publisher: n.Publisher,
+			Status:    Input,
+		}
+		if n.Pos.File != "" {
+			node.File = relative(p.Root, n.Pos.File)
+			if n.Pos.Line > 0 {
+				node.File += fmt.Sprintf(":%d", n.Pos.Line)
+			}
+		}
+		for _, f := range n.Files() {
+			node.Inputs = append(node.Inputs, relative(p.Root, f))
+		}
+		if n.Kind == graph.KindCopy {
+			node.Text = n.Text()
+		}
+		if len(n.TextFields) > 0 {
+			node.TextFields = map[string]string{}
+			for field, copyID := range n.TextFields {
+				if c, ok := g.Nodes[copyID]; ok {
+					node.TextFields[field] = c.Text()
+				}
+			}
+		}
+
+		if entry, ok := st.Nodes[id]; ok {
+			node.BuiltAt, node.BuiltBy, node.Outputs = entry.BuiltAt, entry.Plugin, entry.Outputs
+			if entry.Job != nil {
+				node.Job = entry.Job.ID
+			}
+		}
+
+		c, changed := changes[id]
+		switch {
+		case !n.Buildable() && changed:
+			node.Status = Changed
+		case !n.Buildable():
+			node.Status = Input
+		case !changed:
+			node.Status = Current
+		case c.Action == plan.Create:
+			node.Status = Unbuilt
+		case c.Action == plan.Rebuild:
+			node.Status, node.Because = Stale, c.Because
+		case c.Action == plan.Resume:
+			node.Status = InFlight
+		}
+
+		r.Nodes = append(r.Nodes, node)
+	}
+
+	var retired []string
+	for id := range st.Nodes {
+		if _, ok := g.Nodes[id]; ok {
+			continue
+		}
+		if kind := kindOf(id); kind == graph.KindAsset || kind == graph.KindDeliverable {
+			retired = append(retired, id)
+		}
+	}
+	sort.Strings(retired)
+
+	for _, id := range retired {
+		entry := st.Nodes[id]
+		r.Nodes = append(r.Nodes, &Node{
+			ID: id, Kind: kindOf(id), Name: id, Status: Retired, Hash: entry.Hash,
+			BuiltAt: entry.BuiltAt, BuiltBy: entry.Plugin, Outputs: entry.Outputs,
+		})
+	}
+}
+
+// files reads every output the state records, once per reference.
+func (r *Report) files(ctx context.Context, p *project.Project, store backend.Backend) error {
+	local := backend.NewLocal(p.Root)
+
+	for _, n := range r.Nodes {
+		for _, ref := range n.Outputs {
+			if _, ok := r.Files[ref]; ok {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			f := &File{Ref: ref}
+			r.Files[ref] = f
+
+			data, err := backend.ReadAll(ctx, store, ref)
+			if err != nil {
+				f.Missing, f.Error = true, err.Error()
+				continue
+			}
+
+			f.data, f.Size = data, int64(len(data))
+			f.MediaType, f.Kind = conform.Sniff(data)
+			f.Placeholder = provider.IsPlaceholder(data)
+			if f.Placeholder {
+				f.MediaType, f.Kind = "application/json", ""
+			}
+
+			if path, err := local.Path(ref); err == nil {
+				if _, err := os.Stat(path); err == nil {
+					f.Path = path
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func (r *Report) lint(report *lint.Report) {
+	for _, n := range r.Nodes {
+		n.LintErrors = report.Errors[n.ID]
+	}
+
+	for _, d := range report.Diags.Sorted() {
+		r.Lint = append(r.Lint, Diag{
+			Severity: d.Severity.String(),
+			File:     relative(r.Project.Root, d.File),
+			Line:     d.Line,
+			Message:  d.Message,
+		})
+	}
+}
+
+func (r *Report) tests(t *testrun.Report, st *state.State) {
+	for _, c := range t.Cases {
+		rc := Case{Test: c.Test, Output: c.Output, Status: string(c.Status)}
+
+		// A case's result holds a verdict only once judged; one waiting to
+		// be judged shows the last verdict the state has, if any.
+		res := c.Result
+		if c.Status == testrun.Judge || c.Status == testrun.Resume {
+			res = st.Tests[c.Key]
+			rc.Status = "pending"
+		}
+		if res.Hash != "" && res.Job == nil {
+			rc.Pass, rc.Score, rc.Reasons, rc.Judge, rc.RanAt = res.Pass, res.Score, res.Reasons, res.Judge, res.RanAt
+		}
+
+		r.Tests = append(r.Tests, rc)
+	}
+}
+
+func (r *Report) publish(pl *publish.Plan) {
+	byID := map[string]*Node{}
+	for _, n := range r.Nodes {
+		byID[n.ID] = n
+	}
+
+	for _, it := range pl.Items {
+		rel := Release{Node: it.Node, Publisher: it.Publisher, Action: string(it.Action), Reasons: it.Reasons}
+		if rec := it.Record; rec != nil {
+			rel.ExternalID, rel.URL, rel.PublishedAt = rec.ExternalID, rec.URL, rec.PublishedAt
+		}
+		r.Publish = append(r.Publish, rel)
+
+		if n, ok := byID[it.Node]; ok {
+			n.Publication = &rel
+		}
+	}
+}
+
+func (r *Report) feeds(w *engine.Workspace) {
+	for _, name := range slices.Sorted(maps.Keys(w.Project.Feeds)) {
+		f := w.Project.Feeds[name]
+
+		feed := Feed{Name: name, Source: f.Spec.Source, OnChange: f.Spec.OnChange}
+		if snap, ok := w.Lock.Feeds[name]; ok {
+			feed.Hash = snap.Hash
+			if !snap.FetchedAt.IsZero() {
+				feed.FetchedAt = snap.FetchedAt.UTC().Format(time.RFC3339)
+			}
+		}
+		r.Feeds = append(r.Feeds, feed)
+	}
+}
+
+func (r *Report) plugins(w *engine.Workspace) {
+	for _, name := range slices.Sorted(maps.Keys(w.Project.Spec.Plugins)) {
+		ref := w.Project.Spec.Plugins[name]
+
+		pl := Plugin{Name: name, Source: ref.Source, Version: ref.Version}
+		if pl.Source == "" {
+			pl.Source = ref.Path
+		}
+		if locked, ok := w.Lock.Plugins[name]; ok {
+			pl.Version, pl.Types, pl.Hosts = locked.Version, locked.Types, locked.Permissions.Hosts
+		}
+		r.Plugins = append(r.Plugins, pl)
+	}
+}
+
+func (r *Report) summarize() {
+	s := &r.Summary
+
+	for _, n := range r.Nodes {
+		if n.Status != Retired {
+			s.Nodes++
+		}
+		if n.Buildable() && n.Status != Retired {
+			s.Outputs++
+		}
+
+		switch n.Status {
+		case Current:
+			s.Current++
+		case Unbuilt:
+			s.New++
+		case Stale:
+			s.Stale++
+		case InFlight:
+			s.InFlight++
+		case Retired:
+			s.Retired++
+		}
+	}
+
+	for _, d := range r.Lint {
+		if d.Severity == diag.Error.String() {
+			s.LintErrors++
+		} else {
+			s.LintWarnings++
+		}
+	}
+
+	for _, c := range r.Tests {
+		switch c.Status {
+		case string(testrun.Cached), string(testrun.Judged):
+			if c.Pass {
+				s.TestsPassed++
+			} else {
+				s.TestsFailed++
+			}
+		case string(testrun.StandIn):
+			s.TestsSkipped++
+		default:
+			s.TestsPending++
+		}
+	}
+
+	if len(r.Publish) > 0 {
+		s.Publish = map[string]int{}
+		for _, rel := range r.Publish {
+			s.Publish[rel.Action]++
+		}
+	}
+}
+
+// absolute returns path made absolute, or as it is when that fails.
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+
+	return path
+}
+
+// relative returns path relative to root when it is inside it.
+func relative(root, path string) string {
+	if path == "" {
+		return ""
+	}
+
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+
+	return filepath.ToSlash(rel)
+}
+
+func kindOf(id string) string {
+	kind, _, _ := strings.Cut(id, ".")
+	return kind
+}

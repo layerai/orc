@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="orc {{.OrcVersion}}">
+<title>{{.Project.Name}}: orc report</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3df; --soft: #f2f1ee;
+  --current: #2f8f5b; --new: #2f6fd0; --stale: #c98a12; --inflight: #8b5cd6; --retired: #8a8a85;
+  --changed: #c98a12; --input: #8a8a85; --error: #c8433a; --warning: #c98a12;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #9b9a94; --line: #33332f; --soft: #272724; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 28px 32px 8px; }
+header h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+header .meta { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+header .meta b { color: var(--ink); font-weight: 500; }
+nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 32px; display: flex; gap: 18px; flex-wrap: wrap; }
+nav a { color: var(--muted); text-decoration: none; font-size: 13px; }
+nav a:hover { color: var(--ink); }
+main { padding: 8px 32px 64px; }
+section { margin-top: 28px; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
+h2 .count { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.tile .label { color: var(--muted); font-size: 12px; }
+.tile .value { font-size: 22px; font-weight: 600; margin-top: 2px; }
+.tile .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.muted { color: var(--muted); }
+.mono, code { font-family: var(--mono); font-size: 12px; }
+table { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; font-weight: 500; color: var(--muted); background: var(--soft); }
+tr:last-child td { border-bottom: 0; }
+td.id { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff; background: var(--input); white-space: nowrap; }
+.s-current { background: var(--current); } .s-new { background: var(--new); } .s-stale { background: var(--stale); }
+.s-in-flight { background: var(--inflight); } .s-retired { background: var(--retired); } .s-changed { background: var(--changed); }
+.s-input { background: var(--input); } .s-error, .s-failed, .s-blocked { background: var(--error); } .s-warning { background: var(--warning); }
+.s-passed, .s-publish, .s-update, .s-published { background: var(--current); } .s-pending, .s-resume { background: var(--inflight); }
+.s-expired, .s-stand-in, .s-unbuilt { background: var(--retired); }
+.graph-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 78vh; }
+svg.graph { display: block; }
+svg.graph .edge { fill: none; stroke: var(--line); stroke-width: 1.2; }
+svg.graph .edge.hot { stroke: var(--ink); stroke-width: 1.6; }
+svg.graph .node { cursor: pointer; }
+svg.graph .node rect.body { fill: var(--panel); stroke: var(--line); }
+svg.graph .node rect.mark { stroke: none; fill: var(--input); }
+svg.graph .node rect.mark.s-current { fill: var(--current); } svg.graph .node rect.mark.s-new { fill: var(--new); }
+svg.graph .node rect.mark.s-stale, svg.graph .node rect.mark.s-changed { fill: var(--stale); } svg.graph .node rect.mark.s-in-flight { fill: var(--inflight); }
+svg.graph .node text { font: 11px var(--mono); fill: var(--ink); }
+svg.graph .node.dim { opacity: .25; } svg.graph .edge.dim { opacity: .2; }
+svg.graph .node.sel rect.body { stroke: var(--ink); stroke-width: 1.5; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 8px 0; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.toolbar input, .toolbar select { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+.toolbar input { min-width: 240px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.out { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; cursor: pointer; }
+.out .media { background: var(--soft); aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.out .media img, .out .media video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.out .media audio { width: 92%; }
+.out .media pre { margin: 0; padding: 8px; font: 10px/1.35 var(--mono); width: 100%; height: 100%; overflow: hidden; white-space: pre-wrap; color: var(--muted); }
+.out .media .none { color: var(--muted); font-size: 12px; padding: 12px; text-align: center; }
+.out .info { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.out .info .id { font: 11px var(--mono); word-break: break-all; }
+.out .info .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.hidden { display: none !important; }
+#panel { position: fixed; top: 0; right: 0; width: min(560px, 100vw); height: 100vh; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.08); transform: translateX(100%); transition: transform .15s ease; z-index: 10; display: flex; flex-direction: column; }
+#panel.open { transform: none; }
+#panel .head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; }
+#panel .head .title { font: 13px var(--mono); word-break: break-all; flex: 1; }
+#panel .head button { font: inherit; border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+#panel .body { padding: 14px 16px; overflow: auto; flex: 1; }
+#panel dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0 0 14px; font-size: 13px; }
+#panel dt { color: var(--muted); }
+#panel dd { margin: 0; word-break: break-word; }
+#panel .files { display: flex; flex-direction: column; gap: 12px; }
+#panel .files .media { background: var(--soft); border-radius: 6px; display: flex; justify-content: center; overflow: hidden; }
+#panel .files img, #panel .files video { max-width: 100%; max-height: 60vh; }
+#panel .files audio { width: 100%; margin: 10px; }
+#panel .files pre { margin: 0; padding: 10px; font: 11px/1.4 var(--mono); white-space: pre-wrap; width: 100%; max-height: 40vh; overflow: auto; }
+#panel a.link { color: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+ul.plain { margin: 0; padding-left: 18px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
+.empty { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{.Project.Name}}</h1>
+  <div class="meta">
+    <span>Generated <b>{{when .GeneratedAt}}</b>{{with .OrcVersion}} by orc <b>{{.}}</b>{{end}}</span>
+    <span>Backend <b>{{.Project.Backend}}</b></span>
+    <span>State <b>{{.Project.State}}</b></span>
+    {{with .Project.Targets}}<span>Targets <b>{{.}}</b></span>{{end}}
+    {{with .Project.Judge}}<span>Judge <b>{{.}}</b></span>{{end}}
+    {{with .Project.Locales}}<span>Locales <b>{{join . ", "}}</b></span>{{end}}
+  </div>
+</header>
+<nav>
+  <a href="#summary">Summary</a><a href="#last-build">Last build</a><a href="#graph">Graph</a><a href="#outputs">Outputs</a>
+  <a href="#lint">Lint</a><a href="#tests">Tests</a><a href="#publish">Publishing</a><a href="#state">State</a><a href="#lock">Feeds and plugins</a>
+</nav>
+<main>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <div class="tiles">
+    <div class="tile"><div class="label">Outputs</div><div class="value">{{.Summary.Outputs}}</div><div class="sub">of {{.Summary.Nodes}} nodes</div></div>
+    <div class="tile"><div class="label">Up to date</div><div class="value" style="color:var(--current)">{{.Summary.Current}}</div><div class="sub">built from what the project holds</div></div>
+    <div class="tile"><div class="label">To build</div><div class="value" style="color:var(--stale)">{{.Summary.New}} new, {{.Summary.Stale}} stale</div><div class="sub">{{if .Summary.InFlight}}{{.Summary.InFlight}} jobs in flight{{else}}what orc build would do{{end}}</div></div>
+    <div class="tile"><div class="label">Retired</div><div class="value">{{.Summary.Retired}}</div><div class="sub">in the state, gone from the project</div></div>
+    <div class="tile"><div class="label">Lint</div><div class="value" {{if .Summary.LintErrors}}style="color:var(--error)"{{end}}>{{.Summary.LintErrors}} errors</div><div class="sub">{{.Summary.LintWarnings}} warnings</div></div>
+    <div class="tile"><div class="label">Tests</div><div class="value" {{if .Summary.TestsFailed}}style="color:var(--error)"{{end}}>{{.Summary.TestsPassed}} passed, {{.Summary.TestsFailed}} failed</div><div class="sub">{{.Summary.TestsPending}} not judged{{if .Summary.TestsSkipped}}, {{.Summary.TestsSkipped}} stand-ins skipped{{end}}</div></div>
+    <div class="tile"><div class="label">Publishing</div><div class="value">{{or (index .Summary.Publish "current") 0}} published</div><div class="sub">{{range $action, $n := .Summary.Publish}}{{if ne $action "current"}}{{$n}} {{publishing $action}} {{end}}{{end}}</div></div>
+  </div>
+</section>
+
+<section id="last-build">
+  <h2>Last build</h2>
+  {{with .LastBuild}}
+  <div class="card">
+    <div>
+      {{if .Failed}}<span class="badge s-failed">failed</span>{{else}}<span class="badge s-current">complete</span>{{end}}
+      Started <b>{{.StartedAt}}</b>, finished <b>{{.FinishedAt}}</b>{{with since .StartedAt .FinishedAt}} ({{.}}){{end}}.
+      Built {{len .Built}}, retired {{len .Retired}}.
+    </div>
+    {{if .Failed}}<p>Stopped at <code>{{.Failed}}</code>: {{.Error}}</p>{{end}}
+    {{if .Built}}<details><summary>Built {{len .Built}} outputs</summary><ul class="plain mono">{{range .Built}}<li><a class="link" data-node="{{.}}">{{.}}</a></li>{{end}}</ul></details>{{end}}
+    {{if .Retired}}<details><summary>Retired {{len .Retired}} outputs</summary><ul class="plain mono">{{range .Retired}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+  </div>
+  {{else}}
+  <p class="empty">The state records no build yet{{if $.Summary.Current}}, or only builds from a release of orc that did not record them{{end}}.</p>
+  {{end}}
+</section>
+
+<section id="graph">
+  <h2>Graph<span class="count">{{.Summary.Nodes}} nodes</span></h2>
+  <div class="legend">
+    <span style="--c:var(--current)">current</span><span style="--c:var(--new)">new</span><span style="--c:var(--stale)">stale or changed</span>
+    <span style="--c:var(--inflight)">in flight</span><span style="--c:var(--input)">input</span>
+    <span class="muted" style="--c:transparent">Click a node to see it and what it touches.</span>
+  </div>
+  <div class="graph-wrap">
+    <svg class="graph" width="{{.Graph.Width}}" height="{{.Graph.Height}}" viewBox="0 0 {{.Graph.Width}} {{.Graph.Height}}">
+      {{range .Graph.Edges}}<path class="edge" d="{{.D}}" data-from="{{.From}}" data-to="{{.To}}"/>{{end}}
+      {{range .Graph.Boxes}}<g class="node" data-node="{{.ID}}" transform="translate({{.X}},{{.Y}})"><title>{{.Title}} ({{.Status}})</title><rect class="body" width="300" height="26" rx="5"/><rect class="mark s-{{.Status}}" width="5" height="26" rx="2"/><text x="13" y="17">{{.Label}}</text></g>{{end}}
+    </svg>
+  </div>
+</section>
+
+<section id="outputs">
+  <h2>Outputs<span class="count">{{len .Outputs}} with files</span></h2>
+  <div class="toolbar">
+    <input id="filter" type="search" placeholder="Filter by ID, target, locale…">
+    <select id="filter-kind"><option value="">Assets and deliverables</option><option value="asset">Assets</option><option value="deliverable">Deliverables</option></select>
+    <select id="filter-status"><option value="">Any status</option><option value="current">Current</option><option value="stale">Stale</option><option value="retired">Retired</option></select>
+  </div>
+  {{if .Outputs}}
+  <div class="gallery">
+    {{range .Outputs}}
+    <div class="out" data-node="{{.ID}}" data-kind="{{.Kind}}" data-status="{{.Status}}" data-search="{{lower .ID}} {{lower .Target}} {{lower (axes .Axes)}}">
+      <div class="media" data-ref="{{index .Outputs 0}}"></div>
+      <div class="info">
+        <div class="id">{{.ID}}</div>
+        <div class="row"><span class="badge s-{{.Status}}">{{.Status}}</span>{{with .Publication}}<span class="badge s-{{.Action}}" title="orc publish: {{.Action}}">{{publishing .Action}}</span>{{end}}{{if gt (len .Outputs) 1}}<span>{{len .Outputs}} files</span>{{end}}{{with .BuiltBy}}<span>{{.}}</span>{{end}}</div>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{else}}<p class="empty">Nothing is built yet: run orc build.</p>{{end}}
+</section>
+
+<section id="lint">
+  <h2>Lint<span class="count">{{len .Lint}} findings</span></h2>
+  {{if .Lint}}
+  <table><tr><th>Severity</th><th>Where</th><th>Finding</th></tr>
+  {{range .Lint}}<tr><td><span class="badge s-{{.Severity}}">{{.Severity}}</span></td><td class="id">{{.File}}{{if .Line}}:{{.Line}}{{end}}</td><td>{{.Message}}</td></tr>{{end}}
+  </table>
+  {{else}}<p class="empty">Lint finds nothing.</p>{{end}}
+</section>
+
+<section id="tests">
+  <h2>Tests<span class="count">{{len .Tests}} cases</span></h2>
+  {{if .Tests}}
+  <table><tr><th>Test</th><th>Output</th><th>Verdict</th><th>Reasons</th><th>Judged</th></tr>
+  {{range .Tests}}<tr>
+    <td class="id">{{.Test}}</td><td class="id"><a class="link" data-node="{{.Output}}">{{.Output}}</a></td>
+    <td>{{if or (eq .Status "cached") (eq .Status "judged")}}{{if .Pass}}<span class="badge s-passed">passed</span>{{else}}<span class="badge s-failed">failed</span>{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}{{else}}<span class="badge s-{{.Status}}">{{.Status}}</span>{{end}}</td>
+    <td>{{join .Reasons "; "}}</td><td class="muted">{{.Judge}} {{.RanAt}}</td>
+  </tr>{{end}}
+  </table>
+  {{else}}<p class="empty">The project has no tests.</p>{{end}}
+</section>
+
+<section id="publish">
+  <h2>Publishing<span class="count">{{len .Publish}} deliverables</span></h2>
+  {{if .Publish}}
+  <table><tr><th>Deliverable</th><th>Next</th><th>Publisher</th><th>Why, or where</th></tr>
+  {{range .Publish}}<tr>
+    <td class="id"><a class="link" data-node="{{.Node}}">{{.Node}}</a></td><td><span class="badge s-{{.Action}}" title="orc publish: {{.Action}}">{{publishing .Action}}</span></td><td>{{.Publisher}}</td>
+    <td>{{join .Reasons "; "}}{{if .ExternalID}}<div class="muted mono">{{if .URL}}<a href="{{.URL}}">{{.ExternalID}}</a>{{else}}{{.ExternalID}}{{end}} {{.PublishedAt}}</div>{{end}}</td>
+  </tr>{{end}}
+  </table>
+  {{else}}<p class="empty">The project has no deliverables.</p>{{end}}
+</section>
+
+<section id="state">
+  <h2>State<span class="count">every node and what the state records for it</span></h2>
+  <table><tr><th>Node</th><th>Status</th><th>Hash</th><th>Built</th><th>Outputs</th></tr>
+  {{range .Nodes}}<tr>
+    <td class="id"><a class="link" data-node="{{.ID}}">{{.ID}}</a></td>
+    <td><span class="badge s-{{.Status}}">{{.Status}}</span>{{with .Because}} <span class="muted">({{join . ", "}} changed)</span>{{end}}{{with .Job}} <span class="muted">job {{.}}</span>{{end}}</td>
+    <td class="mono muted" title="{{.Hash}}">{{short .Hash}}</td>
+    <td class="muted">{{.BuiltAt}}{{with .BuiltBy}} by {{.}}{{end}}</td>
+    <td class="mono muted">{{range .Outputs}}<div title="{{.}}">{{short .}}</div>{{end}}</td>
+  </tr>{{end}}
+  </table>
+</section>
+
+<section id="lock">
+  <h2>Feeds and plugins</h2>
+  {{if .Feeds}}
+  <table><tr><th>Feed</th><th>Source</th><th>On change</th><th>Pinned snapshot</th></tr>
+  {{range .Feeds}}<tr><td class="id">feed.{{.Name}}</td><td class="mono">{{.Source}}</td><td>{{.OnChange}}</td><td class="mono muted"><span title="{{.Hash}}">{{short .Hash}}</span> {{.FetchedAt}}</td></tr>{{end}}
+  </table>
+  {{else}}<p class="empty">The project reads no feeds.</p>{{end}}
+  <div style="height:12px"></div>
+  {{if .Plugins}}
+  <table><tr><th>Plugin</th><th>Source</th><th>Version</th><th>Does</th><th>May reach</th></tr>
+  {{range .Plugins}}<tr><td>{{.Name}}</td><td class="mono">{{.Source}}</td><td class="mono">{{.Version}}</td><td>{{join .Types ", "}}</td><td class="mono">{{join .Hosts ", "}}</td></tr>{{end}}
+  </table>
+  {{else}}<p class="empty">The project declares no plugins: everything runs on orc's built-in placeholder, core and local store.</p>{{end}}
+</section>
+
+</main>
+
+<aside id="panel" aria-hidden="true">
+  <div class="head"><div class="title" id="panel-title"></div><button id="panel-close" type="button">Close</button></div>
+  <div class="body" id="panel-body"></div>
+</aside>
+
+<script type="application/json" id="orc-previews">{{.Previews}}</script>
+<script type="application/json" id="orc-nodes">{{.Details}}</script>
+<script>
+(function () {
+  "use strict";
+  var previews = JSON.parse(document.getElementById("orc-previews").textContent);
+  var nodes = JSON.parse(document.getElementById("orc-nodes").textContent);
+  var byId = {};
+  nodes.forEach(function (n) { byId[n.id] = n; });
+
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function size(n) {
+    var u = ["B", "KiB", "MiB", "GiB"], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
+
+  // media renders one output, at gallery size or in full.
+  function media(ref, full) {
+    var p = previews[ref];
+    if (!p) return el("div", { "class": "none" }, "not in the state");
+    if (p.missing) return el("div", { "class": "none" }, "not in the store: " + p.missing);
+    if (p.src && p.kind === "image") return el("img", { src: p.src, alt: ref, loading: "lazy" });
+    if (p.src && p.kind === "video") {
+      var v = el("video", { src: p.src, preload: "metadata", muted: "", playsinline: "" });
+      if (full) v.setAttribute("controls", ""); else { v.muted = true; v.loop = true; }
+      return v;
+    }
+    if (p.src && p.kind === "audio") return el("audio", { src: p.src, controls: "", preload: "none" });
+    if (p.text != null) return el("pre", {}, (p.placeholder ? "placeholder stand-in\n" : "") + p.text);
+    return el("div", { "class": "none" }, (p.type || "file") + ", " + size(p.size) + (p.kind ? ", too large to embed" : ""));
+  }
+
+  document.querySelectorAll(".out .media").forEach(function (box) {
+    box.appendChild(media(box.getAttribute("data-ref"), false));
+  });
+  document.querySelectorAll(".out video").forEach(function (v) {
+    v.parentNode.parentNode.addEventListener("mouseenter", function () { v.play().catch(function () {}); });
+    v.parentNode.parentNode.addEventListener("mouseleave", function () { v.pause(); });
+  });
+
+  // Filtering the gallery.
+  var filter = document.getElementById("filter"), kind = document.getElementById("filter-kind"), status = document.getElementById("filter-status");
+  function apply() {
+    var q = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    document.querySelectorAll(".out").forEach(function (o) {
+      var hay = o.getAttribute("data-search");
+      var ok = q.every(function (t) { return hay.indexOf(t) >= 0; }) &&
+        (!kind.value || o.getAttribute("data-kind") === kind.value) &&
+        (!status.value || o.getAttribute("data-status") === status.value);
+      o.classList.toggle("hidden", !ok);
+    });
+  }
+  [filter, kind, status].forEach(function (e) { e.addEventListener("input", apply); });
+
+  // Highlighting what a node depends on and what depends on it.
+  var dependents = {};
+  nodes.forEach(function (n) { (n.deps || []).forEach(function (d) { (dependents[d] = dependents[d] || []).push(n.id); }); });
+  function walk(id, next, seen) {
+    (next(id) || []).forEach(function (o) { if (!seen[o]) { seen[o] = true; walk(o, next, seen); } });
+    return seen;
+  }
+  function highlight(id) {
+    var on = {};
+    if (id) {
+      on[id] = true;
+      walk(id, function (x) { return (byId[x] || {}).deps; }, on);
+      walk(id, function (x) { return dependents[x]; }, on);
+    }
+    document.querySelectorAll("svg.graph .node").forEach(function (g) {
+      var n = g.getAttribute("data-node");
+      g.classList.toggle("dim", !!id && !on[n]);
+      g.classList.toggle("sel", n === id);
+    });
+    document.querySelectorAll("svg.graph .edge").forEach(function (e) {
+      var hot = !!id && on[e.getAttribute("data-from")] && on[e.getAttribute("data-to")];
+      e.classList.toggle("hot", hot);
+      e.classList.toggle("dim", !!id && !hot);
+    });
+  }
+
+  // The detail panel.
+  var panel = document.getElementById("panel"), title = document.getElementById("panel-title"), body = document.getElementById("panel-body");
+  function row(dl, k, v) {
+    if (v == null || v === "" || (Array.isArray(v) && !v.length)) return;
+    dl.appendChild(el("dt", {}, k));
+    var dd = el("dd");
+    if (v instanceof Node) dd.appendChild(v); else dd.textContent = Array.isArray(v) ? v.join(", ") : v;
+    dl.appendChild(dd);
+  }
+  function links(ids) {
+    var span = el("span");
+    (ids || []).forEach(function (id, i) {
+      if (i) span.appendChild(document.createTextNode(", "));
+      var a = el("a", { "class": "link", "data-node": id }, id);
+      span.appendChild(a);
+    });
+    return ids && ids.length ? span : null;
+  }
+  function pairs(obj) {
+    return obj ? Object.keys(obj).sort().map(function (k) { return k + ": " + obj[k]; }) : null;
+  }
+  function show(id) {
+    var n = byId[id];
+    if (!n) return;
+    title.textContent = n.id;
+    body.textContent = "";
+    var dl = el("dl");
+    row(dl, "Status", n.status + (n.because ? " (" + n.because.join(", ") + " changed)" : ""));
+    row(dl, "Defined in", n.file);
+    row(dl, "Axes", pairs(n.axes));
+    row(dl, "Labels", pairs(n.labels));
+    row(dl, "Recipe", n.recipe);
+    row(dl, "Plugin", n.plugin ? n.plugin + (n.model ? " with " + n.model : "") : null);
+    row(dl, "Target", n.target);
+    row(dl, "Prompt", n.prompt);
+    row(dl, "Text", n.text);
+    row(dl, "Text fields", pairs(n.text_fields));
+    row(dl, "Reads", n.inputs);
+    row(dl, "Depends on", links(n.deps));
+    row(dl, "Used by", links(dependents[n.id]));
+    row(dl, "Hash", n.hash);
+    row(dl, "Built", n.built_at ? n.built_at + (n.built_by ? " by " + n.built_by : "") : null);
+    row(dl, "Job in flight", n.job);
+    row(dl, "Lint", n.lint_errors);
+    if (n.publication) {
+      var p = n.publication;
+      row(dl, "Publishing", p.action + " with " + p.publisher + (p.reasons ? ": " + p.reasons.join("; ") : ""));
+      row(dl, "Published", p.external_id ? p.external_id + " " + (p.published_at || "") : null);
+    }
+    body.appendChild(dl);
+
+    if (n.outputs && n.outputs.length) {
+      body.appendChild(el("h2", {}, n.status === "current" ? "Files" : "Files of its last build"));
+      var files = el("div", { "class": "files" });
+      n.outputs.forEach(function (ref) {
+        var p = previews[ref] || {};
+        var box = el("div", { "class": "media" });
+        box.appendChild(media(ref, true));
+        files.appendChild(box);
+        var cap = el("div", { "class": "muted mono" }, (p.type || "") + ", " + size(p.size || 0) + "  " + ref);
+        if (p.path) {
+          cap.appendChild(document.createTextNode("  "));
+          cap.appendChild(el("a", { href: p.path, "class": "link" }, "open from the store"));
+        }
+        files.appendChild(cap);
+      });
+      body.appendChild(files);
+    }
+
+    panel.classList.add("open");
+    panel.setAttribute("aria-hidden", "false");
+    highlight(id);
+  }
+  function hide() {
+    panel.classList.remove("open");
+    panel.setAttribute("aria-hidden", "true");
+    highlight(null);
+  }
+  document.getElementById("panel-close").addEventListener("click", hide);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-node]");
+    if (t && !t.closest("#panel .media")) { e.preventDefault(); show(t.getAttribute("data-node")); }
+  });
+})();
+</script>
+</body>
+</html>

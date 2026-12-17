@@ -75,6 +75,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newPublishCmd(),
 		newFeedCmd(),
 		newGraphCmd(),
+		newReportCmd(),
 		newPluginCmd(),
 		newFmtCmd(),
 		newSplitCmd(),
