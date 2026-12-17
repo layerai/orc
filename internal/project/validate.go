@@ -38,6 +38,8 @@ func Validate(p *Project) diag.Diags {
 	v.localTargets()
 	v.deliverables()
 	v.tests()
+	v.imports()
+	v.moves()
 
 	return v.diags
 }
@@ -556,6 +558,8 @@ func (v *validator) exists(ref spec.Ref) bool {
 		_, ok = v.p.Assets[ref.Name]
 	case spec.KindDeliverable:
 		_, ok = v.p.Deliverables[ref.Name]
+	case spec.KindTest:
+		_, ok = v.p.Tests[ref.Name]
 	}
 
 	return ok

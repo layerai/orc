@@ -16,11 +16,12 @@ func (l *Loaded) Generator() (generator.Generator, error) {
 		return nil, fmt.Errorf("plugin %s is not a generator", l.Name)
 	}
 
-	return &pluginGenerator{p: l.Plugin}, nil
+	return &pluginGenerator{p: l.Plugin, imports: l.Description.Generator != nil && l.Description.Generator.Import}, nil
 }
 
 type pluginGenerator struct {
-	p *Plugin
+	p       *Plugin
+	imports bool
 }
 
 func (pp *pluginGenerator) Submit(ctx context.Context, req generator.Request) (*generator.Submission, error) {
@@ -31,6 +32,25 @@ func (pp *pluginGenerator) Submit(ctx context.Context, req generator.Request) (*
 
 	if sub.Job == "" && len(sub.Outputs) == 0 {
 		return nil, fmt.Errorf("plugin %s: generator_submit returned neither a job nor outputs", pp.p.name)
+	}
+
+	return &sub, nil
+}
+
+// Import runs generator_import, which a generator offers when its describe
+// sets generator.import.
+func (pp *pluginGenerator) Import(ctx context.Context, req generator.ImportRequest) (*generator.Submission, error) {
+	if !pp.imports {
+		return nil, fmt.Errorf("plugin %s cannot import: its describe does not set generator.import", pp.p.name)
+	}
+
+	var sub generator.Submission
+	if err := pp.p.Call(ctx, "generator_import", req, &sub); err != nil {
+		return nil, err
+	}
+
+	if sub.Job == "" && len(sub.Outputs) == 0 {
+		return nil, fmt.Errorf("plugin %s: generator_import returned neither a job nor outputs", pp.p.name)
 	}
 
 	return &sub, nil

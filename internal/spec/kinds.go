@@ -214,6 +214,24 @@ type Test struct {
 // not a test type: lint runs them on every deliverable.
 var TestTypes = []string{"brand", "policy"}
 
+// ---- State declarations ----
+
+// Import adopts something that already exists into the state, so orc manages
+// it instead of making it again. To names an asset instance, whose ID is the
+// one the generator its route names knows it by, or a deliverable instance,
+// whose ID is what its publisher published it as.
+type Import struct {
+	To string `yaml:"to"`
+	ID string `yaml:"id"`
+}
+
+// Moved says a document was renamed: what the state records under From now
+// belongs to To. It carries over only what the rename did not change.
+type Moved struct {
+	From string `yaml:"from"`
+	To   string `yaml:"to"`
+}
+
 // ---- Field shapes ----
 
 // StringList accepts a single string or a list of strings.

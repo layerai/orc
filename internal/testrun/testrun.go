@@ -470,6 +470,10 @@ type caseInput struct {
 
 // TestHash covers a test's type, assertion and the entity it checks against.
 func TestHash(g *graph.Graph, t *project.Item[spec.Test]) (string, error) {
+	return hashTest(t, func(id string) string { return g.Nodes[id].Hash })
+}
+
+func hashTest(t *project.Item[spec.Test], hashOf func(id string) string) (string, error) {
 	input := testInput{Type: t.Spec.Type, Assert: t.Spec.Assert}
 
 	if t.Spec.Entity != "" {
@@ -477,10 +481,23 @@ func TestHash(g *graph.Graph, t *project.Item[spec.Test]) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		input.Entity = g.Nodes[ref.Address()].Hash
+		input.Entity = hashOf(ref.Address())
 	}
 
 	return digest(input), nil
+}
+
+// CaseHash is the hash a verdict of test t on output is kept under, with
+// every node's hash looked up through hashOf. Moving a document checks a
+// verdict against the hashes the nodes had under their old names.
+func CaseHash(p *project.Project, g *graph.Graph, t *project.Item[spec.Test], output string, hashOf func(id string) string) (string, error) {
+	test, err := hashTest(t, hashOf)
+	if err != nil {
+		return "", err
+	}
+	judgeName := p.Spec.Routes.Judge.Plugin
+
+	return digest(caseInput{Test: test, Output: hashOf(output), Judge: judgeName, JudgeHash: g.PluginHash(judgeName), JudgeModel: p.Spec.Routes.Judge.Model}), nil
 }
 
 func digest(v any) string {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -38,6 +39,11 @@ type Options struct {
 
 	// Generators maps a generate route's plugin name to what runs it.
 	Generators map[string]generator.Generator
+
+	// Imports maps an asset instance to the ID its generator knows it by: an
+	// Import declaration the state does not hold yet. The build imports it
+	// instead of generating it.
+	Imports map[string]string
 
 	// Progress reports what the build is doing, one line at a time.
 	Progress func(line string)
@@ -110,11 +116,16 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 	result := &Result{}
 	run := &state.Build{StartedAt: r.stamp()}
 
+	// built holds what this build made. An output made from one of them is
+	// built again even at the same hash, since the hash does not cover the
+	// files a build produced (see plan.Compute).
+	built := map[string]bool{}
+
 	for _, id := range g.Order {
 		n := g.Nodes[id]
 		entry, known := st.Nodes[id]
 
-		if known && entry.Hash == n.Hash && entry.Job == nil {
+		if known && entry.Hash == n.Hash && entry.Job == nil && !slices.ContainsFunc(n.Deps, func(dep string) bool { return built[dep] }) {
 			continue
 		}
 
@@ -131,10 +142,15 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		}
 
 		result.Built = append(result.Built, id)
+		built[id] = true
 		if err := st.Save(ctx); err != nil {
 			return result, err
 		}
-		r.opts.Progress("built " + id)
+		if importID, ok := opts.Imports[id]; ok {
+			r.opts.Progress(fmt.Sprintf("imported %s (id %s)", id, importID))
+		} else {
+			r.opts.Progress("built " + id)
+		}
 	}
 
 	result.Retired = r.retire()
@@ -231,9 +247,20 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 			return err
 		}
 
+		submit := func() (*generator.Submission, error) { return prov.Submit(ctx, req) }
+		if id, ok := r.opts.Imports[n.ID]; ok {
+			importer, ok := prov.(generator.Importer)
+			if !ok {
+				return fmt.Errorf("%s cannot import: its generator %s does not import", n.ID, n.Plugin)
+			}
+			submit = func() (*generator.Submission, error) {
+				return importer.Import(ctx, generator.ImportRequest{Request: req, ID: id})
+			}
+		}
+
 		var sub *generator.Submission
 		err = r.retry(ctx, func() (err error) {
-			sub, err = prov.Submit(ctx, req)
+			sub, err = submit()
 			return err
 		})
 		if err != nil {
@@ -610,10 +637,11 @@ func (r *runner) conform(ctx context.Context, data []byte, t *targets.Spec) (str
 
 func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 	r.st.Nodes[n.ID] = state.Entry{
-		Hash:    n.Hash,
-		Outputs: outputs,
-		Plugin:  plugin,
-		BuiltAt: r.stamp(),
+		Hash:     n.Hash,
+		Outputs:  outputs,
+		Plugin:   plugin,
+		BuiltAt:  r.stamp(),
+		Imported: r.opts.Imports[n.ID],
 	}
 }
 
@@ -637,4 +665,36 @@ func (r *runner) retire() []string {
 	sort.Strings(retired)
 
 	return retired
+}
+
+// Import imports one asset instance now, as orc state import does: its
+// generator adopts what it already made under id, and the state records the
+// outputs at the node's hash, so the node is current. The outputs and inputs
+// it is made from must be current already, since the generator gets the same
+// request a build would send.
+func Import(ctx context.Context, p *project.Project, g *graph.Graph, st *state.State, node, id string, opts Options) error {
+	opts.defaults()
+	opts.Imports = map[string]string{node: id}
+
+	n, ok := g.Nodes[node]
+	if !ok || n.Kind != graph.KindAsset {
+		return fmt.Errorf("%s is not an asset instance of the project", node)
+	}
+	if _, ok := opts.Generators[n.Plugin]; !ok {
+		return fmt.Errorf("%s is routed to %q, which is not a loaded generator: declare it under plugins and run orc init", node, n.Plugin)
+	}
+	for _, dep := range n.Deps {
+		d := g.Nodes[dep]
+		if e, ok := st.Nodes[dep]; d.Buildable() && (!ok || e.Hash != d.Hash || e.Job != nil) {
+			return fmt.Errorf("%s is made from %s, which is not built: build or import it first", node, dep)
+		}
+	}
+
+	r := &runner{p: p, g: g, st: st, opts: opts, stored: map[string]string{}, mediaTypes: map[string]string{}, conformed: map[string]string{}}
+	if err := r.buildAsset(ctx, n); err != nil {
+		_ = st.Save(ctx)
+		return fmt.Errorf("importing %s: %w", node, err)
+	}
+
+	return st.Save(ctx)
 }

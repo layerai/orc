@@ -71,6 +71,7 @@ prompt: a white yeti with two curled horns
 | `Asset` | An intermediate output, made once and reused; `recipe` names a task, never a model: the project's route for the recipe picks the plugin and the model |
 | `Deliverable` | What ships; a `matrix` expands into one output per target, locale and axis value, and `text` maps the target's text fields to copy |
 | `Test` | A model-judged assertion over deliverables: `brand`, `policy`, or a free-text `assert`, scoped by a `selector` |
+| `Import`, `Moved` | State declarations: adopt what already exists, or carry records over a rename ([Importing and moving](#importing-and-moving)) |
 
 References are typed addresses: `entity.yeti`, `copy.tagline`, `asset.key_art`,
 `feed.liveops.end_date`. Relative paths resolve from the file that holds them.
@@ -230,6 +231,63 @@ and `orc build` records its digest in `orc.lock`; a release that changes after t
 When a deliverable is built, its files are conformed to the target: PNG and JPEG images are scaled
 and center-cropped to the target's size, or cropped to its nearest aspect ratio. Other files pass
 through unchanged; reshaping video and audio is work for a generator recipe.
+
+## Importing and moving
+
+Two kinds of document change the state instead of the outputs, like Terraform's `import` and
+`moved` blocks. Neither is in any hash, and both are reviewed with the rest of the project.
+
+An `Import` adopts what already exists, so a project that started before `orc` does not make it
+again:
+
+```yaml
+version: orc/v1
+kind: Import
+name: key_art
+to: asset.key_art   # an asset, or one instance of it: asset.vo[de]
+id: img_8f2c        # what the generator the asset's route names knows it by
+---
+version: orc/v1
+kind: Import
+name: reels_ad
+to: deliverable.ua_video[meta.reels,en,reward]
+id: "120211234"     # what its publisher published it as
+```
+
+For an asset, `orc plan` lists `import` in place of `create`, and `orc build` asks the generator
+for the files of what it made (`generator_import`) instead of generating them. The state records
+them at the asset's hash, so the asset is current until what it is made from changes, like one
+`orc` built. For a deliverable, the state records the publication as out of date, so the next `orc
+publish` replaces the live one with the deliverable as `orc` builds it, instead of publishing a
+second. An import happens once: when the state holds the asset's outputs or the deliverable's
+publication, it does nothing, and the document can go.
+
+A `Moved` says a document was renamed. A node's hash covers its name, so without one a rename
+rebuilds the node and everything made from it:
+
+```yaml
+version: orc/v1
+kind: Moved
+name: cover
+from: asset.key_art
+to: asset.cover
+```
+
+Its build records, test verdicts, publications and plugin resources move to the new name. Each
+carries over as current only if the node was built from exactly what it is now, apart from the
+names; what also changed rebuilds under its new name. Entities, materials, copy, assets,
+deliverables and tests can move; moves can chain (`a` to `b`, then `b` to `c`). A feed cannot,
+since `orc.lock` pins its snapshot under its name.
+
+Every command that saves the state keeps the moves and imported publications it applied. For a
+one-off change, `orc state` does the same without a document:
+
+```sh
+orc state list                                   # outputs the state records, and where each stands
+orc state import asset.key_art img_8f2c          # import now
+orc state mv asset.key_art asset.cover           # after renaming the document
+orc state rm 'asset.vo[de]'                      # forget, without retiring anything
+```
 
 ## Feeds
 
@@ -397,6 +455,7 @@ whole model, without the outputs' content.
 | Safe zones, checked by a judge | Works, given a judge that checks them |
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Works |
+| `Import` and `Moved` declarations, `orc state` | Works |
 | `report`: HTML, CSV and JSON | Works |
 
 ## Contributing

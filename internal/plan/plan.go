@@ -10,6 +10,7 @@ import (
 
 	"github.com/layerai/orc/internal/graph"
 	"github.com/layerai/orc/internal/state"
+	"github.com/layerai/orc/internal/statedecl"
 )
 
 // Action is what a build does to a node.
@@ -30,6 +31,10 @@ const (
 
 	// Changed marks an input whose content changed since the last build.
 	Changed Action = "changed"
+
+	// Import adopts an output that already exists on its generator's service
+	// instead of building it.
+	Import Action = "import"
 )
 
 func (a Action) symbol() string {
@@ -38,6 +43,8 @@ func (a Action) symbol() string {
 		return "+"
 	case Retire:
 		return "-"
+	case Import:
+		return "<"
 	}
 
 	return "~"
@@ -57,12 +64,21 @@ type Change struct {
 
 	// Model is the model the asset's generate route names, if any.
 	Model string
+
+	// ImportID is the generator's ID of what an import adopts.
+	ImportID string
 }
 
 // Plan is everything a build would do, in dependency order.
 type Plan struct {
 	Changes   []Change
 	Unchanged int
+
+	// Moves are the document renames the state took, and Adopted the
+	// publications Import declarations adopted. Both are already applied to
+	// the state in memory; a command that saves the state keeps them.
+	Moves   []statedecl.Move
+	Adopted []statedecl.Import
 }
 
 // Counts returns how many outputs each action touches.
@@ -81,6 +97,47 @@ func (p *Plan) Counts() (create, rebuild, retire int) {
 	return create, rebuild, retire
 }
 
+// Imports returns how many outputs a build would import.
+func (p *Plan) Imports() int {
+	n := 0
+	for _, c := range p.Changes {
+		if c.Action == Import {
+			n++
+		}
+	}
+
+	return n
+}
+
+// Declare adds a workspace's state declarations to the plan: an asset with a
+// pending import is imported instead of created, and the moves and adopted
+// publications are listed.
+func (p *Plan) Declare(moves []statedecl.Move, imports []statedecl.Import) {
+	p.Moves = moves
+
+	byNode := map[string]string{}
+	for _, i := range imports {
+		switch i.Kind {
+		case graph.KindAsset:
+			byNode[i.Node] = i.ID
+		case graph.KindDeliverable:
+			p.Adopted = append(p.Adopted, i)
+		}
+	}
+
+	for i, c := range p.Changes {
+		if id, ok := byNode[c.ID]; ok && c.Action != Resume && c.Action != Retire {
+			p.Changes[i].Action, p.Changes[i].ImportID, p.Changes[i].Because = Import, id, nil
+		}
+	}
+}
+
+// Recorded reports whether the plan moved or adopted anything in the state,
+// which a command keeps even when it builds nothing.
+func (p *Plan) Recorded() bool {
+	return len(p.Moves) > 0 || len(p.Adopted) > 0
+}
+
 // Resumes returns how many in-flight jobs a build would collect.
 func (p *Plan) Resumes() int {
 	n := 0
@@ -96,7 +153,7 @@ func (p *Plan) Resumes() int {
 // Empty reports whether a build would do nothing.
 func (p *Plan) Empty() bool {
 	create, rebuild, retire := p.Counts()
-	return create+rebuild+retire+p.Resumes() == 0
+	return create+rebuild+retire+p.Resumes()+p.Imports() == 0
 }
 
 // Compute diffs the graph against the state.
@@ -104,16 +161,35 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 	p := &Plan{}
 	differs := map[string]bool{}
 
+	// building holds the outputs the build makes. An output made from one of
+	// them rebuilds even at the same hash: the hash covers what a node is
+	// made from, not the files a build of it produced, and a node built
+	// again at its hash (after orc state rm, or an import) has new ones.
+	building := map[string]bool{}
+
 	for _, id := range g.Order {
 		n := g.Nodes[id]
 		entry, known := st.Nodes[id]
 
 		if known && entry.Hash == n.Hash && entry.Job != nil {
 			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID, Model: n.Model})
+			building[id] = true
 			continue
 		}
 
 		if known && entry.Hash == n.Hash {
+			var because []string
+			for _, dep := range n.Deps {
+				if building[dep] {
+					because = append(because, dep)
+				}
+			}
+			if len(because) > 0 {
+				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Rebuild, Because: because, Model: n.Model})
+				building[id] = true
+				continue
+			}
+
 			if n.Buildable() {
 				p.Unchanged++
 			}
@@ -129,11 +205,12 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 			continue
 		}
 
+		building[id] = true
 		change := Change{ID: id, Kind: n.Kind, Action: Create, Model: n.Model}
 		if known {
 			change.Action = Rebuild
 			for _, dep := range n.Deps {
-				if differs[dep] {
+				if differs[dep] || building[dep] {
 					change.Because = append(change.Because, dep)
 				}
 			}
@@ -172,6 +249,23 @@ func (p *Plan) Render(w io.Writer) {
 	for _, c := range p.Changes {
 		width = max(width, len(c.ID))
 	}
+	for _, m := range p.Moves {
+		width = max(width, len(m.From))
+	}
+	for _, a := range p.Adopted {
+		width = max(width, len(a.Node))
+	}
+
+	for _, m := range p.Moves {
+		line := fmt.Sprintf("moved to %s (%s)", m.To, records(m.Records))
+		if len(m.Stale) > 0 {
+			line += fmt.Sprintf(", %s no longer the same", summarize(m.Stale))
+		}
+		fmt.Fprintf(w, "  > %-*s  %s\n", width, m.From, line)
+	}
+	for _, a := range p.Adopted {
+		fmt.Fprintf(w, "  < %-*s  import publication %s from %s (orc publish replaces it)\n", width, a.Node, a.ID, a.Publisher)
+	}
 
 	for _, c := range p.Changes {
 		line := describe(c)
@@ -181,7 +275,7 @@ func (p *Plan) Render(w io.Writer) {
 		fmt.Fprintf(w, "  %s %-*s  %s\n", c.Action.symbol(), width, c.ID, line)
 	}
 
-	if len(p.Changes) > 0 {
+	if len(p.Changes) > 0 || p.Recorded() {
 		fmt.Fprintln(w)
 	}
 
@@ -191,12 +285,23 @@ func (p *Plan) Render(w io.Writer) {
 	}
 
 	create, rebuild, retire := p.Counts()
-	resume := ""
+	resume, imports := "", ""
 	if n := p.Resumes(); n > 0 {
 		resume = fmt.Sprintf("%d to resume, ", n)
 	}
+	if n := p.Imports(); n > 0 {
+		imports = fmt.Sprintf("%d to import, ", n)
+	}
 
-	fmt.Fprintf(w, "Plan: %d to create, %d to rebuild, %s%d to retire, %d unchanged.\n", create, rebuild, resume, retire, p.Unchanged)
+	fmt.Fprintf(w, "Plan: %s%d to create, %d to rebuild, %s%d to retire, %d unchanged.\n", imports, create, rebuild, resume, retire, p.Unchanged)
+}
+
+func records(n int) string {
+	if n == 1 {
+		return "1 record"
+	}
+
+	return fmt.Sprintf("%d records", n)
 }
 
 func describe(c Change) string {
@@ -212,6 +317,8 @@ func describe(c Change) string {
 		return "retire (no longer in the project)"
 	case Resume:
 		return "resume (job " + c.Job + " in flight)"
+	case Import:
+		return "import " + c.ImportID
 	}
 
 	return "create"

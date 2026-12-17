@@ -41,6 +41,11 @@ type Project struct {
 	Deliverables map[string]*Item[spec.Deliverable]
 	Tests        map[string]*Item[spec.Test]
 
+	// Imports and Moves are state declarations: what to adopt into the
+	// state, and what the state records under an old name.
+	Imports map[string]*Item[spec.Import]
+	Moves   map[string]*Item[spec.Moved]
+
 	// LocalTargets are the target specs the project's own files hold. They
 	// add to the pinned release and override its specs with the same ID.
 	LocalTargets []*targets.Spec
@@ -75,6 +80,8 @@ func Assemble(root string, docs []*spec.Document) (*Project, diag.Diags) {
 		Assets:       map[string]*Item[spec.Asset]{},
 		Deliverables: map[string]*Item[spec.Deliverable]{},
 		Tests:        map[string]*Item[spec.Test]{},
+		Imports:      map[string]*Item[spec.Import]{},
+		Moves:        map[string]*Item[spec.Moved]{},
 	}
 
 	seen := map[string]*spec.Document{}
@@ -107,6 +114,10 @@ func Assemble(root string, docs []*spec.Document) (*Project, diag.Diags) {
 			p.Deliverables[doc.Name] = &Item[spec.Deliverable]{doc, body}
 		case *spec.Test:
 			p.Tests[doc.Name] = &Item[spec.Test]{doc, body}
+		case *spec.Import:
+			p.Imports[doc.Name] = &Item[spec.Import]{doc, body}
+		case *spec.Moved:
+			p.Moves[doc.Name] = &Item[spec.Moved]{doc, body}
 		}
 	}
 

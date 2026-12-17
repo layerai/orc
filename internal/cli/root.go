@@ -81,6 +81,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newFmtCmd(),
 		newSplitCmd(),
 		newMergeCmd(),
+		newStateCmd(),
 	)
 
 	return root

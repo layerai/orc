@@ -14,6 +14,21 @@ type Generator interface {
 	Cancel(job string) error
 }
 
+// Importer is a Generator that can adopt what it already made on its service:
+// an image a team generated before it used orc, say. Import gets the request
+// the asset would be generated with and the service's ID for the thing, and
+// answers like Submit: the outputs at once, or a job orc polls with Poll.
+// Report the ID as the asset's Resource to have orc pass it back later.
+type Importer interface {
+	Import(req ImportRequest) (*Submission, error)
+}
+
+// ImportRequest is a Request with the ID of what to import.
+type ImportRequest struct {
+	Request
+	ID string `json:"id"`
+}
+
 // Request asks for one asset instance. Model is the model the project's
 // route for the recipe names, if any; orc treats it as opaque.
 type Request struct {
@@ -164,6 +179,22 @@ func generatorSubmit() int32 {
 		}
 
 		return p.Submit(req)
+	})
+}
+
+//go:wasmexport generator_import
+func generatorImport() int32 {
+	return handle(func(req ImportRequest) (*Submission, error) {
+		g, err := registeredGenerator()
+		if err != nil {
+			return nil, err
+		}
+		importer, ok := g.(Importer)
+		if !ok {
+			return nil, Errorf(CodeNotFound, "the plugin's generator cannot import")
+		}
+
+		return importer.Import(req)
 	})
 }
 

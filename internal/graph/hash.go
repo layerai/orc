@@ -53,16 +53,25 @@ func (b *builder) hash() error {
 			}
 		}
 
-		data, err := json.Marshal(input)
+		sum, err := digest(input)
 		if err != nil {
 			return fmt.Errorf("%s: %w", id, err)
 		}
-
-		sum := sha256.Sum256(data)
-		n.Hash = "sha256:" + hex.EncodeToString(sum[:])
+		n.Hash, n.hashed = sum, input
 	}
 
 	return nil
+}
+
+func digest(input hashInput) (string, error) {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return "", err
+	}
+
+	sum := sha256.Sum256(data)
+
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 func (b *builder) rel(path string) string {

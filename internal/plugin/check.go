@@ -54,6 +54,26 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		}
 	}
 
+	// Imports: an imported asset's generator must import.
+	for _, name := range project.Sorted(p.Imports) {
+		im := p.Imports[name]
+
+		address, _ := project.SplitInstance(im.Spec.To)
+		ref, err := spec.ParseRef(address, "")
+		if err != nil || ref.Kind != spec.KindAsset {
+			continue
+		}
+		a, ok := p.Assets[ref.Name]
+		if !ok {
+			continue
+		}
+
+		route, _, _ := routes.Match(p.Spec.Routes.Generate, a.Spec.Recipe)
+		if d, ok := plugins[route.Plugin]; ok && (d.Generator == nil || !d.Generator.Import) {
+			diags.Errorf(im.Doc.Pos.File, im.Doc.Pos.Line, "%s: %s is built by %s, which cannot import (its describe does not set generator.import)", im.Doc.Address(), im.Spec.To, route.Plugin)
+		}
+	}
+
 	// Deliverables: the publisher must ship to the target.
 	for _, name := range project.Sorted(p.Deliverables) {
 		d := p.Deliverables[name]

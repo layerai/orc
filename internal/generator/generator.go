@@ -111,6 +111,21 @@ type Status struct {
 	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
+// ImportRequest asks a generator for the outputs of something it already
+// made, ID, to adopt as an asset instance instead of generating it. It carries
+// the whole request the asset would be generated with, so the generator can
+// check the two fit. The JSON form is what generator_import receives.
+type ImportRequest struct {
+	Request
+	ID string `json:"id"`
+}
+
+// Importer is a generator that can import. Import answers like Submit: the
+// outputs at once, or a job to poll with Poll.
+type Importer interface {
+	Import(ctx context.Context, req ImportRequest) (*Submission, error)
+}
+
 // Generator generates assets.
 type Generator interface {
 	Submit(ctx context.Context, req Request) (*Submission, error)
