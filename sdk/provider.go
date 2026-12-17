@@ -1,5 +1,7 @@
 package sdk
 
+import "encoding/json"
+
 // Provider generates assets. Submit starts a generation; when it finishes at
 // once, it returns outputs instead of a job. Otherwise orc records the job
 // and calls Poll until the job is done, resuming it in a later build if the
@@ -41,7 +43,12 @@ type Input struct {
 	Prompt     string   `json:"prompt,omitempty"`
 	Palette    []string `json:"palette,omitempty"`
 
+	// Text is a copy's text, or a feed value that is a string.
 	Text string `json:"text,omitempty"`
+
+	// Data is a feed input's JSON: the whole snapshot, or the value a
+	// reference into the feed selects, such as feed.trends#8a1f.
+	Data json.RawMessage `json:"data,omitempty"`
 
 	// Resource is what this plugin made of the input before, when it
 	// reported one.

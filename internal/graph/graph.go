@@ -3,7 +3,11 @@
 //
 // Inputs (entities, materials, copy per locale, feeds, targets) are leaves. A
 // target's hash covers the fields of its spec that change a conformed file,
-// so a new spec release rebuilds only the deliverables it changes.
+// so a new spec release rebuilds only the deliverables it changes. A feed's
+// hash covers its pinned snapshot; a reference into a feed, such as
+// feed.liveops.end_date, is a node of its own whose hash covers only the
+// value it selects, so a new snapshot rebuilds only what reads a value that
+// changed.
 // Assets expand into one node per value of their per axis; deliverables into
 // one node per matrix cell. A node's hash covers its own fields, the files it
 // reads, the plugin that builds it, and the hashes of its dependencies, so a
@@ -11,12 +15,15 @@
 package graph
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/routes"
@@ -67,8 +74,14 @@ type Node struct {
 	// fill them in its locale.
 	TextFields map[string]string
 
+	// ExpiresWith is the feed value a deliverable expires with, and
+	// ExpiresAt the moment it marks. Neither is in the hash.
+	ExpiresWith string
+	ExpiresAt   time.Time
+
 	own   any
 	files []string
+	data  json.RawMessage
 }
 
 // Files returns the local files an input node reads.
@@ -80,6 +93,12 @@ func (n *Node) Files() []string {
 // *spec.Material or *spec.Feed.
 func (n *Node) Spec() any {
 	return n.own
+}
+
+// Data returns the JSON a feed node holds: the whole snapshot, or the value
+// a reference into it selects.
+func (n *Node) Data() json.RawMessage {
+	return n.data
 }
 
 // Text returns a copy node's text.
@@ -110,7 +129,7 @@ type Graph struct {
 // Build expands and hashes a validated project. Every target a deliverable
 // ships to must have a spec in set.
 func Build(p *project.Project, set *targets.Set, l *lock.Lock) (*Graph, diag.Diags) {
-	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set, plugins: pluginHashes(p, l)}}
+	b := &builder{p: p, g: &Graph{Root: p.Root, Nodes: map[string]*Node{}, Targets: set, plugins: pluginHashes(p, l)}, feeds: l.Feeds}
 
 	b.inputs()
 	b.assets()
@@ -132,6 +151,7 @@ func Build(p *project.Project, set *targets.Set, l *lock.Lock) (*Graph, diag.Dia
 type builder struct {
 	p     *project.Project
 	g     *Graph
+	feeds map[string]lock.Feed
 	diags diag.Diags
 }
 
@@ -200,10 +220,52 @@ func (b *builder) inputs() {
 	for _, name := range project.Sorted(b.p.Feeds) {
 		f := b.p.Feeds[name]
 
-		// Until feed plugins resolve snapshots, a feed's hash covers its
-		// declaration only.
-		b.add(&Node{ID: f.Doc.Address(), Kind: KindFeed, Name: name, Pos: f.Doc.Pos, Labels: f.Doc.Labels, own: f.Spec})
+		// A feed's hash covers its snapshot: the data builds read, not how
+		// the feed is declared.
+		n := &Node{ID: f.Doc.Address(), Kind: KindFeed, Name: name, Pos: f.Doc.Pos, Labels: f.Doc.Labels, own: f.Spec}
+		if snap, ok := b.feeds[name]; ok {
+			n.own, n.data = snap.Hash, snap.Data
+		} else {
+			b.diags.Errorf(f.Doc.Pos.File, f.Doc.Pos.Line, "feed.%s has no snapshot in %s: run orc feed update %s", name, lock.FileName, name)
+		}
+		b.add(n)
 	}
+}
+
+// feedValue returns the node for a reference into a feed, adding it the
+// first time: feed.liveops.end_date, feed.trends#8a1f. A reference to the
+// whole feed is the feed's own node.
+func (b *builder) feedValue(ref spec.Ref, pos spec.Pos) (string, bool) {
+	if len(ref.Path) == 0 && ref.Item == "" {
+		return ref.Address(), true
+	}
+
+	id := ref.Address()
+	if len(ref.Path) > 0 {
+		id += "." + strings.Join(ref.Path, ".")
+	}
+	if ref.Item != "" {
+		id += "#" + ref.Item
+	}
+	if _, ok := b.g.Nodes[id]; ok {
+		return id, true
+	}
+
+	snap, ok := b.feeds[ref.Name]
+	if !ok {
+		return "", false
+	}
+
+	value, err := feed.Select(snap.Data, ref.Path, ref.Item)
+	if err != nil {
+		b.diags.Errorf(pos.File, pos.Line, "%s: %v", ref.Raw, err)
+		return "", false
+	}
+
+	f := b.p.Feeds[ref.Name]
+	b.add(&Node{ID: id, Kind: KindFeed, Name: ref.Name, Pos: f.Doc.Pos, Labels: f.Doc.Labels, own: value, data: value})
+
+	return id, true
 }
 
 func (b *builder) targetNode(target string) string {
@@ -276,7 +338,7 @@ func (b *builder) assetDeps(n *Node, a *spec.Asset) {
 	}
 
 	for _, raw := range a.From {
-		n.Deps = append(n.Deps, b.sourceDeps(raw, n.Axes)...)
+		n.Deps = append(n.Deps, b.sourceDeps(raw, n.Axes, n.Pos)...)
 	}
 
 	if a.Text != "" {
@@ -288,17 +350,53 @@ func (b *builder) assetDeps(n *Node, a *spec.Asset) {
 
 // sourceDeps resolves a from entry: an asset (matched on shared axes), a
 // material or a feed.
-func (b *builder) sourceDeps(raw string, axes map[string]string) []string {
+func (b *builder) sourceDeps(raw string, axes map[string]string, pos spec.Pos) []string {
 	ref, err := spec.ParseRef(raw, spec.KindAsset)
 	if err != nil {
 		return nil
 	}
 
-	if ref.Kind == spec.KindAsset {
+	switch ref.Kind {
+	case spec.KindAsset:
 		return b.assetInstances(ref.Name, axes)
+	case spec.KindFeed:
+		if id, ok := b.feedValue(ref, pos); ok {
+			return []string{id}
+		}
+		return nil
 	}
 
 	return []string{ref.Address()}
+}
+
+// expiry reads the moment a deliverable expires from the feed value its
+// expires_with names. It is not a dependency: a new end date changes when
+// the deliverable comes down, not what it is.
+func (b *builder) expiry(pos spec.Pos, raw string) (string, time.Time) {
+	if raw == "" {
+		return "", time.Time{}
+	}
+
+	ref, err := spec.ParseRef(raw, "")
+	if err != nil || ref.Kind != spec.KindFeed {
+		return "", time.Time{}
+	}
+	snap, ok := b.feeds[ref.Name]
+	if !ok {
+		return "", time.Time{}
+	}
+
+	var at time.Time
+	value, err := feed.Select(snap.Data, ref.Path, ref.Item)
+	if err == nil {
+		at, err = feed.Time(value)
+	}
+	if err != nil {
+		b.diags.Errorf(pos.File, pos.Line, "expires_with %s: %v", raw, err)
+		return "", time.Time{}
+	}
+
+	return raw, at
 }
 
 // assetInstances returns the instances of an asset that a node with the given
@@ -360,6 +458,7 @@ func (b *builder) deliverables() {
 	for _, name := range project.Sorted(b.p.Deliverables) {
 		d := b.p.Deliverables[name]
 		axisNames, cells := b.cells(d.Spec)
+		expiresWith, expiresAt := b.expiry(d.Doc.Pos, d.Spec.ExpiresWith)
 
 		for _, axes := range cells {
 			values := make([]string, len(axisNames))
@@ -381,8 +480,9 @@ func (b *builder) deliverables() {
 			}
 
 			for _, raw := range d.Spec.From {
-				n.Deps = append(n.Deps, b.sourceDeps(raw, axes)...)
+				n.Deps = append(n.Deps, b.sourceDeps(raw, axes, n.Pos)...)
 			}
+			n.ExpiresWith, n.ExpiresAt = expiresWith, expiresAt
 
 			// Text ships only in fields the target takes, so a cell's hash
 			// covers only those.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/engine"
+	"github.com/layerai/orc/internal/feed"
 )
 
 // Version is set at release time with -ldflags. A binary installed with go
@@ -72,6 +73,7 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newLintCmd(),
 		newTestCmd(),
 		newPublishCmd(),
+		newFeedCmd(),
 		newGraphCmd(),
 		newPluginCmd(),
 		newFmtCmd(),
@@ -91,18 +93,10 @@ func projectDir(args []string) string {
 	return "."
 }
 
-// open loads, validates and expands a project, printing diagnostics.
+// open loads, validates and expands a project, printing diagnostics. It
+// fetches only the feeds with no snapshot pinned, and pins them.
 func open(cmd *cobra.Command, dir string) (*engine.Workspace, error) {
-	w, diags := engine.Open(cmd.Context(), dir, engine.Options{})
-	printDiags(cmd.ErrOrStderr(), diags)
-
-	if w == nil {
-		return nil, errFailed
-	}
-
-	w.Backend = projectBackend(cmd, w.Project, w.Lock, w.State)
-
-	return w, nil
+	return openFeeds(cmd, dir, feed.Missing, true, cmd.ErrOrStderr(), true)
 }
 
 func printDiags(w io.Writer, diags diag.Diags) {

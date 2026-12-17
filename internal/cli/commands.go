@@ -14,6 +14,7 @@ import (
 	"github.com/layerai/orc/internal/backend"
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/plan"
@@ -145,7 +146,7 @@ func newPlanCmd() *cobra.Command {
 		Short: "Show what a build would create, rebuild and retire",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			w, err := open(cmd, projectDir(args))
+			w, err := openFeeds(cmd, projectDir(args), feed.Policies, false, cmd.OutOrStdout(), false)
 			if err != nil {
 				return err
 			}
@@ -170,7 +171,7 @@ func newBuildCmd() *cobra.Command {
 			dir := projectDir(args)
 			out := cmd.OutOrStdout()
 
-			w, err := open(cmd, dir)
+			w, err := openFeeds(cmd, dir, feed.Policies, false, out, false)
 			if err != nil {
 				return err
 			}
@@ -179,12 +180,16 @@ func newBuildCmd() *cobra.Command {
 			pl := plan.Compute(g, st)
 			pl.Render(out)
 			if pl.Empty() {
-				return nil
+				// A new snapshot nothing reads yet is still the one to pin.
+				return pinFeeds(w)
 			}
 
 			if !yes && !confirm(cmd, "Build these outputs?") {
 				fmt.Fprintln(out, "Build canceled.")
 				return nil
+			}
+			if err := pinFeeds(w); err != nil {
+				return err
 			}
 
 			store := w.Backend

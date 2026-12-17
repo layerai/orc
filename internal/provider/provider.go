@@ -9,6 +9,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/layerai/orc/internal/resource"
 )
@@ -49,8 +50,12 @@ type Input struct {
 	Prompt     string   `json:"prompt,omitempty"`
 	Palette    []string `json:"palette,omitempty"`
 
-	// Text is a copy node's text.
+	// Text is a copy node's text, or a feed value that is a string.
 	Text string `json:"text,omitempty"`
+
+	// Data is a feed input's JSON: the whole snapshot, or the value a
+	// reference into the feed selects, such as feed.trends#8a1f.
+	Data json.RawMessage `json:"data,omitempty"`
 
 	// Resource is what this plugin made of the input before, such as an
 	// entity's reference set, when it reported one.

@@ -114,8 +114,9 @@ ratios, size), so a new text limit reruns lint without rebuilding anything.
 A project keeps two records, in two places:
 
 - **`orc.lock`**, in the repo: the plugins the project uses, with their checksums and the
-  permissions you approved, and the release of target specs it builds against. It changes when
-  the project's dependencies change, and is reviewed like any other change.
+  permissions you approved, the release of target specs it builds against, and the snapshot of
+  every feed it reads. It changes when the project's dependencies change, and is reviewed like
+  any other change.
 - **The state**, in a state store: every node's hash, the outputs it produced, the provider jobs
   in flight and the verdict of every test case. It changes on every build.
 
@@ -230,6 +231,40 @@ When a deliverable is built, its files are conformed to the target: PNG and JPEG
 and center-cropped to the target's size, or cropped to its nearest aspect ratio. Other files pass
 through unchanged; reshaping video and audio is work for a provider recipe.
 
+## Feeds
+
+A `Feed` is a source that changes on its own, such as a live-ops calendar or a list of trends.
+Builds never read the source: they read the snapshot of it pinned in `orc.lock`, so every machine
+builds from the same data, and a new snapshot shows up in review as a diff of the lock.
+
+```yaml
+version: orc/v1
+kind: Feed
+name: liveops
+source: https://cms.frostfall.example/events/winter.json
+use: facts
+on_change: follow
+```
+
+orc fetches `http(s)://` and `file://` sources itself, as JSON; a plugin named in `routes.feeds`
+resolves any other scheme. The first command that needs a feed pins its first snapshot, and
+`on_change` decides when a newer one replaces it:
+
+- `pin`: only when you run `orc feed update`;
+- `propose`: `plan`, `build` and `publish` say a newer snapshot is waiting, and keep the pinned
+  one until `orc feed update`;
+- `follow`: `plan`, `build` and `publish` take it.
+
+A feed that cannot be read keeps its snapshot, with a warning. References read into a snapshot:
+`feed.liveops.end_date` is a value, and `feed.trends#8a1f` is the item whose `id` is `8a1f`. An
+asset `from` a reference rebuilds only when the value it reads changes, not when anything else in
+the feed does.
+
+A deliverable's `expires_with` names a date (`2027-01-06`, which lasts to the end of that day in
+UTC) or an RFC 3339 time. Once it has passed, `orc publish` retires the deliverable and does not
+publish it again. The date is not in the deliverable's hash: moving it changes when it comes down,
+not what it is.
+
 ## Lint and tests
 
 `orc lint` checks every deliverable against its target's spec, with no plugin:
@@ -285,12 +320,12 @@ deliverables whose label or axis matches.
 | Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
 | `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
 | Backend plugins, with the local store as their cache | Works |
-| Feeds, results and targets plugins | Planned |
+| Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
+| Feed, results and targets plugins | Planned |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |
 | Safe zones, checked by a judge | Works, given a judge that checks them |
-| Feed snapshots and change policies | Planned |
 | Modules | Planned |
 | `fmt`, `split`, `merge` | Works |
 

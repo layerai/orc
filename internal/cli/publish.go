@@ -3,10 +3,12 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/layerai/orc/internal/backend"
+	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
 	"github.com/layerai/orc/internal/publisher"
@@ -31,13 +33,16 @@ func newPublishCmd() *cobra.Command {
 				return err
 			}
 
-			w, err := open(cmd, dir)
+			// Publishing reads the newest snapshot a follow feed has, so a
+			// deliverable comes down when its feed says it ended; a change
+			// that rebuilds anything waits for orc build.
+			w, err := openFeeds(cmd, dir, feed.Policies, true, out, true)
 			if err != nil {
 				return err
 			}
 			p := w.Project
 
-			plan, err := publish.Compute(cmd.Context(), p, w.Graph, w.State, w.Backend, selector)
+			plan, err := publish.Compute(cmd.Context(), p, w.Graph, w.State, w.Backend, selector, time.Now())
 			if err != nil {
 				return err
 			}
@@ -135,15 +140,25 @@ func renderPublishPlan(w interface{ Write([]byte) (int, error) }, plan *publish.
 		case publish.Resume:
 			fmt.Fprintf(w, "  ~ %-*s  resume publishing with %s (job %s)\n", width, it.Node, it.Publisher, it.Record.Job.ID)
 		case publish.Retire:
-			fmt.Fprintf(w, "  - %-*s  retire from %s (no longer in the project)\n", width, it.Node, it.Publisher)
+			why := "no longer in the project"
+			if len(it.Reasons) > 0 {
+				why = strings.Join(it.Reasons, "; ")
+			}
+			fmt.Fprintf(w, "  - %-*s  retire from %s (%s)\n", width, it.Node, it.Publisher, why)
+		case publish.Expired:
+			fmt.Fprintf(w, "  x %-*s  not published: %s\n", width, it.Node, strings.Join(it.Reasons, "; "))
 		case publish.Blocked:
 			fmt.Fprintf(w, "  ! %-*s  not ready: %s\n", width, it.Node, strings.Join(it.Reasons, "; "))
 		}
 	}
 
 	c := plan.Counts()
-	fmt.Fprintf(w, "\nPublish: %d to publish, %d to update, %d to retire, %d not ready, %d up to date.\n",
+	fmt.Fprintf(w, "\nPublish: %d to publish, %d to update, %d to retire, %d not ready, %d up to date",
 		c[publish.Publish], c[publish.Update]+c[publish.Resume], c[publish.Retire], c[publish.Blocked], c[publish.Current])
+	if c[publish.Expired] > 0 {
+		fmt.Fprintf(w, ", %d expired", c[publish.Expired])
+	}
+	fmt.Fprintln(w, ".")
 }
 
 // blockedErr fails the command when anything was held back, so a pipeline
