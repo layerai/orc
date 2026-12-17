@@ -71,7 +71,8 @@ type Permissions struct {
 }
 
 // Credential is a secret a plugin names but never sees: the host adds it to
-// requests as a header.
+// requests as a header, or as a query parameter for a service that takes its
+// key in the URL.
 type Credential struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
@@ -81,6 +82,21 @@ type Credential struct {
 
 	// Prefix goes before the secret in the header value.
 	Prefix string `json:"prefix,omitempty"`
+
+	// Query, when set, names the URL query parameter that carries the secret,
+	// in place of a header.
+	Query string `json:"query,omitempty"`
+}
+
+// Carrier says how the host sends the secret, for the user approving it.
+func (c Credential) Carrier() string {
+	if c.Query != "" {
+		return "the query parameter " + c.Query
+	}
+
+	header, _ := c.HeaderValue("")
+
+	return "the " + header + " header"
 }
 
 // HeaderValue returns the header name and value that carry the secret.
@@ -94,6 +110,7 @@ func (c Credential) HeaderValue(secret string) (string, string) {
 
 var (
 	credentialName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	queryParameter = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 	hostPattern    = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 )
 
@@ -131,6 +148,12 @@ func (d *Description) Check() error {
 		}
 		if seen[c.Name] {
 			problems = append(problems, fmt.Sprintf("credential %q is declared twice", c.Name))
+		}
+		if c.Query != "" && (c.Header != "" || c.Prefix != "") {
+			problems = append(problems, fmt.Sprintf("credential %q sets both a query parameter and a header", c.Name))
+		}
+		if c.Query != "" && !queryParameter.MatchString(c.Query) {
+			problems = append(problems, fmt.Sprintf("credential %q: query parameter %q must be letters, digits, _, . and -", c.Name, c.Query))
 		}
 		seen[c.Name] = true
 	}

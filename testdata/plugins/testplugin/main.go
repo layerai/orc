@@ -44,7 +44,10 @@ func describe() int32 {
 		"generator": map[string]any{"recipes": []string{"image.*", "test.*"}},
 		"permissions": map[string]any{
 			"hosts":       []string{"127.0.0.1"},
-			"credentials": []map[string]string{{"name": "test", "description": "A token for the test server"}},
+			"credentials": []map[string]string{
+				{"name": "test", "description": "A token for the test server"},
+				{"name": "key", "description": "A key the test server takes in the URL", "query": "key"},
+			},
 		},
 	})
 }

@@ -30,7 +30,7 @@ type httpRequest struct {
 	Body    []byte `json:"body,omitempty"`
 	BodyRef string `json:"body_ref,omitempty"`
 
-	// Credential names an approved credential the host adds as a header.
+	// Credential names an approved credential the host adds to the request.
 	Credential string `json:"credential,omitempty"`
 }
 
@@ -234,8 +234,12 @@ func (h *hostFunctions) do(ctx context.Context, method, rawURL string, headers m
 		req.ContentLength = sized.size
 	}
 
+	// A secret sent in the URL must not come back to the plugin in an
+	// error, which quotes the URL.
+	var inURL string
 	if credential != "" {
-		if herr := h.addCredential(req, credential); herr != nil {
+		var herr *Error
+		if inURL, herr = h.addCredential(req, credential); herr != nil {
 			return nil, herr
 		}
 	}
@@ -246,34 +250,44 @@ func (h *hostFunctions) do(ctx context.Context, method, rawURL string, headers m
 		if errors.As(err, &forbidden) {
 			return nil, forbidden
 		}
-		return nil, &Error{Code: CodeUnavailable, Message: err.Error(), Retryable: true}
+		return nil, &Error{Code: CodeUnavailable, Message: redact(err.Error(), inURL), Retryable: true}
 	}
 
 	return resp, nil
 }
 
-func (h *hostFunctions) addCredential(req *http.Request, name string) *Error {
+// addCredential adds the named credential to a request, as its header or
+// query parameter. It returns the secret when it went in the URL.
+func (h *hostFunctions) addCredential(req *http.Request, name string) (string, *Error) {
 	credential, ok := h.permissions.Credential(name)
 	if !ok {
-		return &Error{Code: CodeForbidden, Message: fmt.Sprintf("credential %q is not among the credentials this plugin was approved for", name)}
+		return "", &Error{Code: CodeForbidden, Message: fmt.Sprintf("credential %q is not among the credentials this plugin was approved for", name)}
 	}
 
 	if h.host.Credentials == nil {
-		return &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not available", name)}
+		return "", &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not available", name)}
 	}
 
 	secret, found, err := h.host.Credentials.Lookup(name)
 	if err != nil {
-		return &Error{Code: CodeInternal, Message: err.Error()}
+		return "", &Error{Code: CodeInternal, Message: err.Error()}
 	}
 	if !found {
-		return &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not set: %s", name, h.host.Credentials.Hint(name))}
+		return "", &Error{Code: CodeUnauthorized, Message: fmt.Sprintf("credential %q is not set: %s", name, h.host.Credentials.Hint(name))}
+	}
+
+	if credential.Query != "" {
+		query := req.URL.Query()
+		query.Set(credential.Query, secret)
+		req.URL.RawQuery = query.Encode()
+
+		return secret, nil
 	}
 
 	header, value := credential.HeaderValue(secret)
 	req.Header.Set(header, value)
 
-	return nil
+	return "", nil
 }
 
 // client returns the host's HTTP client with a redirect policy that keeps
@@ -317,6 +331,20 @@ func statusError(status int) *Error {
 	}
 
 	return e
+}
+
+// redact removes a secret from a message, as it appears raw or escaped in a
+// URL.
+func redact(message, secret string) string {
+	if secret == "" {
+		return message
+	}
+
+	for _, form := range []string{url.QueryEscape(secret), url.PathEscape(secret), secret} {
+		message = strings.ReplaceAll(message, form, "REDACTED")
+	}
+
+	return message
 }
 
 func flatten(header http.Header) map[string]string {

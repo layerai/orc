@@ -109,7 +109,7 @@ func describeRequest(w io.Writer, name string, d *plugin.Description, previous *
 		fmt.Fprintln(w, "  reach no hosts")
 	}
 	for _, c := range d.Permissions.Credentials {
-		fmt.Fprintf(w, "  use credential %s: %s (sent by orc as a header; the plugin never sees it)\n", c.Name, c.Description)
+		fmt.Fprintf(w, "  use credential %s: %s (sent by orc as %s; the plugin never sees it)\n", c.Name, c.Description, c.Carrier())
 	}
 }
 

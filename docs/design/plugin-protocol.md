@@ -301,7 +301,7 @@ every later call. A file `storage_has` leaves out loses its ID, and the next bui
 
 `orc` makes these requests itself, under the same rules as `orc_http`: the host must be among the
 plugin's approved hosts, redirects too, and `credential`, when set, names an approved credential
-`orc` adds as a header. `method` defaults to `PUT`. The upload is sent with its exact
+`orc` adds as its header or query parameter. `method` defaults to `PUT`. The upload is sent with its exact
 `Content-Length`, and any 2xx answer is success. `orc` hashes every download and refuses one whose
 bytes are not the ref it asked for, so a plugin cannot swap an output.
 
@@ -363,12 +363,16 @@ output, an asset made for a deliverable: each is a resource.
 
 | Function | What it does |
 | --- | --- |
-| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
+| `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header or query parameter; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. Responses are capped (default 8 MB) and returned inline. |
 | `orc_store_fetch` | Downloads a URL straight into the storage and returns its ref. Same host and credential rules as `orc_http`. |
 | `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
 
 A credential's `header` and `prefix` say how `orc` sends it; without them it goes as
-`Authorization: Bearer <secret>`. Credentials resolve from the environment (`ORC_CREDENTIAL_LAYER`
+`Authorization: Bearer <secret>`. A service that takes its key in the URL gets a credential with
+`query`, the parameter's name, such as `{ "name": "sensortower", "query": "auth_token" }`: `orc`
+sets that parameter on each request that names the credential, replacing any value the plugin put
+there, and removes the secret from any error it returns. `query` and `header` cannot both be set,
+and changing how a credential is sent needs approving again. Credentials resolve from the environment (`ORC_CREDENTIAL_LAYER`
 for a credential named `layer`) or from `~/.config/orc/credentials.yaml`:
 
 ```yaml

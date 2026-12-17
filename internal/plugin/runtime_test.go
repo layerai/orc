@@ -41,7 +41,7 @@ func (s staticCredentials) Hint(name string) string {
 
 var approved = plugin.Permissions{
 	Hosts:       []string{"127.0.0.1"},
-	Credentials: []plugin.Credential{{Name: "test"}},
+	Credentials: []plugin.Credential{{Name: "test"}, {Name: "key", Query: "key"}},
 }
 
 func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials, timeout time.Duration) *fixture {
@@ -50,6 +50,9 @@ func newFixture(t *testing.T, perms plugin.Permissions, creds staticCredentials,
 	mux := http.NewServeMux()
 	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "auth=%s", r.Header.Get("Authorization"))
+	})
+	mux.HandleFunc("/query", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s auth=%s", r.URL.RawQuery, r.Header.Get("Authorization"))
 	})
 	mux.HandleFunc("/media", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -123,7 +126,7 @@ func TestDescribe(t *testing.T) {
 	if d.Name != "testplugin" || d.Protocol != plugin.ProtocolVersion || d.Generator.Recipes[0] != "image.*" {
 		t.Errorf("describe = %+v", d)
 	}
-	if !d.Permissions.HostAllowed("127.0.0.1") || d.Permissions.Credentials[0].Name != "test" {
+	if !d.Permissions.HostAllowed("127.0.0.1") || d.Permissions.Credentials[0].Name != "test" || d.Permissions.Credentials[1].Query != "key" {
 		t.Errorf("permissions = %+v", d.Permissions)
 	}
 }
@@ -156,6 +159,55 @@ func TestHTTPAddsCredentialThePluginNeverSees(t *testing.T) {
 	var config struct{ Found bool }
 	if err := f.plugin.Call(context.Background(), "config", "test", &config); err != nil || config.Found {
 		t.Errorf("the secret is readable from plugin config: %+v, %v", config, err)
+	}
+}
+
+func TestHTTPAddsAQueryCredential(t *testing.T) {
+	f := newFixture(t, approved, staticCredentials{"key": "s3cret/+="}, 0)
+
+	// The secret joins the plugin's own parameters, and replaces one the
+	// plugin set under the same name.
+	reply := f.http(t, map[string]any{"url": f.allowed + "/query?page=2&key=forged", "credential": "key"})
+	if reply.Error != nil || string(reply.Body) != "key=s3cret%2F%2B%3D&page=2 auth=" {
+		t.Fatalf("reply = %+v (body %q)", reply, reply.Body)
+	}
+}
+
+func TestHTTPErrorsDoNotRevealAQueryCredential(t *testing.T) {
+	f := newFixture(t, approved, staticCredentials{"key": "s3cret/+="}, 0)
+
+	// A request that fails in transport quotes its URL in the error.
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	reply := f.http(t, map[string]any{"url": closed.URL + "/query", "credential": "key"})
+	if reply.Error == nil || reply.Error.Code != plugin.CodeUnavailable {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if msg := reply.Error.Message; strings.Contains(msg, "s3cret") || !strings.Contains(msg, "key=REDACTED") {
+		t.Errorf("error message = %q", msg)
+	}
+}
+
+func TestDescriptionChecksCredentials(t *testing.T) {
+	cases := map[string]struct {
+		credential plugin.Credential
+		problem    string
+	}{
+		"header":           {plugin.Credential{Name: "a", Header: "X-Key"}, ""},
+		"query":            {plugin.Credential{Name: "a", Query: "auth_token"}, ""},
+		"query and header": {plugin.Credential{Name: "a", Query: "auth_token", Header: "X-Key"}, "both a query parameter and a header"},
+		"bad query":        {plugin.Credential{Name: "a", Query: "a&b"}, "must be letters"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := plugin.Description{Protocol: plugin.ProtocolVersion, Permissions: plugin.Permissions{Credentials: []plugin.Credential{tc.credential}}}
+			err := d.Check()
+			if (tc.problem == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.problem)) {
+				t.Errorf("Check() = %v, want %q", err, tc.problem)
+			}
+		})
 	}
 }
 
@@ -271,5 +323,11 @@ func TestPermissions(t *testing.T) {
 	narrow := plugin.Permissions{Hosts: []string{"api.layer.ai"}}
 	if !wide.Covers(narrow) || narrow.Covers(wide) {
 		t.Error("Covers should hold one way only")
+	}
+
+	// Sending a credential another way needs approving again.
+	inURL := plugin.Permissions{Credentials: []plugin.Credential{{Name: "layer", Query: "key"}}}
+	if wide.Covers(inURL) {
+		t.Error("approving a credential as a header approved it as a query parameter")
 	}
 }
