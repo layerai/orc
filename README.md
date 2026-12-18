@@ -241,6 +241,8 @@ the storage does not hold. Point `state` at a shared store too, so everyone sees
 | Layer | `layerai/orc-plugin-layer` | Generator and judge: images, video, audio and 3D on any model [Layer](https://layer.ai) offers |
 | fal | `layerai/orc-plugin-fal` | Generator: images, video and audio on any model on [fal.ai](https://fal.ai) |
 | ComfyUI | `layerai/orc-plugin-comfy` | Generator: runs built-in ComfyUI workflows on a server you run, fully local if it is on your machine |
+| Google Drive | `layerai/orc-plugin-gdrive` | Publisher: uploads deliverables to a Drive folder, and trashes the versions they replace |
+| git | `layerai/orc-plugin-git` | Publisher: commits deliverables to a branch of any git repository over HTTPS, their files in Git LFS |
 
 To find more, including plugins by others, search GitHub for the
 [`orc-plugin`](https://github.com/topics/orc-plugin) topic. If you publish a plugin, add that topic
