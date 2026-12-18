@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/layerai/orc/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Features
+
+* import metrics from plugins, and keep them in storage plugins ([#57](https://github.com/layerai/orc/issues/57)) ([247d494](https://github.com/layerai/orc/commit/247d4947df1993c052ea2e50eaf393cbc8a53735))
+
 ## [0.7.0](https://github.com/layerai/orc/compare/v0.6.0...v0.7.0) (2026-12-17)
 
 
