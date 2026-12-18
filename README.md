@@ -234,6 +234,18 @@ within the plugin's approved hosts, and checks every download against its hash. 
 stays in front as a cache, so each machine downloads an output once, and a build uploads only what
 the storage does not hold. Point `state` at a shared store too, so everyone sees what was built.
 
+### Available plugins
+
+| Plugin | Source | What it does |
+| --- | --- | --- |
+| Layer | `layerai/orc-plugin-layer` | Generator and judge: images, video, audio and 3D on any model [Layer](https://layer.ai) offers |
+| fal | `layerai/orc-plugin-fal` | Generator: images, video and audio on any model on [fal.ai](https://fal.ai) |
+| ComfyUI | `layerai/orc-plugin-comfy` | Generator: runs built-in ComfyUI workflows on a server you run, fully local if it is on your machine |
+
+To find more, including plugins by others, search GitHub for the
+[`orc-plugin`](https://github.com/topics/orc-plugin) topic. If you publish a plugin, add that topic
+to its repository so others can find it.
+
 ## Targets
 
 Every deliverable ships to a target, such as `meta.reels`, and every target has a spec in the
@@ -513,7 +525,7 @@ golangci-lint run
 ## Related repositories
 
 - `orc-starters`: project templates and agent skills that install `orc` and start a project
-- `orc-plugin-layer`: the Layer plugin
+- `orc-plugin-*`: plugins, listed under [Available plugins](#available-plugins)
 - `orc-targets`: versioned destination specs
 
 ## License
