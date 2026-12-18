@@ -246,13 +246,16 @@ is skipped, and stand-in files are left out of the rest.
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `publisher_publish` | deliverable ID and hash, `creative_name` and `version`, the deliverable's name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "..." } }`, or `{ "job": "..." }` |
+| `publisher_publish` | deliverable ID and hash, `creative_name` and `version`, the deliverable's name, axes, labels, the target's spec, the built files as store refs, the text by field, and `previous`: the version this publisher published before | `{ "published": { "external_id": "...", "url": "...", "name": "..." } }`, or `{ "job": "..." }` |
 | `publisher_poll` | job | `{ "state": "running" }`, `{ "state": "done", "published": {...} }` or an error |
 | `publisher_retire` | deliverable ID, external ID | `{}` |
 
 The creative name is the join key for [metrics](metrics.md): `orc` generates it from the project's
 naming convention, with the instance's version, and a publisher uses it as the creative's name on
-the destination, since MMPs report metrics by name.
+the destination, since MMPs report metrics by name. A publisher whose destination shows another
+name, such as the creative name with a code appended, reports it as `published.name`: `orc` keeps
+it as an alias of the issued name, so metrics that report it match, and asks metrics plugins about
+both.
 
 Publishing is a job, since a destination may review what it gets before it goes live. `orc publish`
 ships a deliverable instance only when it is ready: its build is current, lint finds no error in it,
@@ -289,11 +292,19 @@ feed with none is an error.
 | --- | --- | --- |
 | `metrics_fetch` | `{ "names", "period": { "start", "end" } }`: the creative names routed to the plugin, and the period to fetch | `{ "rows": [...] }`, each with a `name`, a `period`, an optional `cohort` and `external_id`, `dimensions` and `metrics` |
 
+```json
+"metrics": { "settle_days": 7, "custom": { "sessions_per_user": { "additive": false } } }
+```
+
 `routes.metrics` sends targets to metrics plugins; `orc metrics import` calls them, never a build.
-`settle_days` in `describe` says how far back each import fetches again, for numbers that change
-after the fact. `custom` declares the plugin's own metrics as additive or not; the standard ones
-are known. `orc` matches rows to deliverable instances by name. [Metrics](metrics.md) has the row
-format, the standard vocabulary and the matching rules.
+Each plugin is asked about the names issued for the targets routed to it, and the aliases its
+publishers reported. The period ends at the import; it starts where the plugin's last import ended
+less `settle_days`, for numbers that change after the fact, or, on the first import, on the day the
+first of its names was issued; `--since` overrides both. `custom` declares the plugin's own metrics
+as additive or not; the standard ones are known. `orc` matches rows to deliverable instances by
+name, and a row that matches nothing is kept and counted. A plugin that fails leaves its last
+import as it was, so the next import asks again. [Metrics](metrics.md) has the row format, the
+standard vocabulary and the matching rules.
 
 ### Targets
 
@@ -338,8 +349,12 @@ A storage plugin that declares `"metrics": true` also stores [metrics](metrics.m
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `storage_metrics_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }`; importing the same source and period again replaces the record |
-| `storage_metrics_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
+| `storage_metrics_import` | one import: `source`, `period`, `measured_at`, `custom`, and `rows`, each a metrics row with its `key` and its `match` (`deliverable`, `version`, `hash` and the issued `name`), or no match | `{ "id": "..." }`; a row replaces the stored row of the same source and `key` |
+| `storage_metrics_query` | `period`, optional `deliverables` and `dimensions` filters, `group_by` (`deliverable`, `version` or dimensions) and optional `metrics` | `{ "groups": [{ "key", "rows", "metrics" }], "rows", "unmatched" }` |
+
+A storage that keeps metrics aggregates as `orc` does: it sums additive metrics, recomputes ratios
+from their parts or leaves them out, and never sums a metric an import's `custom` declares not
+additive. `orc report` asks it for the period's metrics by deliverable and version.
 
 Without it, `orc` stores metrics as immutable blobs in the storage, indexed in the state, and
 aggregates them itself.

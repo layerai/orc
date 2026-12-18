@@ -94,6 +94,10 @@ type State struct {
 	// keyed source/2026-12.
 	Metrics map[string]MetricsBlob `json:"metrics,omitempty"`
 
+	// MetricsImports records the last import of each metrics source, by
+	// source, so the next one knows where to start.
+	MetricsImports map[string]MetricsImport `json:"metrics_imports,omitempty"`
+
 	// Resources maps an ORC thing, a node ID or a store reference, to what
 	// each plugin made of it on its service, by plugin name.
 	Resources map[string]map[string]resource.Resource `json:"resources,omitempty"`
@@ -207,6 +211,41 @@ type IssuedName struct {
 	// Hash is the deliverable instance's hash at that version.
 	Hash     string `json:"hash"`
 	IssuedAt string `json:"issued_at,omitempty"`
+
+	// Target is the target the instance was published to, which routes its
+	// metrics.
+	Target string `json:"target,omitempty"`
+
+	// Of, set on an alias, is the name orc issued that this one stands for:
+	// the name a publisher reports the destination shows, when it changed
+	// the issued one. Metrics that report either name match.
+	Of string `json:"of,omitempty"`
+}
+
+// Issued returns the name orc issued: the name itself, or the one an alias
+// stands for.
+func (n IssuedName) Issued() string {
+	if n.Of != "" {
+		return n.Of
+	}
+
+	return n.Name
+}
+
+// MetricsImport is the last import of one metrics source.
+type MetricsImport struct {
+	// Through is the end of the period the import fetched, RFC 3339. The
+	// next import starts there, less the source's settle window.
+	Through    string `json:"through"`
+	ImportedAt string `json:"imported_at"`
+
+	// Rows and Unmatched count what the import brought, and how much of it
+	// named no creative orc published.
+	Rows      int `json:"rows"`
+	Unmatched int `json:"unmatched,omitempty"`
+
+	// Record is the ID a storage that keeps metrics gave the import.
+	Record string `json:"record,omitempty"`
 }
 
 // MetricsBlob is one stored blob of metrics: every row of one source whose
@@ -259,17 +298,18 @@ func (s *State) Save(ctx context.Context) error {
 	published := changes(s.base.Published, s.Published)
 	names := changes(s.base.Names, s.Names)
 	metrics := changes(s.base.Metrics, s.Metrics)
+	imports := changes(s.base.MetricsImports, s.MetricsImports)
 	s.mu.Lock()
 	resources := changes(s.base.Resources, s.Resources)
 	s.mu.Unlock()
 	lastBuild := !reflect.DeepEqual(s.base.LastBuild, s.LastBuild)
-	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(names) == 0 && len(metrics) == 0 && len(resources) == 0 && !lastBuild && s.Exists() {
+	if len(nodes) == 0 && len(tests) == 0 && len(published) == 0 && len(names) == 0 && len(metrics) == 0 && len(imports) == 0 && len(resources) == 0 && !lastBuild && s.Exists() {
 		return nil
 	}
 
 	for range maxSaveTries {
 		s.Version = FormatVersion
-		if len(s.Names) == 0 && len(s.Metrics) == 0 {
+		if len(s.Names) == 0 && len(s.Metrics) == 0 && len(s.MetricsImports) == 0 {
 			s.Version = noNamesVersion
 		}
 
@@ -304,6 +344,7 @@ func (s *State) Save(ctx context.Context) error {
 		apply(newer.Published, s.Published, published)
 		apply(newer.Names, s.Names, names)
 		apply(newer.Metrics, s.Metrics, metrics)
+		apply(newer.MetricsImports, s.MetricsImports, imports)
 		s.mu.Lock()
 		apply(newer.Resources, s.Resources, resources)
 		s.Resources = newer.Resources
@@ -312,7 +353,7 @@ func (s *State) Save(ctx context.Context) error {
 			s.LastBuild = newer.LastBuild
 		}
 		s.Nodes, s.Tests, s.Published, s.version = newer.Nodes, newer.Tests, newer.Published, version
-		s.Names, s.Metrics = newer.Names, newer.Metrics
+		s.Names, s.Metrics, s.MetricsImports = newer.Names, newer.Metrics, newer.MetricsImports
 	}
 
 	return fmt.Errorf("saving the state: it kept changing under %d tries", maxSaveTries)
@@ -349,6 +390,9 @@ func decode(data []byte, project string) (*State, error) {
 	}
 	if s.Metrics == nil {
 		s.Metrics = map[string]MetricsBlob{}
+	}
+	if s.MetricsImports == nil {
+		s.MetricsImports = map[string]MetricsImport{}
 	}
 	if s.Resources == nil {
 		s.Resources = map[string]map[string]resource.Resource{}

@@ -52,6 +52,11 @@ type PublishRequest struct {
 type Published struct {
 	ExternalID string `json:"external_id"`
 	URL        string `json:"url,omitempty"`
+
+	// Name is the name the destination shows for the creative, when it is
+	// not the creative name orc sent, such as one with a code appended.
+	// orc matches metrics that report it to this publication.
+	Name string `json:"name,omitempty"`
 }
 
 // PublishSubmission is the publication at once, or a job to poll.

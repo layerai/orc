@@ -1,7 +1,7 @@
 # Metrics
 
-Status: accepted. Rollout step 2, names and CSV import, is implemented in `internal/naming` and
-`internal/metrics`.
+Status: accepted. Rollout steps 2 and 3, names, CSV import and the plugin protocol, are implemented
+in `internal/naming`, `internal/metrics` and the Go SDK.
 
 A metric is a number measured about a published deliverable: an ad's spend, installs and ROAS, a
 store tile's conversion rate, a score from a study. Metrics come into `orc` by import only. `orc`
@@ -126,6 +126,12 @@ A match gives the row its deliverable instance, version and hash. A row that mat
 kept but counted as unmatched, and the import reports the count, not each row: MMP exports carry
 every creative in the account, most of them made without `orc`.
 
+Some destinations change the name they are given: Layer appends its export's code to each ad's
+name so a retried create finds the ad. A publisher reports the name the destination shows as
+`published.name`, and `orc` records it as an alias of the issued name, for the same instance and
+version. A row that reports the alias matches, and metrics plugins are asked about both names.
+`orc` itself never guesses at a destination's renaming.
+
 ## Importing
 
 ```yaml
@@ -174,11 +180,12 @@ A storage plugin declares the capability in `describe`:
 
 | Function | Input | Output |
 | --- | --- | --- |
-| `storage_metrics_import` | one import: its source, period, `measured_at`, and its rows with their matched instance, version and hash | `{ "id": "..." }` |
-| `storage_metrics_query` | filters (deliverable, instance, version, period, dimensions), a group-by, and metrics | aggregated rows |
+| `storage_metrics_import` | one import: its source, period, `measured_at`, declared custom metrics, and its rows, each with its key and matched instance, version and hash | `{ "id": "..." }` |
+| `storage_metrics_query` | a period, filters (deliverables, dimensions), a group-by (deliverable, version, dimensions), and metrics | aggregated groups, with the counts of rows and unmatched rows |
 
-Each import is one record the storage can list, replace or delete. Importing the same source and
-period again replaces the record. A storage plugin that recognizes the standard vocabulary can load the
+Each import is one record the storage can list. A row replaces a stored row of the same source and
+key, as in blob storage, so imports that overlap through the settle window never count a row
+twice. The state still records each source's last import, so the next one knows where to start. A storage plugin that recognizes the standard vocabulary can load the
 rows into its own campaign tables; anything else goes into a generic metrics table. `orc` never
 needs to know which happened.
 
@@ -222,16 +229,17 @@ for. How many rows of the period name no creative `orc` published is shown once,
    issued names in the state, the name in the publish request and in `core`'s exports,
    `orc metrics import` with CSV, blob storage, and metrics in `orc report`. **Done.**
 3. **The protocol:** `metrics_fetch` and `routes.metrics`, the storage metrics capability, and
-   both in the Go SDK.
+   both in the Go SDK. **Done.**
 4. **Layer:** the storage metrics capability in `orc-plugin-layer`.
 5. **AppsFlyer**, then **Singular**.
 6. **Acting on metrics**, and feeding them into builds.
 
 ## Open questions
 
-1. **Names on networks that rename.** Some networks change or truncate a name an MMP later
-   reports. `external_id` covers the networks that report it; whether `orc` needs per-network
-   name normalization beyond that is open until AppsFlyer data shows it.
+1. **Names on networks that rename.** A publisher that renames reports the name it used, which
+   `orc` keeps as an alias. A network that changes a name after the fact, or truncates it, is not
+   covered: `external_id` covers the networks that report it; whether `orc` needs per-network name
+   normalization beyond that is open until AppsFlyer data shows it.
 2. **Currency.** `spend` and `revenue` are numbers in the source's currency. A `currency`
    dimension may be enough; conversion stays out of `orc`.
 3. **Retention.** How long blobs and storage records are kept, and whether `orc` prunes them.

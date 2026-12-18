@@ -136,6 +136,12 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		}
 	}
 
+	for _, pattern := range project.Sorted(p.Spec.Routes.Metrics) {
+		if plugin := p.Spec.Routes.Metrics[pattern]; !implements(plugin, "metrics") {
+			errorf("routes.metrics[%q] names %s, which is not a metrics plugin", pattern, plugin)
+		}
+	}
+
 	if storage := p.Spec.Storage; storage != project.StorageLocal && !implements(storage, "storage") {
 		errorf("storage %s is not a storage plugin", storage)
 	}

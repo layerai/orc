@@ -47,6 +47,7 @@ type Plugin struct {
 	Publisher   Publisher
 	Storage     Storage
 	Feed        Feed
+	Metrics     Metrics
 
 	// Describe, when set, adjusts the description from the plugin's config
 	// before orc sees it, for example to ask for the host of a server the
@@ -66,6 +67,12 @@ func Register(p Plugin) {
 	if _, ok := p.Generator.(Importer); ok && p.Description.Generator != nil {
 		p.Description.Generator.Import = true
 	}
+	if _, ok := p.Storage.(MetricsKeeper); ok {
+		if p.Description.Storage == nil {
+			p.Description.Storage = &StorageInfo{}
+		}
+		p.Description.Storage.Metrics = true
+	}
 
 	registered = &p
 }
@@ -83,6 +90,8 @@ type Description struct {
 	Judge     *JudgeInfo     `json:"judge,omitempty"`
 	Publisher *PublisherInfo `json:"publisher,omitempty"`
 	Feed      *FeedInfo      `json:"feed,omitempty"`
+	Metrics   *MetricsInfo   `json:"metrics,omitempty"`
+	Storage   *StorageInfo   `json:"storage,omitempty"`
 
 	Permissions Permissions `json:"permissions"`
 

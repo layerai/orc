@@ -29,12 +29,17 @@ type objectStore struct {
 
 	// corrupt makes downloads serve other bytes.
 	corrupt bool
+
+	// metrics are the rows imported into the store, by source and key, and
+	// queries the queries it answered.
+	metrics map[string]map[string]any
+	queries []map[string]any
 }
 
 func newObjectStore(t *testing.T) (*objectStore, *httptest.Server) {
 	t.Helper()
 
-	s := &objectStore{objects: map[string][]byte{}, types: map[string]string{}}
+	s := &objectStore{objects: map[string][]byte{}, types: map[string]string{}, metrics: map[string]map[string]any{}}
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 
@@ -49,6 +54,15 @@ func (s *objectStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	switch r.URL.Path {
+	case "/metrics/import":
+		s.importMetrics(w, r)
+		return
+	case "/metrics/query":
+		s.queryMetrics(w, r)
+		return
+	}
 
 	if r.URL.Path == "/has" {
 		var req struct {
@@ -259,4 +273,60 @@ func TestAFileTheStorageLostIsUploadedAgain(t *testing.T) {
 	if store.puts == puts {
 		t.Error("nothing was uploaded again")
 	}
+}
+
+// importMetrics keeps a record's rows by source and key, each replacing the
+// last of the same key.
+func (s *objectStore) importMetrics(w http.ResponseWriter, r *http.Request) {
+	var rec struct {
+		Source string           `json:"source"`
+		Rows   []map[string]any `json:"rows"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&rec)
+
+	for _, row := range rec.Rows {
+		s.metrics[rec.Source+"|"+fmt.Sprint(row["key"])] = row
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": fmt.Sprintf("import-%d", len(s.metrics))})
+}
+
+// queryMetrics answers a query by deliverable and version, summing every
+// metric: enough to see orc ask and show the answer.
+func (s *objectStore) queryMetrics(w http.ResponseWriter, r *http.Request) {
+	var q map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&q)
+	s.queries = append(s.queries, q)
+
+	groups := map[string]map[string]any{}
+	unmatched := 0
+	for _, row := range s.metrics {
+		match, ok := row["match"].(map[string]any)
+		if !ok {
+			unmatched++
+			continue
+		}
+		key := fmt.Sprintf("%v@%v", match["deliverable"], match["version"])
+		g, ok := groups[key]
+		if !ok {
+			g = map[string]any{"key": map[string]string{"deliverable": fmt.Sprint(match["deliverable"]), "version": fmt.Sprint(match["version"])}, "rows": 0, "metrics": map[string]float64{}}
+			groups[key] = g
+		}
+		g["rows"] = g["rows"].(int) + 1
+		for metric, value := range row["metrics"].(map[string]any) {
+			g["metrics"].(map[string]float64)[metric] += value.(float64)
+		}
+	}
+
+	out := []map[string]any{}
+	for _, g := range groups {
+		out = append(out, g)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"groups": out, "rows": len(s.metrics), "unmatched": unmatched})
+}
+
+func (s *objectStore) metricsQueries() []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]map[string]any(nil), s.queries...)
 }

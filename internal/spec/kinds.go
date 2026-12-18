@@ -90,6 +90,10 @@ type Routes struct {
 
 	// Feeds maps URI scheme prefixes (layer://) to plugins.
 	Feeds map[string]string `yaml:"feeds"`
+
+	// Metrics maps target patterns (meta.*, applovin.*) to the metrics
+	// plugins orc metrics import asks about the creatives published there.
+	Metrics map[string]string `yaml:"metrics"`
 }
 
 // UnmarshalYAML reads the routes, refusing unknown keys.

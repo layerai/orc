@@ -81,7 +81,7 @@ func TestMetricsImportMatchesPublishedNames(t *testing.T) {
 		t.Errorf("report --since today: %v\n%.400s", err, out)
 	}
 
-	if _, _, err := run(t, "", "metrics", "import", root); err == nil || !strings.Contains(err.Error(), `"csv" not set`) {
-		t.Errorf("import without --csv: %v", err)
+	if _, _, err := run(t, "", "metrics", "import", root); err == nil || !strings.Contains(err.Error(), "routes.metrics names no metrics plugin") {
+		t.Errorf("import without --csv or routes.metrics: %v", err)
 	}
 }

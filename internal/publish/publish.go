@@ -434,7 +434,7 @@ func (r *runner) publish(ctx context.Context, it *Item) error {
 	// The name is issued before the publisher sees it, so it is never
 	// issued again, whatever happens to this publication.
 	if key := naming.Key(it.Name); r.st.Names[key].Deliverable == "" {
-		r.st.Names[key] = state.IssuedName{Name: it.Name, Deliverable: it.Node, Version: it.Version, Hash: it.node.Hash, IssuedAt: r.now()}
+		r.st.Names[key] = state.IssuedName{Name: it.Name, Deliverable: it.Node, Version: it.Version, Hash: it.node.Hash, IssuedAt: r.now(), Target: it.node.Target}
 		if err := r.st.Save(ctx); err != nil {
 			return err
 		}
@@ -535,6 +535,26 @@ func (r *runner) accept(it *Item, reported []resource.Resource) error {
 
 // record keeps a finished publication. When the instance moved to another
 // publisher, the old one takes its version down now that the new one is out.
+// alias records the name a publisher says the destination shows, when it
+// differs from the issued one, so metrics that report it still match. A
+// name issued to something else is left alone: it already means that.
+func (r *runner) alias(it *Item, shown string) {
+	key := naming.Key(shown)
+	if shown == "" || key == naming.Key(it.Name) {
+		return
+	}
+
+	if have, ok := r.st.Names[key]; ok && (have.Deliverable != it.Node || have.Version != it.Version) {
+		r.opts.Progress(fmt.Sprintf("%s: %s shows it as %q, a name already issued to %s v%d; metrics under that name match that one", it.Node, it.Publisher, shown, have.Deliverable, have.Version))
+		return
+	}
+
+	r.st.Names[key] = state.IssuedName{
+		Name: strings.TrimSpace(shown), Of: it.Name, Deliverable: it.Node, Version: it.Version,
+		Hash: it.node.Hash, IssuedAt: r.now(), Target: it.node.Target,
+	}
+}
+
 func (r *runner) record(ctx context.Context, it *Item, published publisher.Published) error {
 	if old := it.Record; old != nil && old.Publisher != it.Publisher && old.ExternalID != "" {
 		if err := r.retire(ctx, it.Node, *old); err != nil {
@@ -553,6 +573,7 @@ func (r *runner) record(ctx context.Context, it *Item, published publisher.Publi
 	}
 	r.st.Published[it.Node] = rec
 	it.Record = &rec
+	r.alias(it, published.Name)
 
 	verb := "published"
 	if it.Action == Update {

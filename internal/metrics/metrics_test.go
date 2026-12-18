@@ -56,7 +56,7 @@ func TestAggregate(t *testing.T) {
 		{Metrics: map[string]float64{"impressions": 3000, "clicks": 40, "installs": 30, "spend": 150, "revenue_d7": 125, "roas_d7": 0.83, "retention_d1": 0.3, "ctr": 0.013}},
 	}
 
-	got := Aggregate(rows)
+	got := Aggregate(rows, nil)
 	for metric, want := range map[string]float64{"impressions": 4000, "clicks": 60, "installs": 40, "spend": 200, "revenue_d7": 150, "ctr": 0.015, "cpi": 5, "ipm": 10, "cpm": 50, "roas_d7": 0.75} {
 		if math.Abs(got[metric]-want) > 1e-9 {
 			t.Errorf("%s = %v, want %v", metric, got[metric], want)
@@ -66,7 +66,7 @@ func TestAggregate(t *testing.T) {
 		t.Errorf("a ratio with no parts to recompute it from was summed: %v", got["retention_d1"])
 	}
 
-	if one := Aggregate(rows[:1]); one["retention_d1"] != 0.4 {
+	if one := Aggregate(rows[:1], nil); one["retention_d1"] != 0.4 {
 		t.Errorf("one row keeps its own ratios: %v", one)
 	}
 }
@@ -117,7 +117,7 @@ func TestBlobsReplaceRowsByKey(t *testing.T) {
 		t.Error("the replaced blob is gone; blobs are never changed or removed")
 	}
 
-	rows, err := b.Rows(ctx, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	rows, _, err := b.rows(ctx, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}

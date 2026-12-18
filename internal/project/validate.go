@@ -104,6 +104,7 @@ func (v *validator) project() {
 	v.routeTable(doc, "generate", generate, true)
 	v.routeTable(doc, "publish", s.Routes.Publish, false)
 	v.routeTable(doc, "feeds", s.Routes.Feeds, false)
+	v.routeTable(doc, "metrics", s.Routes.Metrics, false)
 
 	if s.Targets.Version == "" && s.Targets.Source != "" {
 		v.errorf(doc, "targets.version is required: the release of %s to use", s.Targets.Source)
@@ -175,7 +176,7 @@ func (v *validator) routeTable(doc *spec.Document, table string, entries map[str
 		plugin := entries[pattern]
 
 		switch {
-		case plugin == PluginCore && table != "generate":
+		case plugin == PluginCore && table != "generate" && table != "metrics":
 		case plugin == PluginPlaceholder && allowPlaceholder:
 		case v.isPlugin(plugin):
 		default:
