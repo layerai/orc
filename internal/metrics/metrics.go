@@ -109,11 +109,26 @@ var cohortMetric = regexp.MustCompile(`^(.+)_d([0-9]+)$`)
 // of rates is no rate.
 var ratios = map[string]bool{"ctr": true, "cpi": true, "ipm": true, "cpm": true, "roas": true, "retention": true, "arpu": true, "arpdau": true}
 
+// MetricInfo describes a metric outside the standard vocabulary, as the
+// plugin that reports it declares it.
+type MetricInfo struct {
+	// Additive is false for a metric that cannot be summed, such as a rate.
+	Additive bool `json:"additive"`
+}
+
 // Additive reports whether a metric can be summed across rows: counts and
 // amounts can, ratios cannot. A cohort metric is additive when its base is:
-// revenue_d7 is, roas_d7 is not.
-func Additive(metric string) bool {
+// revenue_d7 is, roas_d7 is not. A metric a plugin declared in custom is
+// what it declared.
+func Additive(metric string, custom map[string]MetricInfo) bool {
+	if info, ok := custom[metric]; ok {
+		return info.Additive
+	}
+
 	if m := cohortMetric.FindStringSubmatch(metric); m != nil {
+		if info, ok := custom[m[1]]; ok {
+			return info.Additive
+		}
 		metric = m[1]
 	}
 
@@ -123,13 +138,14 @@ func Additive(metric string) bool {
 // Aggregate combines rows into one set of metrics. Additive metrics are
 // summed; ratios are computed again from their sums where their parts are
 // known (ctr, cpi, ipm, cpm, roas_d<n>), and otherwise left out unless there
-// is only one row.
-func Aggregate(rows []Row) map[string]float64 {
+// is only one row. custom holds what plugins declared about their own
+// metrics.
+func Aggregate(rows []Row, custom map[string]MetricInfo) map[string]float64 {
 	out := map[string]float64{}
 
 	for _, r := range rows {
 		for metric, value := range r.Metrics {
-			if Additive(metric) {
+			if Additive(metric, custom) {
 				out[metric] += value
 			}
 		}

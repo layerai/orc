@@ -413,20 +413,35 @@ new convention rebuilds nothing, and applies to what is published next.
 ## Metrics
 
 Metrics are what was measured about published deliverables: spend, installs, ROAS. They come in by
-import, never from a build:
+import, never from a build. Metrics plugins, such as one for an MMP, are routed by target:
+
+```yaml
+routes:
+  metrics:
+    "meta.*": appsflyer
+    "tiktok.*": appsflyer
+```
 
 ```sh
+orc metrics import                       # asks each metrics plugin about what was published
+orc metrics import --source appsflyer --since 2026-12-01
 orc metrics import --csv appsflyer-december.csv
 ```
 
-The CSV has a `name` column with the creative name, a `date` column (or `period_start` and
+Each plugin is asked about the creative names published to its targets, from where its last
+import ended, less the days its numbers take to settle, so settling numbers are read again. A
+publisher whose destination renames creatives reports the name it shows, and rows under either name
+match.
+
+A CSV file has a `name` column with the creative name, a `date` column (or `period_start` and
 `period_end`), optional `cohort` and `external_id` columns, a `dim.<name>` column per dimension
 such as `dim.country`, and a column per metric. Cohort metrics carry their day count: `roas_d7`,
 `retention_d1`. Rows are matched to the deliverable version their name was issued for, ignoring
 case; rows that match nothing are counted, not listed. Importing a row again, with the same name,
 period, cohort and dimensions, replaces it, so numbers that settle later can simply be imported
 again. orc stores each import in the storage as immutable files, one per source and month, indexed
-in the state. Metrics plugins for MMPs such as AppsFlyer are next ([design](docs/design/metrics.md)).
+in the state; a storage plugin that keeps metrics itself, such as one backed by a database, gets
+them instead and answers `orc report`'s questions ([design](docs/design/metrics.md)).
 
 ## Reports
 
@@ -469,7 +484,8 @@ whole model, without the outputs' content.
 | Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
 | Feed plugins, for sources such as `layer://trends` | Works |
 | Creative names, `metrics import` from CSV, metrics in `report` | Works |
-| Metrics and targets plugins | Next |
+| Metrics plugins, and storage plugins that keep metrics | Works |
+| Targets plugins | Next |
 | Target specs from `orc-targets`, conforming images to them | Works |
 | `lint` against target specs, `test` with cached verdicts | Works |
 | Lint of video and audio durations | Works |

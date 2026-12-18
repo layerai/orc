@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/layerai/orc/internal/feed"
+	"github.com/layerai/orc/internal/metrics"
 	orcreport "github.com/layerai/orc/internal/report"
 )
 
@@ -51,7 +52,15 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
-			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), MetricsSince: from})
+			// The storage plugin is loaded only for a project with metrics.
+			var store metrics.Store
+			if len(w.State.Metrics) > 0 || len(w.State.MetricsImports) > 0 {
+				if store, err = metricsStore(cmd, w); err != nil {
+					return err
+				}
+			}
+
+			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), MetricsSince: from, Metrics: store})
 			if err != nil {
 				return err
 			}

@@ -7,6 +7,9 @@
 // A file's ID is "obj-" and the start of its hash. The plugin returns it from
 // PutURL and checks the ID orc passes back, refusing a file whose ID is not
 // its own, so tests see that orc records and returns it.
+//
+// It keeps metrics too: it posts each import to the server's
+// /metrics/import and each query to /metrics/query.
 package main
 
 import (
@@ -93,4 +96,24 @@ func (s store) GetURL(f sdk.File) (*sdk.Transfer, error) {
 	}
 
 	return &sdk.Transfer{URL: object(f.Ref), Credential: "store"}, nil
+}
+
+func (store) ImportMetrics(rec sdk.MetricsRecord) (string, error) {
+	var reply struct {
+		ID string `json:"id"`
+	}
+	if err := sdk.JSON("POST", endpoint()+"/metrics/import", "store", rec, &reply); err != nil {
+		return "", err
+	}
+
+	return reply.ID, nil
+}
+
+func (store) QueryMetrics(q sdk.MetricsQuery) (*sdk.MetricsResult, error) {
+	var res sdk.MetricsResult
+	if err := sdk.JSON("POST", endpoint()+"/metrics/query", "store", q, &res); err != nil {
+		return nil, err
+	}
+
+	return &res, nil
 }

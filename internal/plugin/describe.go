@@ -36,6 +36,8 @@ type Description struct {
 	Judge     *JudgeInfo     `json:"judge,omitempty"`
 	Publisher *PublisherInfo `json:"publisher,omitempty"`
 	Feed      *FeedInfo      `json:"feed,omitempty"`
+	Metrics   *MetricsInfo   `json:"metrics,omitempty"`
+	Storage   *StorageInfo   `json:"storage,omitempty"`
 
 	Permissions Permissions `json:"permissions"`
 
@@ -70,6 +72,26 @@ type PublisherInfo struct {
 // FeedInfo lists the URI schemes a feed plugin resolves.
 type FeedInfo struct {
 	Schemes []string `json:"schemes"`
+}
+
+// MetricsInfo describes a metrics plugin: how many days its numbers take to
+// settle, so each import fetches those days again, and the metrics of its
+// own that cannot be summed across rows.
+type MetricsInfo struct {
+	SettleDays int                   `json:"settle_days,omitempty"`
+	Custom     map[string]MetricInfo `json:"custom,omitempty"`
+}
+
+// MetricInfo describes a metric outside the standard vocabulary.
+type MetricInfo struct {
+	// Additive is false for a metric that cannot be summed, such as a rate.
+	Additive bool `json:"additive"`
+}
+
+// StorageInfo describes a storage plugin. Metrics says it keeps metrics
+// itself, with storage_metrics_import and storage_metrics_query.
+type StorageInfo struct {
+	Metrics bool `json:"metrics,omitempty"`
 }
 
 // Permissions are what a plugin asks to reach. The user approves them once,
@@ -154,6 +176,13 @@ func (d *Description) Check() error {
 
 	if slices.Contains(d.Types, "generator") && (d.Generator == nil || len(d.Generator.Recipes) == 0) {
 		problems = append(problems, "a generator must list the recipes it handles")
+	}
+
+	if m := d.Metrics; m != nil && m.SettleDays < 0 {
+		problems = append(problems, fmt.Sprintf("metrics.settle_days must not be negative, got %d", m.SettleDays))
+	}
+	if d.Storage != nil && d.Storage.Metrics && !slices.Contains(d.Types, "storage") {
+		problems = append(problems, "storage.metrics is set, but the plugin is not a storage plugin")
 	}
 
 	if d.Generator != nil {

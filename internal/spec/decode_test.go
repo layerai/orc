@@ -58,7 +58,7 @@ func TestDecodeRejects(t *testing.T) {
 		"trained":         {"version: orc/v1\nkind: Entity\nname: yeti\ntrained: layer://models/abc\n", `unknown field "trained"`},
 		"backend":         {"version: orc/v1\nkind: Project\nname: p\nbackend: local\n", `unknown field "backend", renamed to "storage"`},
 		"routes.build":    {"version: orc/v1\nkind: Project\nname: p\nroutes:\n  build:\n    \"*\": placeholder\n", `unknown routes field "build", renamed to "generate"`},
-		"routes typo":     {"version: orc/v1\nkind: Project\nname: p\nroutes:\n  publsh: {}\n", `unknown routes field "publsh" (known: feeds, generate, judge, publish)`},
+		"routes typo":     {"version: orc/v1\nkind: Project\nname: p\nroutes:\n  publsh: {}\n", `unknown routes field "publsh" (known: feeds, generate, judge, metrics, publish)`},
 		"modules":         {"version: orc/v1\nkind: Module\nname: pack\n", "modules are not supported yet"},
 	}
 

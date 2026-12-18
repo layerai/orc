@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/layerai/orc/internal/plugin"
+	"github.com/layerai/orc/internal/project"
+	"github.com/layerai/orc/internal/testutil"
 )
 
 func TestCheckNamesRenamedTypes(t *testing.T) {
@@ -42,5 +44,65 @@ func TestDescribeChecksAnnotationDomains(t *testing.T) {
 		if err := d.Check(); err == nil || !strings.Contains(err.Error(), "must be a lowercase DNS name") {
 			t.Errorf("domain %q: err = %v", domain, err)
 		}
+	}
+}
+
+func TestDescribeChecksMetrics(t *testing.T) {
+	base := func() plugin.Description {
+		return plugin.Description{Protocol: plugin.ProtocolVersion, Name: "m", Version: "1.0.0", Types: []string{"metrics"}}
+	}
+
+	d := base()
+	d.Metrics = &plugin.MetricsInfo{SettleDays: 7, Custom: map[string]plugin.MetricInfo{"arpdau": {Additive: false}}}
+	if err := d.Check(); err != nil {
+		t.Fatalf("a valid metrics plugin: %v", err)
+	}
+
+	d.Metrics.SettleDays = -1
+	if err := d.Check(); err == nil || !strings.Contains(err.Error(), "metrics.settle_days must not be negative") {
+		t.Errorf("negative settle window: %v", err)
+	}
+
+	d = base()
+	d.Storage = &plugin.StorageInfo{Metrics: true}
+	if err := d.Check(); err == nil || !strings.Contains(err.Error(), "storage.metrics is set, but the plugin is not a storage plugin") {
+		t.Errorf("storage.metrics on a metrics plugin: %v", err)
+	}
+}
+
+func TestCheckRoutesWantsAMetricsPlugin(t *testing.T) {
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+plugins:
+  layer: { path: plugins/layer.wasm }
+  appsflyer: { path: plugins/appsflyer.wasm }
+routes:
+  generate:
+    "*": placeholder
+  judge: placeholder
+  metrics:
+    "meta.*": layer
+    "tiktok.*": appsflyer
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: { version: 0.4.0 }
+`)
+	testutil.Write(t, root, "plugins/layer.wasm", "")
+	testutil.Write(t, root, "plugins/appsflyer.wasm", "")
+	p, diags := project.Load(root)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+
+	plugins := map[string]*plugin.Description{
+		"layer":     {Types: []string{"generator", "storage"}},
+		"appsflyer": {Types: []string{"metrics"}},
+	}
+	got := plugin.CheckRoutes(p, plugins).String()
+	if !strings.Contains(got, `routes.metrics["meta.*"] names layer, which is not a metrics plugin`) || strings.Contains(got, "appsflyer") {
+		t.Errorf("CheckRoutes:\n%s", got)
 	}
 }

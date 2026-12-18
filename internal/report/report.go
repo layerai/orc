@@ -269,6 +269,10 @@ type Options struct {
 	// MetricsSince is where the period metrics are reported over starts; it
 	// ends at Now. Zero means 7 days before Now.
 	MetricsSince time.Time
+
+	// Metrics is where the project keeps its metrics; nil means blobs in
+	// the workspace's storage.
+	Metrics metrics.Store
 }
 
 // Metrics are the metrics of a period, by deliverable instance and version.
@@ -339,7 +343,11 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 	if since.IsZero() {
 		since = opts.Now.AddDate(0, 0, -7)
 	}
-	if err := r.metrics(ctx, w, since, opts.Now); err != nil {
+	store := opts.Metrics
+	if store == nil {
+		store = metrics.Blobs{Storage: w.Storage, State: w.State}
+	}
+	if err := r.metrics(ctx, w, store, since, opts.Now); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
 
@@ -570,37 +578,36 @@ func (r *Report) publish(pl *publish.Plan) {
 // name.
 var standardMetrics = []string{"impressions", "clicks", "installs", "spend", "revenue", "ctr", "cpi", "ipm", "cpm"}
 
-func (r *Report) metrics(ctx context.Context, w *engine.Workspace, since, until time.Time) error {
-	if len(w.State.Metrics) == 0 {
+func (r *Report) metrics(ctx context.Context, w *engine.Workspace, store metrics.Store, since, until time.Time) error {
+	if len(w.State.Metrics) == 0 && len(w.State.MetricsImports) == 0 {
 		return nil
 	}
 
-	rows, err := metrics.Blobs{Storage: w.Storage, State: w.State}.Rows(ctx, since, until)
+	res, err := store.Query(ctx, metrics.Query{
+		Period:  metrics.Period{Start: since.UTC(), End: until.UTC()},
+		GroupBy: []string{metrics.ByDeliverable, metrics.ByVersion},
+	})
 	if err != nil {
 		return err
 	}
 
-	out := &Metrics{Since: since.UTC(), Until: until.UTC(), Rows: len(rows), Lines: []MetricsLine{}}
+	// The name a version was issued under, not an alias a publisher reported.
 	type version struct {
 		node string
 		v    int
 	}
-	byVersion := map[version][]metrics.Row{}
 	names := map[version]string{}
-	for _, row := range rows {
-		issued, ok := metrics.Match(w.State, row)
-		if !ok {
-			out.Unmatched++
-			continue
+	for _, issued := range w.State.Names {
+		if issued.Of == "" {
+			names[version{issued.Deliverable, issued.Version}] = issued.Name
 		}
-		key := version{issued.Deliverable, issued.Version}
-		byVersion[key] = append(byVersion[key], row)
-		names[key] = issued.Name
 	}
 
+	out := &Metrics{Since: since.UTC(), Until: until.UTC(), Rows: res.Rows, Unmatched: res.Unmatched, Lines: []MetricsLine{}}
 	seen := map[string]bool{}
-	for key, rows := range byVersion {
-		line := MetricsLine{Node: key.node, Name: names[key], Version: key.v, Rows: len(rows), Metrics: metrics.Aggregate(rows)}
+	for _, g := range res.Groups {
+		node, v := g.Key[metrics.ByDeliverable], g.Version()
+		line := MetricsLine{Node: node, Name: names[version{node, v}], Version: v, Rows: g.Rows, Metrics: g.Metrics}
 		for metric := range line.Metrics {
 			seen[metric] = true
 		}

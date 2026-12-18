@@ -1,7 +1,9 @@
 // Command testpublisher is the publisher plugin orc's publish tests run,
 // written with the SDK. It ships to gplay.* targets, reports every
 // publication and retirement to the test server, and, with delay_ms set,
-// publishes through a job that finishes after that delay.
+// publishes through a job that finishes after that delay. With rename set,
+// it reports that the destination shows the creative name with a code
+// appended, as some destinations do.
 package main
 
 import (
@@ -48,7 +50,11 @@ func (publisher) Publish(req sdk.PublishRequest) (*sdk.PublishSubmission, error)
 
 	delay, _ := strconv.Atoi(configOr("delay_ms", "0"))
 	if delay == 0 {
-		return &sdk.PublishSubmission{Published: &sdk.Published{ExternalID: id}}, nil
+		published := &sdk.Published{ExternalID: id}
+		if configOr("rename", "") != "" {
+			published.Name = req.Creative + " [E-" + req.Hash[len(req.Hash)-8:] + "]"
+		}
+		return &sdk.PublishSubmission{Published: published}, nil
 	}
 
 	return &sdk.PublishSubmission{Job: fmt.Sprintf("%d|%s", time.Now().UnixMilli(), id)}, nil

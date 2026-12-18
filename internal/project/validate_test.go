@@ -279,3 +279,40 @@ targets: { version: 0.4.0 }
 		})
 	}
 }
+
+func TestValidateChecksTheMetricsRoutes(t *testing.T) {
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "project.yaml", `version: orc/v1
+kind: Project
+name: frostfall
+plugins:
+  appsflyer: { path: plugins/appsflyer.wasm }
+routes:
+  generate:
+    "*": placeholder
+  judge: placeholder
+  metrics:
+    "meta.*": appsflyer
+    "tiktok.*": core
+    "applovin.*": singular
+    "gplay.*s": appsflyer
+locales: [en, de, ja]
+axes:
+  opening: [reward, character]
+targets: { version: 0.4.0 }
+`)
+
+	_, diags := project.Load(root)
+	for _, want := range []string{
+		`routes.metrics["tiktok.*"] names "core", which is not a declared plugin`,
+		`routes.metrics["applovin.*"] names "singular", which is not a declared plugin`,
+		`routes.metrics pattern "gplay.*s" must be *, a name, or a prefix ending in .*`,
+	} {
+		if !strings.Contains(diags.String(), want) {
+			t.Errorf("diagnostics do not mention %q:\n%s", want, diags)
+		}
+	}
+	if strings.Contains(diags.String(), `routes.metrics["meta.*"]`) {
+		t.Errorf("a good metrics route was refused:\n%s", diags)
+	}
+}
