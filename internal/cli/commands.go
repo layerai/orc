@@ -195,9 +195,15 @@ func newBuildCmd() *cobra.Command {
 				return pinFeeds(w)
 			}
 
-			if !yes && !confirm(cmd, "Build these outputs?") {
-				fmt.Fprintln(out, "Build canceled.")
-				return nil
+			if !yes {
+				ok, err := confirm(cmd, "Build these outputs?")
+				if err != nil {
+					return needsYes("build", "build without asking")
+				}
+				if !ok {
+					fmt.Fprintln(out, "Build canceled.")
+					return nil
+				}
 			}
 			if err := pinFeeds(w); err != nil {
 				return err
@@ -382,9 +388,15 @@ func newTestCmd() *cobra.Command {
 					fmt.Fprintf(out, ", and %d jobs to resume", resume)
 				}
 				fmt.Fprintln(out, ".")
-				if !yes && !confirm(cmd, "Judge these cases?") {
-					fmt.Fprintln(out, "Tests canceled.")
-					return nil
+				if !yes {
+					ok, err := confirm(cmd, "Judge these cases?")
+					if err != nil {
+						return needsYes("test", "judge without asking")
+					}
+					if !ok {
+						fmt.Fprintln(out, "Tests canceled.")
+						return nil
+					}
 				}
 			}
 
@@ -454,13 +466,34 @@ func describeCase(c testrun.Case) string {
 	return ""
 }
 
+// errNoAnswer is a question nothing answered: standard input ended before an
+// answer, as it does when a script or an agent runs orc without a terminal.
+var errNoAnswer = errors.New("standard input ended before an answer")
+
 // confirm asks a question and accepts only "yes".
-func confirm(cmd *cobra.Command, question string) bool {
-	fmt.Fprintf(cmd.OutOrStdout(), "\n%s Only 'yes' is accepted: ", question)
+func confirm(cmd *cobra.Command, question string) (bool, error) {
+	return ask(cmd, fmt.Sprintf("\n%s Only 'yes' is accepted: ", question))
+}
 
-	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+// ask prints a prompt and accepts only "yes". When standard input ends before
+// any answer, it returns errNoAnswer, so a caller can tell a missing answer
+// from a no.
+func ask(cmd *cobra.Command, prompt string) (bool, error) {
+	fmt.Fprint(cmd.OutOrStdout(), prompt)
 
-	return strings.TrimSpace(answer) == "yes"
+	answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if err != nil && answer == "" {
+		fmt.Fprintln(cmd.OutOrStdout())
+		return false, errNoAnswer
+	}
+
+	return strings.TrimSpace(answer) == "yes", nil
+}
+
+// needsYes is the error for a question nothing answered: it names the
+// command and what -y does for it.
+func needsYes(command, does string) error {
+	return fmt.Errorf("%w: run orc %s in a terminal, or pass -y to %s", errNoAnswer, command, does)
 }
 
 // ---- graph ----

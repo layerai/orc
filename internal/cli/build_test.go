@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -79,6 +80,36 @@ media: [image]
 `)
 
 	return root, server
+}
+
+func TestBuildAsksFirst(t *testing.T) {
+	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
+	root := testutil.Frostfall(t)
+
+	out, _, err := run(t, "no\n", "build", root)
+	if err != nil || !strings.Contains(out, "Build canceled.") {
+		t.Fatalf("build answered no: err = %v\n%s", err, out)
+	}
+
+	// With no answer at all, as when an agent runs it, build fails and says
+	// how to go on, instead of canceling as if the user said no.
+	_, _, err = run(t, "", "build", root)
+	if !errors.Is(err, errNoAnswer) || !strings.Contains(err.Error(), "pass -y to build without asking") {
+		t.Fatalf("build with no answer: err = %v", err)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "frostfall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Nodes) != 0 {
+		t.Fatalf("a build nobody agreed to recorded %d nodes", len(st.Nodes))
+	}
+
+	// An answer without a newline still counts.
+	if _, _, err := run(t, "yes", "build", root); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBuildWithAPluginGenerator(t *testing.T) {

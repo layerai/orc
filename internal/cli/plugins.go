@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -71,7 +70,12 @@ func initPlugins(cmd *cobra.Command, dir string, yes bool) error {
 			fmt.Fprintln(cmd.OutOrStdout(), "Approved with --yes.")
 			return true, nil
 		}
-		return confirmPrompt(cmd, "Approve? Only 'yes' is accepted: "), nil
+		ok, err := ask(cmd, "Approve? Only 'yes' is accepted: ")
+		if err != nil {
+			return false, fmt.Errorf("plugin %s needs approval: %w", name, needsYes("init", "approve what it asks for"))
+		}
+
+		return ok, nil
 	}
 
 	if err := m.Init(cmd.Context(), approve); err != nil {
@@ -111,14 +115,6 @@ func describeRequest(w io.Writer, name string, d *plugin.Description, previous *
 	for _, c := range d.Permissions.Credentials {
 		fmt.Fprintf(w, "  use credential %s: %s (sent by orc as %s; the plugin never sees it)\n", c.Name, c.Description, c.Carrier())
 	}
-}
-
-func confirmPrompt(cmd *cobra.Command, prompt string) bool {
-	fmt.Fprint(cmd.OutOrStdout(), prompt)
-
-	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-
-	return strings.TrimSpace(answer) == "yes"
 }
 
 // ---- orc plugin ----
