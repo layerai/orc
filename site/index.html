@@ -106,10 +106,15 @@
     background: var(--fg);
     color: var(--bg);
     border-radius: 10px;
-    padding: 0 18px;
+    padding: 0;
     cursor: pointer;
-    min-width: 88px;
+    width: 52px;
+    display: grid;
+    place-items: center;
   }
+  button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button .done, button.copied .copy { display: none; }
+  button.copied .done { display: block; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agents { font-size: 14px; color: var(--muted); margin: 12px 0 0; }
   ol.steps { padding-left: 22px; margin: 0; }
@@ -131,13 +136,13 @@
   @media (max-width: 560px) {
     main { padding-top: 48px; }
     .prompt-row { flex-direction: column; }
-    button { padding: 12px 18px; }
+    button { width: auto; padding: 12px 18px; }
   }
 </style>
 </head>
 <body>
 <main>
-  <div class="mark"><img src="/favicon.svg" alt="" width="28" height="28">ORC</div>
+  <div class="mark"><img src="/icon.svg" alt="" width="28" height="28">ORC</div>
   <h1>The Open Runtime for Creatives</h1>
   <p class="lede">Describe a creative project as YAML: its characters, copy and the ads and store art it ships. <code>orc</code> plans what changed, builds only that, checks every output against each channel's specs, and publishes it.</p>
 
@@ -145,7 +150,10 @@
     <p class="prompt-label" id="prompt-label">Set it up with one prompt. Paste this into your coding agent:</p>
     <div class="prompt-row">
       <pre class="prompt-text" id="prompt">Set up ORC for me: read https://opencreativeruntime.com/agents.md and follow it.</pre>
-      <button type="button" id="copy" aria-label="Copy the prompt">Copy</button>
+      <button type="button" id="copy" aria-label="Copy the prompt" title="Copy">
+        <svg class="copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+        <svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>
+      </button>
     </div>
     <p class="agents">Works with Claude Code, Codex, Cursor and any agent that can run commands on your machine. It installs <code>orc</code>, starts a project from a template and builds it once with stand-in outputs, so you need no account to see it work.</p>
   </section>
@@ -188,8 +196,12 @@ orc report -o report.html &amp;&amp; open report.html</pre>
     var text = document.getElementById("prompt").textContent;
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(text).then(function () {
-        button.textContent = "Copied";
-        setTimeout(function () { button.textContent = "Copy"; }, 1600);
+        button.classList.add("copied");
+        button.setAttribute("aria-label", "Copied");
+        setTimeout(function () {
+          button.classList.remove("copied");
+          button.setAttribute("aria-label", "Copy the prompt");
+        }, 1600);
       });
     });
   })();

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Renders the site's images from site/favicon.svg and scripts/site-images/ with
-# headless Chrome: the PNG icons, favicon.ico and the social preview, og.png.
+# Renders the site's images with headless Chrome: the PNG icons from
+# site/icon.svg, favicon.ico from site/favicon.svg, and the social preview,
+# og.png, from scripts/site-images/og.html.
 # The output is committed, so run this only after changing one of the sources.
 set -euo pipefail
 
@@ -30,12 +31,17 @@ icon() {
   shot "file://$src/icon.html?size=$1${3:+&square}" "$1" "$1" "$2"
 }
 
+# favicon SIZE FILE
+favicon() {
+  shot "file://$src/icon.html?size=$1&src=favicon.svg" "$1" "$1" "$2"
+}
+
 shot "file://$src/og.html" 1200 630 "$out/og.png"
 icon 180 "$out/apple-touch-icon.png" square
 icon 192 "$out/icon-192.png"
 icon 512 "$out/icon-512.png"
 for size in 16 32 48; do
-  icon "$size" "$tmp/$size.png"
+  favicon "$size" "$tmp/$size.png"
 done
 
 # favicon.ico holds the 16, 32 and 48 pixel PNGs as they are.

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<!-- site/favicon.svg at ?size= pixels, in the top left corner: the PNG icons, rendered by
-     scripts/site-images.sh. Chrome lays out a page wider than a small window, so the size is
-     given in pixels rather than as the viewport's. &square fills the corners, for home screens
-     that round them themselves. -->
+<!-- An icon from site/ (?src=, default icon.svg) at ?size= pixels, in the top left corner:
+     the PNG icons and favicon.ico, rendered by scripts/site-images.sh. Chrome lays out a page
+     wider than a small window, so the size is given in pixels rather than as the viewport's.
+     &square fills the corners, for home screens that round them themselves. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -14,12 +14,13 @@
 </style>
 </head>
 <body>
-<div><img src="../../site/favicon.svg" alt=""></div>
+<div><img alt=""></div>
 <script>
   var q = new URLSearchParams(location.search);
   var box = document.querySelector("div");
   box.style.width = box.style.height = (q.get("size") || 512) + "px";
   if (q.has("square")) box.className = "square";
+  box.firstChild.src = "../../site/" + (q.get("src") || "icon.svg");
 </script>
 </body>
 </html>
