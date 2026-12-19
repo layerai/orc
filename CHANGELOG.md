@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/layerai/orc/compare/v0.9.0...v0.10.0) (2026-12-19)
+
+
+### Features
+
+* add a social preview image, an icon and SEO metadata to the site ([#68](https://github.com/layerai/orc/issues/68)) ([680be60](https://github.com/layerai/orc/commit/680be608626ed2cb96a2a8cd7932a8f6d7197cdc))
+
 ## [0.9.0](https://github.com/layerai/orc/compare/v0.8.0...v0.9.0) (2026-12-19)
 
 
