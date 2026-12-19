@@ -1,0 +1,112 @@
+name: site
+
+# Deploys opencreativeruntime.com: site/ and the orc skill, built by
+# scripts/build-site.sh. The site describes the CLI that install.sh installs,
+# the latest release, so the release workflow calls this with the tag it just
+# released. Run it by hand to deploy a fix without a release: with no ref, it
+# deploys the latest release again. The bucket, the deploy account and the
+# orc-web environment are in layerai/ops-infra, workspaces/orc-web.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag to deploy
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or commit to deploy (default, the latest release)
+        type: string
+        required: false
+
+permissions: {}
+
+env:
+  SITE_URL: https://opencreativeruntime.com
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: orc-web
+      url: ${{ env.SITE_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The repository also releases its SDK (sdk/v...), so the latest release
+      # is the newest v tag, not whatever GitHub marks latest.
+      - id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -z "$REF" ]; then
+            REF=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-pre-releases --json tagName \
+              -q '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName')
+          fi
+          test -n "$REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+      - run: scripts/build-site.sh _site
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      # Five minutes in the CDN and in browsers, so a deploy shows quickly
+      # without invalidating the cache. Text is served as text/plain or
+      # text/markdown, so agents and browsers read it instead of downloading it.
+      - name: Upload
+        env:
+          BUCKET: ${{ vars.SITE_BUCKET }}
+        run: |
+          gcloud storage rsync _site "gs://$BUCKET" --recursive --checksums-only \
+            --delete-unmatched-destination-objects \
+            --cache-control="public, max-age=300"
+          gcloud storage objects update "gs://$BUCKET/**.md" \
+            --content-type="text/markdown; charset=utf-8" --cache-control="public, max-age=300"
+          gcloud storage objects update "gs://$BUCKET/install.sh" "gs://$BUCKET/llms.txt" \
+            --content-type="text/plain; charset=utf-8" --cache-control="public, max-age=300"
+
+  # What agents.md has an agent do, against the live site: install orc with
+  # install.sh, unpack the latest orc-starters template and build it. A failure
+  # here, with the deploy green, usually means the templates need a release
+  # that works with this version of orc.
+  onboarding:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # The CDN keeps the previous objects for up to five minutes.
+      - name: Wait for the deploy to be served
+        run: |
+          for path in / /agents.md /install.sh /skill.md /llms.txt; do
+            curl -fsS --retry 10 --retry-delay 15 --retry-all-errors -o /dev/null \
+              -w "%{http_code} %{content_type} $path\n" "$SITE_URL$path"
+          done
+          sleep 300
+      - name: Follow agents.md
+        run: |
+          export ORC_INSTALL_DIR="$RUNNER_TEMP/bin"
+          curl -fsSL "$SITE_URL/install.sh" | sh
+          export PATH="$ORC_INSTALL_DIR:$PATH"
+          project="$RUNNER_TEMP/my-event"
+          mkdir -p "$project"
+          curl -fsSL https://github.com/layerai/orc-starters/releases/latest/download/liveops-event-pack.tar.gz |
+            tar -xz -C "$project"
+          cd "$project"
+          orc init -y
+          orc validate
+          orc plan
+          orc build -y
+          orc report -o report.html
+          test -s report.html

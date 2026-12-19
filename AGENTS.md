@@ -20,6 +20,9 @@
   `internal/generator` and `internal/plugin`; change both sides together.
 - Every change to the format or the hashing comes with a test in `internal/build` that shows which
   outputs go stale.
+- `skills/orc/SKILL.md` and `site/agents.md` tell coding agents how to use the CLI, and the site
+  deploys them with each release. When a change adds, renames or changes a command, a flag or a
+  document field they mention, update them in the same pull request.
 - Write American English, and never use an em dash.
 - Run `go test ./...` and `golangci-lint run` before committing, sign off every commit
   (`git commit -s`), and title pull requests as Conventional Commits; release-please writes CHANGELOG.md from them.
