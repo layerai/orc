@@ -353,10 +353,22 @@ A feed that cannot be read keeps its snapshot, with a warning. References read i
 asset `from` a reference rebuilds only when the value it reads changes, not when anything else in
 the feed does.
 
-A deliverable's `expires_with` names a date (`2027-01-06`, which lasts to the end of that day in
-UTC) or an RFC 3339 time. Once it has passed, `orc publish` retires the deliverable and does not
-publish it again. The date is not in the deliverable's hash: moving it changes when it comes down,
-not what it is.
+A feed can also schedule deliverables. `publish_from` and `expires_with` each name a feed value that
+holds a date or an RFC 3339 time:
+
+```yaml
+publish_from: feed.liveops.start_date
+expires_with: feed.liveops.end_date
+```
+
+A date in `publish_from` counts from the start of that day in UTC, and one in `expires_with` lasts
+to the end of it, so this deliverable is out on both its start and end dates. Until `publish_from`
+comes, `orc publish` lists the deliverable as scheduled and holds it back without failing; one
+already out when its date moves later is retired until the new date. Once `expires_with` has
+passed, `orc publish` retires the deliverable and does not publish it again. Neither date is in the
+deliverable's hash: moving one changes when it ships, not what it is. orc publishes nothing on its
+own, so a deliverable goes out at the first `orc publish` after its date: run it on a schedule, such
+as a CI job every hour.
 
 ## Lint and tests
 
@@ -495,7 +507,7 @@ whole model, without the outputs' content.
 | Judging tests with plugin judges: jobs, polling, resume after an interruption | Works |
 | `publish` with publisher plugins, and the built-in `core` export to `dist/` | Works |
 | Storage plugins, with the local store as their cache | Works |
-| Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `expires_with` | Works |
+| Feed snapshots in `orc.lock`, `pin`, `propose` and `follow`, `publish_from`, `expires_with` | Works |
 | Feed plugins, for sources such as `layer://trends` | Works |
 | Creative names, `metrics import` from CSV, metrics in `report` | Works |
 | Metrics plugins, and storage plugins that keep metrics | Works |

@@ -366,6 +366,9 @@ func (v *validator) deliverables() {
 		v.matrix(d)
 		v.deliverableText(d)
 
+		if d.Spec.PublishFrom != "" {
+			v.ref(d.Doc, d.Spec.PublishFrom, "", spec.KindFeed)
+		}
 		if d.Spec.ExpiresWith != "" {
 			v.ref(d.Doc, d.Spec.ExpiresWith, "", spec.KindFeed)
 		}

@@ -205,6 +205,7 @@ type Deliverable struct {
 	From        StringList `yaml:"from"`
 	Target      string     `yaml:"target"`
 	Matrix      Matrix     `yaml:"matrix"`
+	PublishFrom string     `yaml:"publish_from"`
 	ExpiresWith string     `yaml:"expires_with"`
 	PublishWith string     `yaml:"publish_with"`
 

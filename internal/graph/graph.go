@@ -78,8 +78,11 @@ type Node struct {
 	// fill them in its locale.
 	TextFields map[string]string
 
-	// ExpiresWith is the feed value a deliverable expires with, and
-	// ExpiresAt the moment it marks. Neither is in the hash.
+	// PublishFrom is the feed value a deliverable is published from, and
+	// PublishesAt the moment it marks. ExpiresWith is the feed value it
+	// expires with, and ExpiresAt the moment that marks. None is in the hash.
+	PublishFrom string
+	PublishesAt time.Time
 	ExpiresWith string
 	ExpiresAt   time.Time
 
@@ -390,10 +393,24 @@ func (b *builder) sourceDeps(raw string, axes map[string]string, pos spec.Pos) [
 	return []string{ref.Address()}
 }
 
-// expiry reads the moment a deliverable expires from the feed value its
-// expires_with names. It is not a dependency: a new end date changes when
-// the deliverable comes down, not what it is.
-func (b *builder) expiry(pos spec.Pos, raw string) (string, time.Time) {
+// schedule reads when a deliverable goes out and comes down from the feed
+// values its publish_from and expires_with name. Neither is a dependency: a
+// new date changes when the deliverable ships, not what it is.
+func (b *builder) schedule(pos spec.Pos, d *spec.Deliverable) (from string, at time.Time, expiresWith string, expiresAt time.Time) {
+	from, at = b.feedTime(pos, "publish_from", d.PublishFrom, feed.StartTime)
+	expiresWith, expiresAt = b.feedTime(pos, "expires_with", d.ExpiresWith, feed.Time)
+
+	if !at.IsZero() && !expiresAt.IsZero() && !at.Before(expiresAt) {
+		b.diags.Warnf(pos.File, pos.Line, "publish_from %s (%s) is not before expires_with %s (%s), so it is never published",
+			from, at.UTC().Format(time.RFC3339), expiresWith, expiresAt.UTC().Format(time.RFC3339))
+	}
+
+	return from, at, expiresWith, expiresAt
+}
+
+// feedTime reads the moment a feed value marks, with read deciding how a
+// date counts. field names the document's field in a diagnostic.
+func (b *builder) feedTime(pos spec.Pos, field, raw string, read func(json.RawMessage) (time.Time, error)) (string, time.Time) {
 	if raw == "" {
 		return "", time.Time{}
 	}
@@ -410,10 +427,10 @@ func (b *builder) expiry(pos spec.Pos, raw string) (string, time.Time) {
 	var at time.Time
 	value, err := feed.Select(snap.Data, ref.Path, ref.Item)
 	if err == nil {
-		at, err = feed.Time(value)
+		at, err = read(value)
 	}
 	if err != nil {
-		b.diags.Errorf(pos.File, pos.Line, "expires_with %s: %v", raw, err)
+		b.diags.Errorf(pos.File, pos.Line, "%s %s: %v", field, raw, err)
 		return "", time.Time{}
 	}
 
@@ -467,7 +484,8 @@ func (b *builder) copyDeps(name string, axes map[string]string) []string {
 // ---- Deliverables ----
 
 // deliverableOwn is what a deliverable's hash covers from its document.
-// expires_with and publish_with decide lifecycle and shipping, not content.
+// publish_from, expires_with and publish_with decide lifecycle and
+// shipping, not content.
 // The text fields its target takes ship with the files, so their mapping is
 // covered, and the copy itself through the copy nodes it depends on.
 type deliverableOwn struct {
@@ -479,7 +497,7 @@ func (b *builder) deliverables() {
 	for _, name := range project.Sorted(b.p.Deliverables) {
 		d := b.p.Deliverables[name]
 		axisNames, cells := b.cells(d.Spec)
-		expiresWith, expiresAt := b.expiry(d.Doc.Pos, d.Spec.ExpiresWith)
+		publishFrom, publishesAt, expiresWith, expiresAt := b.schedule(d.Doc.Pos, d.Spec)
 
 		for _, axes := range cells {
 			values := make([]string, len(axisNames))
@@ -503,6 +521,7 @@ func (b *builder) deliverables() {
 			for _, raw := range d.Spec.From {
 				n.Deps = append(n.Deps, b.sourceDeps(raw, axes, n.Pos)...)
 			}
+			n.PublishFrom, n.PublishesAt = publishFrom, publishesAt
 			n.ExpiresWith, n.ExpiresAt = expiresWith, expiresAt
 
 			// Text ships only in fields the target takes, so a cell's hash
