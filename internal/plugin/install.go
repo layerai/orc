@@ -28,7 +28,8 @@ const (
 type Installer struct {
 	CacheDir string
 
-	// GitHubAPI is the API base URL; GitHubToken, when set, raises rate limits.
+	// GitHubAPI is the API base URL. GitHubToken, when set, raises rate
+	// limits and installs from private repositories the token can read.
 	GitHubAPI   string
 	GitHubToken string
 
@@ -81,7 +82,7 @@ func (i *Installer) Resolve(ctx context.Context, ref spec.PluginRef, baseDir str
 	for idx := range releases {
 		r := &releases[idx]
 		v, ok := parseVersion(r.Tag)
-		if !ok || r.Draft || r.Prerelease || !c.allows(v) || r.asset(AssetWasm) == "" {
+		if !ok || r.Draft || r.Prerelease || !c.allows(v) || i.assetURL(r, AssetWasm) == "" {
 			continue
 		}
 		if best == nil || bestVersion.less(v) {
@@ -159,12 +160,12 @@ func (i *Installer) fetch(ctx context.Context, owner, repo, tag string, r *relea
 		}
 	}
 
-	wasm, err := i.download(ctx, r.asset(AssetWasm))
+	wasm, err := i.download(ctx, i.assetURL(r, AssetWasm))
 	if err != nil {
 		return nil, err
 	}
 
-	sumURL := r.asset(AssetChecksum)
+	sumURL := i.assetURL(r, AssetChecksum)
 	if sumURL == "" {
 		return nil, fmt.Errorf("%s/%s %s has no %s asset", owner, repo, tag, AssetChecksum)
 	}
@@ -200,15 +201,26 @@ type release struct {
 	Prerelease bool   `json:"prerelease"`
 	Assets     []struct {
 		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
+
+		// URL is the asset in the API, and DownloadURL its public link,
+		// which a private repository's assets do not answer.
+		URL         string `json:"url"`
+		DownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
 }
 
-func (r *release) asset(name string) string {
+// assetURL is where to download a release's asset: with a token, through the
+// API, which serves a private repository's assets to a token that can read
+// it; without one, from its public link.
+func (i *Installer) assetURL(r *release, name string) string {
 	for _, a := range r.Assets {
-		if a.Name == name {
+		if a.Name != name {
+			continue
+		}
+		if i.GitHubToken != "" && a.URL != "" {
 			return a.URL
 		}
+		return a.DownloadURL
 	}
 
 	return ""

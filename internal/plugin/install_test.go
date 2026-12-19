@@ -165,3 +165,71 @@ func TestResolveWithNoMatchingRelease(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TestResolveFromAPrivateRepository installs from a repository whose assets
+// only the API serves, to a token, as GitHub does for a private one: the
+// asset redirects to storage on another host, which must not get the token.
+func TestResolveFromAPrivateRepository(t *testing.T) {
+	const token = "ghp_private"
+	wasm := []byte("private wasm")
+	s := sha256.Sum256(wasm)
+	sum := hex.EncodeToString(s[:])
+
+	var storageAuth []string
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		storageAuth = append(storageAuth, r.Header.Get("Authorization"))
+		if r.URL.Path == "/signed/"+AssetWasm {
+			w.Write(wasm)
+			return
+		}
+		fmt.Fprintf(w, "%s  plugin.wasm\n", sum)
+	}))
+	t.Cleanup(storage.Close)
+	// Another host than the API's, as GitHub's storage is.
+	storageURL := strings.Replace(storage.URL, "127.0.0.1", "localhost", 1)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/acme/secret/releases", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.NotFound(w, r)
+			return
+		}
+		base := "http://" + r.Host
+		json.NewEncoder(w).Encode([]any{map[string]any{
+			"tag_name": "v0.1.0",
+			"assets": []map[string]string{
+				{"name": AssetWasm, "url": base + "/repos/acme/secret/releases/assets/1", "browser_download_url": base + "/public/" + AssetWasm},
+				{"name": AssetChecksum, "url": base + "/repos/acme/secret/releases/assets/2", "browser_download_url": base + "/public/" + AssetChecksum},
+			},
+		}})
+	})
+	mux.HandleFunc("/repos/acme/secret/releases/assets/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Accept") != "application/octet-stream" {
+			http.NotFound(w, r)
+			return
+		}
+		name := map[string]string{"1": AssetWasm, "2": AssetChecksum}[r.PathValue("id")]
+		http.Redirect(w, r, storageURL+"/signed/"+name, http.StatusFound)
+	})
+	// The public links of a private repository's assets answer nothing.
+	mux.HandleFunc("/public/{asset}", http.NotFound)
+	api := httptest.NewServer(mux)
+	t.Cleanup(api.Close)
+
+	i := &Installer{CacheDir: t.TempDir(), GitHubAPI: api.URL, GitHubToken: token, HTTP: http.DefaultClient}
+	art, err := i.Resolve(context.Background(), spec.PluginRef{Source: "acme/secret", Version: "~> 0.1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(art.Wasm) != string(wasm) {
+		t.Errorf("installed %q", art.Wasm)
+	}
+	for _, auth := range storageAuth {
+		if auth != "" {
+			t.Errorf("storage got the token: %q", auth)
+		}
+	}
+	if len(storageAuth) != 2 {
+		t.Errorf("storage served %d downloads, want the plugin and its checksum", len(storageAuth))
+	}
+}
