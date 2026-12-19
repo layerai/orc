@@ -21,8 +21,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 # shot URL WIDTH HEIGHT FILE
 shot() {
+  # Light mode always, so the images do not depend on the system theme.
   "$chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
-    --default-background-color=00000000 --window-size="$2,$3" \
+    --blink-settings=preferredColorScheme=1 --default-background-color=00000000 --window-size="$2,$3" \
     --screenshot="$4" "$1" >/dev/null 2>&1
 }
 

@@ -10,8 +10,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141310" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f8fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1018" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ORC">
 <meta property="og:url" content="https://opencreativeruntime.com/">
@@ -44,24 +44,26 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #fbfaf7;
-    --fg: #1b1a17;
-    --muted: #6b675e;
-    --line: #e4e0d6;
+    --bg: #f7f8fb;
+    --fg: #141824;
+    --muted: #5f6678;
+    --line: #dfe3ec;
     --panel: #ffffff;
-    --code-bg: #f3f0e8;
-    --accent: #d2481f;
+    --code-bg: #eef1f7;
+    --accent: #2747d6;
+    --spark: #e8502e;
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141310;
-      --fg: #ece8df;
-      --muted: #9a958a;
-      --line: #2c2a25;
-      --panel: #1c1b17;
-      --code-bg: #22201b;
-      --accent: #ff7a4d;
+      --bg: #0d1018;
+      --fg: #e7eaf3;
+      --muted: #8f97ab;
+      --line: #222838;
+      --panel: #141925;
+      --code-bg: #1a2030;
+      --accent: #7f97ff;
+      --spark: #ff8466;
     }
   }
   * { box-sizing: border-box; }
@@ -131,7 +133,7 @@
   ol.manual { list-style: none; counter-reset: step; padding: 0; margin: 0; }
   ol.manual > li { counter-increment: step; margin: 0 0 22px; }
   ol.manual > li > p { margin: 0 0 8px; }
-  ol.manual > li > p::before { content: counter(step) ". "; font-weight: 600; }
+  ol.manual > li > p::before { content: counter(step) ". "; font-weight: 600; color: var(--spark); }
   .copyable { position: relative; }
   .copyable pre.code { padding-right: 60px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .copyable button {
