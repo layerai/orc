@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- An icon from site/ (?src=, default icon.svg) at ?size= pixels, in the top left corner:
+     the PNG icons and favicon.ico, rendered by scripts/site-images.sh. Chrome lays out a page
+     wider than a small window, so the size is given in pixels rather than as the viewport's.
+     &square fills the corners, for home screens that round them themselves. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; overflow: hidden; background: transparent; }
+  div { width: 512px; height: 512px; }
+  div.square { background: #141824; }
+  img { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div><img alt=""></div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var box = document.querySelector("div");
+  box.style.width = box.style.height = (q.get("size") || 512) + "px";
+  if (q.has("square")) box.className = "square";
+  box.firstChild.src = "../../site/" + (q.get("src") || "icon.svg");
+</script>
+</body>
+</html>

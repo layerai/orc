@@ -76,6 +76,8 @@ jobs:
             --content-type="text/markdown; charset=utf-8" --cache-control="public, max-age=300"
           gcloud storage objects update "gs://$BUCKET/install.sh" "gs://$BUCKET/llms.txt" \
             --content-type="text/plain; charset=utf-8" --cache-control="public, max-age=300"
+          gcloud storage objects update "gs://$BUCKET/site.webmanifest" \
+            --content-type="application/manifest+json" --cache-control="public, max-age=300"
 
   # What agents.md has an agent do, against the live site: install orc with
   # install.sh, unpack the latest orc-starters template and build it. A failure

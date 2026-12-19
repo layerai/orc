@@ -4,29 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ORC: the Open Runtime for Creatives</title>
-<meta name="description" content="Describe a creative project as YAML. orc plans what changed, builds only that, checks it against every channel's specs and publishes it. Set it up with one prompt to your coding agent.">
+<meta name="description" content="Open source: describe ads and store art as YAML. orc builds only what changed, checks every output against each channel's specs, and publishes it.">
+<link rel="canonical" href="https://opencreativeruntime.com/">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f7f8fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1018" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ORC">
+<meta property="og:url" content="https://opencreativeruntime.com/">
+<meta property="og:title" content="ORC: the Open Runtime for Creatives">
+<meta property="og:description" content="Describe a creative project as YAML. orc plans what changed, builds only that, checks it against every channel's specs and publishes it.">
+<meta property="og:image" content="https://opencreativeruntime.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ORC, the Open Runtime for Creatives: describe a creative project as YAML, and orc plans, builds, checks and publishes it.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" type="text/markdown" href="/agents.md" title="Set-up guide for coding agents">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ORC",
+  "alternateName": ["orc", "Open Runtime for Creatives", "Open Creative Runtime"],
+  "description": "ORC describes a creative project as YAML. Its CLI, orc, plans what changed, builds only that, checks the outputs against each channel's specs and publishes them.",
+  "url": "https://opencreativeruntime.com/",
+  "image": "https://opencreativeruntime.com/og.png",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "downloadUrl": "https://github.com/layerai/orc/releases/latest",
+  "sameAs": "https://github.com/layerai/orc",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "publisher": { "@type": "Organization", "name": "Layer", "url": "https://layer.ai" }
+}
+</script>
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #fbfaf7;
-    --fg: #1b1a17;
-    --muted: #6b675e;
-    --line: #e4e0d6;
+    --bg: #f7f8fb;
+    --fg: #141824;
+    --muted: #5f6678;
+    --line: #dfe3ec;
     --panel: #ffffff;
-    --code-bg: #f3f0e8;
-    --accent: #d2481f;
+    --code-bg: #eef1f7;
+    --accent: #2747d6;
+    --spark: #e8502e;
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141310;
-      --fg: #ece8df;
-      --muted: #9a958a;
-      --line: #2c2a25;
-      --panel: #1c1b17;
-      --code-bg: #22201b;
-      --accent: #ff7a4d;
+      --bg: #0d1018;
+      --fg: #e7eaf3;
+      --muted: #8f97ab;
+      --line: #222838;
+      --panel: #141925;
+      --code-bg: #1a2030;
+      --accent: #7f97ff;
+      --spark: #ff8466;
     }
   }
   * { box-sizing: border-box; }
@@ -40,7 +77,8 @@
   main { max-width: 760px; margin: 0 auto; padding: 72px 24px 48px; }
   a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
   a:hover { text-decoration-color: var(--accent); }
-  .mark { font: 600 15px/1 var(--mono); letter-spacing: .08em; color: var(--accent); }
+  .mark { display: flex; align-items: center; gap: 10px; font: 600 15px/1 var(--mono); letter-spacing: .08em; color: var(--accent); }
+  .mark img { width: 28px; height: 28px; }
   h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.08; letter-spacing: -.02em; margin: 18px 0 20px; }
   .lede { font-size: 20px; color: var(--muted); margin: 0 0 44px; max-width: 620px; }
   h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 56px 0 14px; font-weight: 600; }
@@ -70,10 +108,15 @@
     background: var(--fg);
     color: var(--bg);
     border-radius: 10px;
-    padding: 0 18px;
+    padding: 0;
     cursor: pointer;
-    min-width: 88px;
+    width: 52px;
+    display: grid;
+    place-items: center;
   }
+  button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button .done, button.copied .copy { display: none; }
+  button.copied .done { display: block; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agents { font-size: 14px; color: var(--muted); margin: 12px 0 0; }
   ol.steps { padding-left: 22px; margin: 0; }
@@ -87,6 +130,18 @@
     margin: 0;
   }
   pre.code .c { color: var(--muted); }
+  ol.manual { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+  ol.manual > li { counter-increment: step; margin: 0 0 22px; }
+  ol.manual > li > p { margin: 0 0 8px; }
+  ol.manual > li > p::before { content: counter(step) ". "; font-weight: 600; color: var(--spark); }
+  .copyable { position: relative; }
+  .copyable pre.code { padding-right: 60px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .copyable button {
+    position: absolute; top: 8px; right: 8px;
+    width: 36px; height: 36px;
+    background: var(--panel); color: var(--fg);
+  }
+  .copyable button svg { width: 17px; height: 17px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
   .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--panel); }
   .card b { display: block; margin-bottom: 4px; }
@@ -95,13 +150,13 @@
   @media (max-width: 560px) {
     main { padding-top: 48px; }
     .prompt-row { flex-direction: column; }
-    button { padding: 12px 18px; }
+    #copy { width: auto; padding: 12px 18px; }
   }
 </style>
 </head>
 <body>
 <main>
-  <div class="mark">ORC</div>
+  <div class="mark"><img src="/icon.svg" alt="" width="28" height="28">ORC</div>
   <h1>The Open Runtime for Creatives</h1>
   <p class="lede">Describe a creative project as YAML: its characters, copy and the ads and store art it ships. <code>orc</code> plans what changed, builds only that, checks every output against each channel's specs, and publishes it.</p>
 
@@ -109,23 +164,33 @@
     <p class="prompt-label" id="prompt-label">Set it up with one prompt. Paste this into your coding agent:</p>
     <div class="prompt-row">
       <pre class="prompt-text" id="prompt">Set up ORC for me: read https://opencreativeruntime.com/agents.md and follow it.</pre>
-      <button type="button" id="copy" aria-label="Copy the prompt">Copy</button>
+      <button type="button" id="copy" aria-label="Copy the prompt" title="Copy">
+        <svg class="copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+        <svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>
+      </button>
     </div>
     <p class="agents">Works with Claude Code, Codex, Cursor and any agent that can run commands on your machine. It installs <code>orc</code>, starts a project from a template and builds it once with stand-in outputs, so you need no account to see it work.</p>
   </section>
 
   <h2>Or by hand</h2>
-  <pre class="code"><span class="c"># install orc (macOS, Linux): one binary in ~/.local/bin</span>
-curl -fsSL https://opencreativeruntime.com/install.sh | sh
-
-<span class="c"># start a project from a template</span>
-mkdir -p ~/orc/my-event
-curl -fsSL https://github.com/layerai/orc-starters/releases/latest/download/liveops-event-pack.tar.gz | tar -xz -C ~/orc/my-event
-
-<span class="c"># build it and look at the result</span>
-cd ~/orc/my-event
+  <ol class="manual">
+    <li>
+      <p>Install <code>orc</code> on macOS or Linux. It puts one binary in <code>~/.local/bin</code>.</p>
+      <div class="copyable"><pre class="code">curl -fsSL https://opencreativeruntime.com/install.sh | sh</pre></div>
+    </li>
+    <li>
+      <p>Start a project from a template.</p>
+      <div class="copyable"><pre class="code">mkdir -p ~/orc/my-event
+curl -fsSL https://github.com/layerai/orc-starters/releases/latest/download/liveops-event-pack.tar.gz \
+  | tar -xz -C ~/orc/my-event</pre></div>
+    </li>
+    <li>
+      <p>Build it and look at the result.</p>
+      <div class="copyable"><pre class="code">cd ~/orc/my-event
 orc init -y &amp;&amp; orc build -y
-orc report -o report.html &amp;&amp; open report.html</pre>
+orc report -o report.html &amp;&amp; open report.html</pre></div>
+    </li>
+  </ol>
 
   <h2>What it does</h2>
   <div class="grid">
@@ -148,13 +213,29 @@ orc report -o report.html &amp;&amp; open report.html</pre>
 </footer>
 <script>
   (function () {
-    var button = document.getElementById("copy");
-    var text = document.getElementById("prompt").textContent;
-    button.addEventListener("click", function () {
-      navigator.clipboard.writeText(text).then(function () {
-        button.textContent = "Copied";
-        setTimeout(function () { button.textContent = "Copy"; }, 1600);
+    function copyOnClick(button, text, label) {
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(text).then(function () {
+          button.classList.add("copied");
+          button.setAttribute("aria-label", "Copied");
+          setTimeout(function () {
+            button.classList.remove("copied");
+            button.setAttribute("aria-label", label);
+          }, 1600);
+        });
       });
+    }
+    var prompt = document.getElementById("copy");
+    copyOnClick(prompt, document.getElementById("prompt").textContent, "Copy the prompt");
+    // Each code block gets a copy button like the prompt's.
+    document.querySelectorAll(".copyable").forEach(function (block) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.title = "Copy";
+      button.innerHTML = prompt.innerHTML;
+      button.setAttribute("aria-label", "Copy the commands");
+      copyOnClick(button, block.querySelector("pre").textContent, "Copy the commands");
+      block.appendChild(button);
     });
   })();
 </script>
