@@ -33,6 +33,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
     environment:
       name: orc-web
       url: ${{ env.SITE_URL }}
@@ -86,16 +88,32 @@ jobs:
   onboarding:
     needs: deploy
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
     steps:
-      # The CDN keeps the previous objects for up to five minutes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.deploy.outputs.ref }}
+      - run: scripts/build-site.sh _site
+      # The CDN can serve the previous objects for up to five minutes (their
+      # Cache-Control), so wait until every page matches what this release
+      # built. A release that leaves the site unchanged passes at once.
       - name: Wait for the deploy to be served
         run: |
-          for path in / /agents.md /install.sh /skill.md /llms.txt; do
-            curl -fsS --retry 10 --retry-delay 15 --retry-all-errors -o /dev/null \
-              -w "%{http_code} %{content_type} $path\n" "$SITE_URL$path"
+          for file in index.html agents.md install.sh skill.md llms.txt; do
+            page="/$file"
+            [ "$file" = index.html ] && page=/
+            tries=0
+            until curl -fsS "$SITE_URL$page" | cmp -s - "_site/$file"; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 40 ]; then
+                echo "$page still differs from this release after 10 minutes" >&2
+                exit 1
+              fi
+              sleep 15
+            done
+            echo "served: $page"
           done
-          sleep 300
       - name: Follow agents.md
         run: |
           export ORC_INSTALL_DIR="$RUNNER_TEMP/bin"
