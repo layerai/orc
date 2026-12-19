@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- The social preview image, site/og.png, at 1200x630. scripts/site-images.sh renders it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: #fbfaf7;
+    color: #1b1a17;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    position: relative;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+  .frame { position: absolute; inset: 72px 80px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 20px; }
+  .brand img { width: 72px; height: 72px; }
+  .brand span { font-size: 30px; font-weight: 600; letter-spacing: .08em; color: #d2481f; }
+  h1 { font-size: 84px; line-height: 1.04; letter-spacing: -.025em; margin: 52px 0 24px; font-weight: 700; max-width: 900px; }
+  p { font-size: 32px; line-height: 1.35; color: #6b675e; margin: 0; max-width: 960px; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-size: 26px; color: #6b675e; }
+  .cmd { background: #f3f0e8; color: #1b1a17; border: 1px solid #e4e0d6; border-radius: 12px; padding: 12px 18px; }
+  .cmd b { color: #d2481f; font-weight: 600; }
+  .ring { position: absolute; right: -140px; top: -150px; width: 560px; height: 560px; opacity: .07; }
+</style>
+</head>
+<body>
+<svg class="ring" viewBox="0 0 512 512" aria-hidden="true">
+  <path d="M386 233.1A132 132 0 1 1 278.9 126" fill="none" stroke="#d2481f" stroke-width="72"/>
+  <circle cx="349.3" cy="162.7" r="30" fill="#d2481f"/>
+</svg>
+<div class="frame">
+  <div class="brand"><img src="../../site/favicon.svg" alt=""><span class="mono">ORC</span></div>
+  <h1>The Open Runtime for Creatives</h1>
+  <p>Describe a creative project as YAML. orc plans what changed, builds only that, checks it against every channel's specs and publishes it.</p>
+  <div class="foot">
+    <span class="cmd mono"><b>$</b> orc plan &amp;&amp; orc build</span>
+    <span class="mono">opencreativeruntime.com</span>
+  </div>
+</div>
+</body>
+</html>
