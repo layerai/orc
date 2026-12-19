@@ -3,3 +3,4 @@
 .orc/
 *.tmp
 .claude/
+/_site/

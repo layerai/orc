@@ -16,7 +16,23 @@ before every change, a state that records the result, and plugins for everything
 
 ## Quickstart
 
-Install with Homebrew on macOS or Linux:
+With a coding agent that can run commands (Claude Code, Codex, Cursor), paste:
+
+```text
+Set up ORC for me: read https://opencreativeruntime.com/agents.md and follow it.
+```
+
+It installs `orc`, starts a project from a template and builds it once, with no account. The guide,
+the [skill](skills/orc/SKILL.md) agents use for ORC work and the site are in [`site/`](site), and
+deploy with each release.
+
+Or install it yourself on macOS or Linux, as one binary in `~/.local/bin`:
+
+```sh
+curl -fsSL https://opencreativeruntime.com/install.sh | sh
+```
+
+Or with Homebrew:
 
 ```sh
 brew trust layerai/tap

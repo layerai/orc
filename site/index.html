@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORC: the Open Runtime for Creatives</title>
+<meta name="description" content="Describe a creative project as YAML. orc plans what changed, builds only that, checks it against every channel's specs and publishes it. Set it up with one prompt to your coding agent.">
+<link rel="alternate" type="text/markdown" href="/agents.md" title="Set-up guide for coding agents">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7;
+    --fg: #1b1a17;
+    --muted: #6b675e;
+    --line: #e4e0d6;
+    --panel: #ffffff;
+    --code-bg: #f3f0e8;
+    --accent: #d2481f;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141310;
+      --fg: #ece8df;
+      --muted: #9a958a;
+      --line: #2c2a25;
+      --panel: #1c1b17;
+      --code-bg: #22201b;
+      --accent: #ff7a4d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 72px 24px 48px; }
+  a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  .mark { font: 600 15px/1 var(--mono); letter-spacing: .08em; color: var(--accent); }
+  h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.08; letter-spacing: -.02em; margin: 18px 0 20px; }
+  .lede { font-size: 20px; color: var(--muted); margin: 0 0 44px; max-width: 620px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 56px 0 14px; font-weight: 600; }
+  .prompt {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 22px 22px 18px;
+    box-shadow: 0 1px 0 rgba(0,0,0,.02), 0 12px 32px -18px rgba(0,0,0,.18);
+  }
+  .prompt-label { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+  .prompt-row { display: flex; gap: 12px; align-items: stretch; }
+  .prompt-text {
+    flex: 1;
+    font: 16px/1.5 var(--mono);
+    background: var(--code-bg);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  button {
+    font: 600 14px/1 inherit;
+    font-family: inherit;
+    border: 1px solid var(--line);
+    background: var(--fg);
+    color: var(--bg);
+    border-radius: 10px;
+    padding: 0 18px;
+    cursor: pointer;
+    min-width: 88px;
+  }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agents { font-size: 14px; color: var(--muted); margin: 12px 0 0; }
+  ol.steps { padding-left: 22px; margin: 0; }
+  ol.steps li { margin: 0 0 6px; }
+  pre.code {
+    font: 14.5px/1.6 var(--mono);
+    background: var(--code-bg);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 0;
+  }
+  pre.code .c { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--panel); }
+  .card b { display: block; margin-bottom: 4px; }
+  .card span { color: var(--muted); font-size: 15px; }
+  footer { max-width: 760px; margin: 0 auto; padding: 24px 24px 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  @media (max-width: 560px) {
+    main { padding-top: 48px; }
+    .prompt-row { flex-direction: column; }
+    button { padding: 12px 18px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark">ORC</div>
+  <h1>The Open Runtime for Creatives</h1>
+  <p class="lede">Describe a creative project as YAML: its characters, copy and the ads and store art it ships. <code>orc</code> plans what changed, builds only that, checks every output against each channel's specs, and publishes it.</p>
+
+  <section class="prompt" aria-labelledby="prompt-label">
+    <p class="prompt-label" id="prompt-label">Set it up with one prompt. Paste this into your coding agent:</p>
+    <div class="prompt-row">
+      <pre class="prompt-text" id="prompt">Set up ORC for me: read https://opencreativeruntime.com/agents.md and follow it.</pre>
+      <button type="button" id="copy" aria-label="Copy the prompt">Copy</button>
+    </div>
+    <p class="agents">Works with Claude Code, Codex, Cursor and any agent that can run commands on your machine. It installs <code>orc</code>, starts a project from a template and builds it once with stand-in outputs, so you need no account to see it work.</p>
+  </section>
+
+  <h2>Or by hand</h2>
+  <pre class="code"><span class="c"># install orc (macOS, Linux): one binary in ~/.local/bin</span>
+curl -fsSL https://opencreativeruntime.com/install.sh | sh
+
+<span class="c"># start a project from a template</span>
+mkdir -p ~/orc/my-event
+curl -fsSL https://github.com/layerai/orc-starters/releases/latest/download/liveops-event-pack.tar.gz | tar -xz -C ~/orc/my-event
+
+<span class="c"># build it and look at the result</span>
+cd ~/orc/my-event
+orc init -y &amp;&amp; orc build -y
+orc report -o report.html &amp;&amp; open report.html</pre>
+
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><b>Plans like infrastructure</b><span>Every build is planned first. Only what changed is built again, and the plan says why.</span></div>
+    <div class="card"><b>Knows every channel</b><span>Outputs are checked against each target's sizes, lengths and text limits before they ship.</span></div>
+    <div class="card"><b>Any model, any provider</b><span>Recipes name a task, not a model. Plugins decide who generates, judges, stores and publishes.</span></div>
+  </div>
+
+  <h2>Learn more</h2>
+  <ol class="steps">
+    <li><a href="https://github.com/layerai/orc">layerai/orc</a>: the engine, the CLI and this site</li>
+    <li><a href="https://github.com/layerai/orc-starters">layerai/orc-starters</a>: project templates</li>
+    <li><a href="https://github.com/layerai/orc-targets">layerai/orc-targets</a>: the channel specs orc checks against</li>
+    <li><a href="/agents.md">agents.md</a>: the guide your agent follows</li>
+  </ol>
+</main>
+<footer>
+  <span>Open source under the Apache License 2.0.</span>
+  <span>Made by <a href="https://layer.ai">Layer</a>.</span>
+</footer>
+<script>
+  (function () {
+    var button = document.getElementById("copy");
+    var text = document.getElementById("prompt").textContent;
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(text).then(function () {
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 1600);
+      });
+    });
+  })();
+</script>
+</body>
+</html>

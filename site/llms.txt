@@ -1,0 +1,23 @@
+# ORC
+
+> ORC, the Open Runtime for Creatives, describes a creative project as YAML files in a directory.
+> Its CLI, orc, validates the project, plans what changed, builds only that, checks the outputs
+> against each channel's specs, and publishes them. It is open source (Apache 2.0).
+
+To set ORC up on the user's machine, follow agents.md. To edit a project, follow skill.md.
+
+## Guides
+
+- [Set up ORC](https://opencreativeruntime.com/agents.md): install orc, start a project from a template, build it once
+- [Working with ORC projects](https://opencreativeruntime.com/skill.md): the editing rules and commands, as an agent skill
+
+## Downloads
+
+- [install.sh](https://opencreativeruntime.com/install.sh): installs the orc binary on macOS and Linux
+- [liveops-event-pack template](https://github.com/layerai/orc-starters/releases/latest/download/liveops-event-pack.tar.gz)
+
+## Source
+
+- [layerai/orc](https://github.com/layerai/orc): the engine, the CLI, the skill and this site
+- [layerai/orc-starters](https://github.com/layerai/orc-starters): project templates
+- [layerai/orc-targets](https://github.com/layerai/orc-targets): channel specs
