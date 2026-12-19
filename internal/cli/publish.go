@@ -145,6 +145,8 @@ func renderPublishPlan(w interface{ Write([]byte) (int, error) }, plan *publish.
 				why = strings.Join(it.Reasons, "; ")
 			}
 			fmt.Fprintf(w, "  - %-*s  retire from %s (%s)\n", width, it.Node, it.Publisher, why)
+		case publish.Scheduled:
+			fmt.Fprintf(w, "  > %-*s  %s, with %s as %s\n", width, it.Node, strings.Join(it.Reasons, "; "), it.Publisher, it.Name)
 		case publish.Expired:
 			fmt.Fprintf(w, "  x %-*s  not published: %s\n", width, it.Node, strings.Join(it.Reasons, "; "))
 		case publish.Blocked:
@@ -155,6 +157,9 @@ func renderPublishPlan(w interface{ Write([]byte) (int, error) }, plan *publish.
 	c := plan.Counts()
 	fmt.Fprintf(w, "\nPublish: %d to publish, %d to update, %d to retire, %d not ready, %d up to date",
 		c[publish.Publish], c[publish.Update]+c[publish.Resume], c[publish.Retire], c[publish.Blocked], c[publish.Current])
+	if c[publish.Scheduled] > 0 {
+		fmt.Fprintf(w, ", %d scheduled", c[publish.Scheduled])
+	}
 	if c[publish.Expired] > 0 {
 		fmt.Fprintf(w, ", %d expired", c[publish.Expired])
 	}

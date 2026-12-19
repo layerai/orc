@@ -6,8 +6,9 @@
 // is published again, and the publisher replaces the old version. One that
 // left the project is retired. Where each instance was published is kept in
 // the state, so a run publishes only what changed, and a publication job
-// that is interrupted is resumed. A deliverable whose expires_with feed value
-// has passed is retired, and is not published again.
+// that is interrupted is resumed. A deliverable whose publish_from feed value
+// has not come yet is held back until it has, and one whose expires_with
+// feed value has passed is retired, and is not published again.
 //
 // Every version an instance publishes goes out under a creative name of its
 // own (package naming), which the state keeps so metrics can be matched back.
@@ -57,6 +58,10 @@ const (
 	// marks, and were not published.
 	Expired Action = "expired"
 
+	// Scheduled instances are ready, but the moment their publish_from feed
+	// value marks has not come; Reasons says when it does.
+	Scheduled Action = "scheduled"
+
 	// Current instances are published as they are now.
 	Current Action = "current"
 
@@ -70,8 +75,8 @@ type Item struct {
 	Publisher string
 	Action    Action
 
-	// Reasons say why a blocked instance is held back, or why one is
-	// retired while still in the project.
+	// Reasons say why a blocked or scheduled instance is held back, or why
+	// one is retired while still in the project.
 	Reasons []string
 
 	// Record is where the instance is published now, if anywhere.
@@ -171,6 +176,7 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 		}
 
 		expired := !n.ExpiresAt.IsZero() && !now.Before(n.ExpiresAt)
+		early := !n.PublishesAt.IsZero() && now.Before(n.PublishesAt)
 
 		switch rec := it.Record; {
 		case expired && rec != nil && rec.Job != nil:
@@ -184,6 +190,14 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 		case expired:
 			it.Action = Expired
 			it.Reasons = []string{"expired with " + n.ExpiresWith}
+		case early && rec != nil && rec.Job != nil:
+			// As with an expired one: the next run takes it down.
+			it.Action = Resume
+		case early && rec != nil:
+			// Its date moved later after it went out.
+			it.Action = Retire
+			it.Publisher = rec.Publisher
+			it.Reasons = []string{"not due until " + due(n)}
 		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher && rec.Job != nil:
 			it.Action = Resume
 		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher:
@@ -201,6 +215,8 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 			switch {
 			case len(reasons) > 0:
 				it.Action, it.Reasons = Blocked, reasons
+			case early:
+				it.Action, it.Reasons = Scheduled, []string{"publishes from " + due(n)}
 			case rec == nil:
 				it.Action = Publish
 			default:
@@ -231,6 +247,12 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 	return plan, nil
 }
 
+// due says when a deliverable is published from: the feed value its
+// publish_from names, and the moment it marks.
+func due(n *graph.Node) string {
+	return fmt.Sprintf("%s (%s)", n.PublishFrom, n.PublishesAt.UTC().Format(time.RFC3339))
+}
+
 // nameProblems says why an instance cannot go out under a name: its target
 // takes no name that long, or the name was issued for something else.
 func nameProblems(conv naming.Convention, st *state.State, n *graph.Node, name string) []string {
@@ -252,7 +274,7 @@ func nameProblems(conv naming.Convention, st *state.State, n *graph.Node, name s
 func sameName(plan *Plan) {
 	byName := map[string][]int{}
 	for i, it := range plan.Items {
-		if it.Action == Publish || it.Action == Update {
+		if it.Action == Publish || it.Action == Update || it.Action == Scheduled {
 			key := naming.Key(it.Name)
 			byName[key] = append(byName[key], i)
 		}

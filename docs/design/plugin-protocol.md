@@ -269,8 +269,9 @@ publish` shows its plan and asks; `-y` skips the question.
 
 The engine's own publisher, `core`, takes every deliverable no route sends elsewhere: it exports the
 files and a manifest with the join key, target and text to `dist/` in the project, for upload by
-hand. A deliverable whose `expires_with` feed value has passed is retired, and is not published
-again.
+hand. A deliverable whose `publish_from` feed value has not come yet is held back, and never
+reaches a publisher before it does. One whose `expires_with` feed value has passed is retired, and
+is not published again.
 
 ### Feed
 

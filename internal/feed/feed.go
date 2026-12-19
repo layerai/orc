@@ -224,20 +224,37 @@ func describe(path []string) string {
 	return strings.Join(path, ".")
 }
 
-// Time reads a value as the moment it marks: an RFC 3339 time, or a date,
-// which lasts until the end of that day in UTC.
+// Time reads a value as the moment it marks when something ends: an RFC
+// 3339 time, or a date, which lasts until the end of that day in UTC.
 func Time(value json.RawMessage) (time.Time, error) {
+	t, date, err := parseTime(value)
+	if err == nil && date {
+		t = t.AddDate(0, 0, 1)
+	}
+
+	return t, err
+}
+
+// StartTime reads a value as the moment it marks when something begins: an
+// RFC 3339 time, or a date, which begins at the start of that day in UTC.
+func StartTime(value json.RawMessage) (time.Time, error) {
+	t, _, err := parseTime(value)
+	return t, err
+}
+
+// parseTime reads an RFC 3339 time or a date, and says which it was.
+func parseTime(value json.RawMessage) (time.Time, bool, error) {
 	var s string
 	if err := json.Unmarshal(value, &s); err != nil {
-		return time.Time{}, fmt.Errorf("%s is not a date", value)
+		return time.Time{}, false, fmt.Errorf("%s is not a date", value)
 	}
 
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
+		return t, false, nil
 	}
 	if t, err := time.Parse(time.DateOnly, s); err == nil {
-		return t.AddDate(0, 0, 1), nil
+		return t, true, nil
 	}
 
-	return time.Time{}, fmt.Errorf("%q is not a date (2027-01-06) or an RFC 3339 time", s)
+	return time.Time{}, false, fmt.Errorf("%q is not a date (2027-01-06) or an RFC 3339 time", s)
 }

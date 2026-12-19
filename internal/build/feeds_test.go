@@ -277,3 +277,107 @@ func TestExpiredDeliverablesComeDown(t *testing.T) {
 		t.Errorf("plan once expired = %v, want 18 expired and nothing to publish", c)
 	}
 }
+
+// schedule has ua_video published from the start of the winter festival,
+// which starts on start.
+func schedule(t *testing.T, root, start string) {
+	t.Helper()
+
+	testutil.Write(t, root, "feeds/winter.json", `{"event": "Winter Festival", "start_date": "`+start+`", "end_date": "2099-01-06"}`)
+	testutil.Write(t, root, "deliverables/ua_video.yaml", `version: orc/v1
+kind: Deliverable
+name: ua_video
+labels: {channel: paid}
+from: [asset.hero_clip, asset.vo]
+matrix:
+  target: [meta.reels, tiktok.in_feed, applovin.video]
+  locale: project.locales
+  opening: project.axes.opening
+publish_from: feed.liveops.start_date
+expires_with: feed.liveops.end_date
+text: {primary_text: copy.tagline}
+`)
+}
+
+func TestScheduledDeliverablesWaitForTheirDate(t *testing.T) {
+	// The start date is not in the hash: adding it rebuilds nothing.
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+	schedule(t, root, "2026-12-20")
+	updateFeeds(t, root)
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("a start date rebuilds %v", rebuilt(p))
+	}
+
+	// What is not ready says why, whatever its date.
+	day := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	if c := publishPlanAt(t, root, day).Counts(); c[publish.Scheduled] != 0 || c[publish.Blocked] == 0 {
+		t.Errorf("plan before tests have judged = %v, want deliverables blocked, not scheduled", c)
+	}
+
+	testAll(t, root, nil)
+	p := publishPlanAt(t, root, day)
+	if c := p.Counts(); c[publish.Scheduled] != 18 || c[publish.Publish] != 6 {
+		t.Fatalf("plan the day before = %v, want 18 scheduled and the 6 store tiles to publish", c)
+	}
+	for _, it := range actions(p, publish.Scheduled) {
+		if !strings.HasPrefix(it.Node, "deliverable.ua_video[") || it.Name == "" ||
+			it.Reasons[0] != "publishes from feed.liveops.start_date (2026-12-20T00:00:00Z)" {
+			t.Errorf("scheduled %s as %q: %v", it.Node, it.Name, it.Reasons)
+		}
+	}
+
+	// A run before the date publishes the rest, and does not fail.
+	if _, err := publishAt(t, root, day); err != nil {
+		t.Fatal(err)
+	}
+	for id := range readState(t, root).Published {
+		if strings.HasPrefix(id, "deliverable.ua_video[") {
+			t.Errorf("%s was published before its date", id)
+		}
+	}
+
+	// A date begins at the start of that day in UTC.
+	start := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	if c := publishPlanAt(t, root, start).Counts(); c[publish.Publish] != 18 || c[publish.Scheduled] != 0 {
+		t.Fatalf("plan on the start date = %v, want the 18 cuts to publish", c)
+	}
+	if _, err := publishAt(t, root, start); err != nil {
+		t.Fatal(err)
+	}
+
+	// The festival is postponed: what went out comes down until its new date.
+	testutil.Write(t, root, "feeds/winter.json", `{"event": "Winter Festival", "start_date": "2026-12-23", "end_date": "2099-01-06"}`)
+	updateFeeds(t, root)
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("a new start date rebuilds %v", rebuilt(p))
+	}
+	later := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	retire := actions(publishPlanAt(t, root, later), publish.Retire)
+	if len(retire) != 18 || retire[0].Reasons[0] != "not due until feed.liveops.start_date (2026-12-23T00:00:00Z)" {
+		t.Fatalf("plan once postponed retires %d: %+v", len(retire), retire)
+	}
+	if _, err := publishAt(t, root, later); err != nil {
+		t.Fatal(err)
+	}
+	if c := publishPlanAt(t, root, later).Counts(); c[publish.Scheduled] != 18 || c[publish.Retire] != 0 {
+		t.Errorf("plan once taken down = %v, want the 18 cuts scheduled again", c)
+	}
+}
+
+func TestStartAfterEndIsAWarning(t *testing.T) {
+	root := testutil.Frostfall(t)
+	schedule(t, root, "2099-02-01")
+
+	_, diags := engine.Open(context.Background(), root, engine.Options{})
+	if !strings.Contains(diags.String(), "publish_from feed.liveops.start_date (2099-02-01T00:00:00Z) is not before expires_with feed.liveops.end_date (2099-01-07T00:00:00Z), so it is never published") {
+		t.Errorf("diagnostics = %s", diags)
+	}
+
+	testutil.Write(t, root, "feeds/winter.json", `{"event": "Winter Festival", "start_date": "soon", "end_date": "2099-01-06"}`)
+	testutil.Write(t, root, "orc.lock", `{"version": 2}`)
+	_, diags = engine.Open(context.Background(), root, engine.Options{})
+	if !strings.Contains(diags.String(), `publish_from feed.liveops.start_date: "soon" is not a date`) {
+		t.Errorf("diagnostics = %s", diags)
+	}
+}

@@ -101,6 +101,44 @@ func TestPublishRetiresExpiredDeliverables(t *testing.T) {
 	}
 }
 
+func TestPublishHoldsBackScheduledDeliverables(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := testutil.Frostfall(t)
+	testutil.Write(t, root, "feeds/winter.json", `{"event": "Winter Festival", "start_date": "2099-01-01", "end_date": "2099-01-06"}`)
+	testutil.Write(t, root, "deliverables/ua_video.yaml", `version: orc/v1
+kind: Deliverable
+name: ua_video
+labels: {channel: paid}
+from: [asset.hero_clip, asset.vo]
+matrix:
+  target: [meta.reels, tiktok.in_feed, applovin.video]
+  locale: project.locales
+  opening: project.axes.opening
+publish_from: feed.liveops.start_date
+expires_with: feed.liveops.end_date
+text: {primary_text: copy.tagline}
+`)
+
+	for _, args := range [][]string{{"build", "--yes", root}, {"test", "--yes", root}} {
+		if out, _, err := run(t, "", args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+
+	// Waiting for a date is not a failure.
+	out, _, err := run(t, "", "publish", root)
+	if err != nil || !strings.Contains(out, "> deliverable.ua_video[meta.reels,en,reward]") ||
+		!strings.Contains(out, "publishes from feed.liveops.start_date (2099-01-01T00:00:00Z), with core as ") ||
+		!strings.Contains(out, "Publish complete: 6 published, 0 updated, 0 retired.") {
+		t.Fatalf("publish before the start date: err = %v\n%s", err, out)
+	}
+
+	out, _, err = run(t, "", "publish", root)
+	if err != nil || !strings.Contains(out, "6 up to date, 18 scheduled.") {
+		t.Errorf("publish again: err = %v\n%s", err, out)
+	}
+}
+
 func TestFeedPlugin(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
