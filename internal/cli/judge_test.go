@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -82,6 +83,9 @@ func TestTestWithAPluginJudge(t *testing.T) {
 	out, _, err := run(t, "no\n", "test", root)
 	if err != nil || !strings.Contains(out, "12 cases to judge with checker") || !strings.Contains(out, "Tests canceled.") {
 		t.Fatalf("test answered no: err = %v\n%s", err, out)
+	}
+	if _, _, err := run(t, "", "test", root); !errors.Is(err, errNoAnswer) || !strings.Contains(err.Error(), "pass -y to judge without asking") {
+		t.Fatalf("test with no answer: err = %v", err)
 	}
 	if n := len(judgments()); n != 0 {
 		t.Fatalf("the judge got %d cases before the user agreed", n)

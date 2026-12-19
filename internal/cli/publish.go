@@ -59,9 +59,15 @@ func newPublishCmd() *cobra.Command {
 					external = true
 				}
 			}
-			if external && !yes && !confirm(cmd, "Publish these deliverables?") {
-				fmt.Fprintln(out, "Publish canceled.")
-				return nil
+			if external && !yes {
+				ok, err := confirm(cmd, "Publish these deliverables?")
+				if err != nil {
+					return needsYes("publish", "publish without asking")
+				}
+				if !ok {
+					fmt.Fprintln(out, "Publish canceled.")
+					return nil
+				}
 			}
 
 			publishers, err := buildPublishers(cmd, dir, p, w.Storage)

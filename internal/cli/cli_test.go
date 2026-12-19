@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,17 @@ func TestInitApprovesAndRecordsPlugins(t *testing.T) {
 	}
 	if l, _ := lock.Read(root); len(l.Plugins) != 0 {
 		t.Fatalf("an unapproved plugin was recorded: %+v", l.Plugins)
+	}
+
+	// With no answer at all, as when an agent runs it, init says how to
+	// approve rather than that the user said no.
+	_, _, err = run(t, "", "init", root)
+	if !errors.Is(err, errNoAnswer) || !strings.Contains(err.Error(), "plugin test needs approval") ||
+		!strings.Contains(err.Error(), "pass -y to approve what it asks for") {
+		t.Fatalf("init with no answer: err = %v", err)
+	}
+	if l, _ := lock.Read(root); len(l.Plugins) != 0 {
+		t.Fatalf("a plugin nobody approved was recorded: %+v", l.Plugins)
 	}
 
 	// Approved, it is recorded with its permissions.

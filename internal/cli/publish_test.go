@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -93,6 +94,9 @@ func TestPublishWithAPluginPublisher(t *testing.T) {
 	out, _, err = run(t, "no\n", "publish", root)
 	if err != nil || !strings.Contains(out, "+ deliverable.store_tile[gplay.feature,en] ") || !strings.Contains(out, "publish with store as store_tile_gplay_feature_en_v1") || !strings.Contains(out, "Publish canceled.") {
 		t.Fatalf("publish answered no: err = %v\n%s", err, out)
+	}
+	if _, _, err := run(t, "", "publish", root); !errors.Is(err, errNoAnswer) || !strings.Contains(err.Error(), "pass -y to publish without asking") {
+		t.Fatalf("publish with no answer: err = %v", err)
 	}
 	if n := len(received("/publications")); n != 0 {
 		t.Fatalf("the publisher got %d publications before the user agreed", n)
