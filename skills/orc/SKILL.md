@@ -1,6 +1,6 @@
 ---
 name: orc
-description: Install the orc CLI (ORC, the Open Runtime for Creatives) and start, edit, validate, plan, build and publish an ORC creative project. Use when the user wants to set up orc, start a creative project from a template, add an entity, copy, feed, asset, deliverable or variant axis, or understand why orc plans to rebuild something.
+description: Install the orc CLI (ORC, the Open Runtime for Creatives) and start, edit, validate, plan, build and publish an ORC creative project. Use when the user wants to set up orc, start a creative project from a template or from the creatives a team already ships, add an entity, copy, feed, asset, deliverable or variant axis, or understand why orc plans to rebuild something.
 ---
 
 # Working with ORC projects
@@ -74,6 +74,27 @@ else. Before building one:
    after 30 minutes and running it again resumes the same job.
 3. Look at the outputs before calling them done: open the report, and say what looks wrong, such
    as misspelled captions.
+
+## Bring existing work
+
+Before starting a project for a team that already ships creatives, ask what they have: where
+their ads run and whether campaigns are live, where creatives and source files come from and live,
+where copy and its translations live, what repeats (events, tested variants), and how they measure
+and name creatives. Never ask for secrets. Then start from a template as a skeleton and map their
+work into it, copying files in and never changing the originals:
+
+- Characters, products and the brand become entities, with their images as `refs`.
+- Finished images and videos become a `Material`, and a `Deliverable` with `from: material.<name>`
+  ships them, fitted to each target, with nothing generated.
+- Copy and its translations become `Copy`; an event calendar becomes a `Feed`; their naming
+  convention goes under `naming` in `project.yaml`, so metrics keep matching.
+- Ads that differ only by locale or a tested variant become one deliverable with a `matrix`; ask
+  before choosing the axes.
+
+An `Import` adopts an asset only through a generator whose `describe` reports `import`, and a live
+deliverable only by the ID its publisher plugin gave it. orc cannot adopt an ad it did not
+publish: publishing such a deliverable through a publisher plugin puts a new ad beside the live one.
+Say so before routing a publisher.
 
 ## Editing rules
 
