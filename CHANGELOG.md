@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/layerai/orc/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+
+### Features
+
+* wait longer for slow jobs with --job-timeout ([#71](https://github.com/layerai/orc/issues/71)) ([fd3f05b](https://github.com/layerai/orc/commit/fd3f05bb37cf0a42f137e6847516b8072cb01bdf))
+
 ## [0.10.0](https://github.com/layerai/orc/compare/v0.9.0...v0.10.0) (2026-12-19)
 
 
