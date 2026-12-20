@@ -126,7 +126,8 @@ Say so before routing a publisher.
 Run `orc validate <dir>`; fix every error before going on. Then run `orc plan <dir>` and tell the
 user what will be created, rebuilt or retired and why, using the reasons the plan prints. Building
 can spend money once a real generator is routed: run `orc build` only when the user asks, and show
-the plan first.
+the plan first. To build exactly the plan the user saw, save it with `orc plan --out plan.json` and
+build it with `orc build --plan plan.json`, which refuses if anything changed since.
 
 After a build, run `orc lint <dir>`: it checks copy against each target's text limits (a warning
 shows where text is cut, an error where it is rejected) and the built files against the target's

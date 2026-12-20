@@ -352,7 +352,7 @@ An Import document does the same, reviewed with the project.`,
 				opts := build.Options{
 					Storage:    w.Storage,
 					Generators: generators,
-					Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
+					Progress:   textProgress(out),
 				}
 				if err := build.Import(cmd.Context(), w.Project, w.Graph, w.State, node, id, opts); err != nil {
 					return err

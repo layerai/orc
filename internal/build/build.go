@@ -45,8 +45,8 @@ type Options struct {
 	// instead of generating it.
 	Imports map[string]string
 
-	// Progress reports what the build is doing, one line at a time.
-	Progress func(line string)
+	// Progress reports what the build is doing, one event at a time.
+	Progress func(Event)
 
 	// PollInterval is the first wait between polls of a job; it doubles up to
 	// MaxPollInterval unless the generator asks for a specific wait.
@@ -86,8 +86,40 @@ func (o *Options) defaults() {
 		o.RetryDelay = time.Second
 	}
 	if o.Progress == nil {
-		o.Progress = func(string) {}
+		o.Progress = func(Event) {}
 	}
+}
+
+// What an Event reports.
+const (
+	// EventStarted: the build started on Node.
+	EventStarted = "started"
+	// EventSubmitted: Node's generator accepted Job.
+	EventSubmitted = "submitted"
+	// EventResuming: the build collects Job, which an earlier build submitted.
+	EventResuming = "resuming"
+	// EventCanceled: Job was for an older version of Node and is canceled.
+	EventCanceled = "canceled"
+	// EventRetrying: a call failed and is tried again.
+	EventRetrying = "retrying"
+	// EventBuilt: Node is built, as Outputs.
+	EventBuilt = "built"
+	// EventImported: Node is imported, as Outputs.
+	EventImported = "imported"
+	// EventFailed: Node failed, and the build stops.
+	EventFailed = "failed"
+)
+
+// Event is one step of a build.
+type Event struct {
+	Event   string   `json:"event"`
+	Node    string   `json:"node,omitempty"`
+	Job     string   `json:"job,omitempty"`
+	Outputs []string `json:"outputs,omitempty"`
+
+	// Message says what happened, in a line for people. A start and a failure
+	// have none: the failure comes back as the build's error.
+	Message string `json:"message,omitempty"`
 }
 
 // Result says what a build did.
@@ -134,7 +166,9 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 			continue
 		}
 
+		r.opts.Progress(Event{Event: EventStarted, Node: id})
 		if err := r.buildNode(ctx, n); err != nil {
+			r.opts.Progress(Event{Event: EventFailed, Node: id})
 			run.Failed, run.Error = id, err.Error()
 			r.finish(run, result)
 			_ = st.Save(ctx)
@@ -146,10 +180,11 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 		if err := st.Save(ctx); err != nil {
 			return result, err
 		}
+		outputs := st.Nodes[id].Outputs
 		if importID, ok := opts.Imports[id]; ok {
-			r.opts.Progress(fmt.Sprintf("imported %s (id %s)", id, importID))
+			r.opts.Progress(Event{Event: EventImported, Node: id, Outputs: outputs, Message: fmt.Sprintf("imported %s (id %s)", id, importID)})
 		} else {
-			r.opts.Progress("built " + id)
+			r.opts.Progress(Event{Event: EventBuilt, Node: id, Outputs: outputs, Message: "built " + id})
 		}
 	}
 
@@ -286,7 +321,7 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node) error {
 		if err := r.st.Save(ctx); err != nil {
 			return err
 		}
-		r.opts.Progress(fmt.Sprintf("submitted %s (job %s)", n.ID, job))
+		r.opts.Progress(Event{Event: EventSubmitted, Node: n.ID, Job: job, Message: fmt.Sprintf("submitted %s (job %s)", n.ID, job)})
 		if accepted != nil {
 			return accepted
 		}
@@ -325,13 +360,13 @@ func (r *runner) recordedJob(ctx context.Context, n *graph.Node, prov generator.
 	}
 
 	if entry.Hash == n.Hash && entry.Plugin == n.Plugin {
-		r.opts.Progress(fmt.Sprintf("resuming %s (job %s, submitted %s)", n.ID, entry.Job.ID, entry.Job.SubmittedAt))
+		r.opts.Progress(Event{Event: EventResuming, Node: n.ID, Job: entry.Job.ID, Message: fmt.Sprintf("resuming %s (job %s, submitted %s)", n.ID, entry.Job.ID, entry.Job.SubmittedAt)})
 		return entry.Job.ID
 	}
 
 	if old, ok := r.opts.Generators[entry.Plugin]; ok && old == prov {
 		_ = prov.Cancel(ctx, entry.Job.ID)
-		r.opts.Progress(fmt.Sprintf("canceled %s (job %s): its inputs changed", n.ID, entry.Job.ID))
+		r.opts.Progress(Event{Event: EventCanceled, Node: n.ID, Job: entry.Job.ID, Message: fmt.Sprintf("canceled %s (job %s): its inputs changed", n.ID, entry.Job.ID)})
 	}
 
 	return ""
@@ -401,7 +436,7 @@ func (r *runner) jobOptions() jobs.Options {
 		Timeout:         r.opts.JobTimeout,
 		Retries:         r.opts.Retries,
 		RetryDelay:      r.opts.RetryDelay,
-		Progress:        r.opts.Progress,
+		Progress:        func(line string) { r.opts.Progress(Event{Event: EventRetrying, Message: line}) },
 	}
 }
 

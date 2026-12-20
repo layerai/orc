@@ -160,6 +160,7 @@ Say, briefly:
      `~/.config/orc/credentials.yaml`. Never ask them to paste a secret into the chat. Then run
      `orc init` without `-y`, so the user approves the hosts and credentials the plugin asks for.
      Real builds can spend money: show `orc plan` and run `orc build` only when the user asks.
+     `orc plan --out plan.json` then `orc build --plan plan.json` builds exactly the plan shown.
   3. **Ship it.** `orc publish` exports every deliverable that is built, lint-clean and passing
      its tests to `dist/`, for upload by hand, until a publisher plugin is routed.
 
