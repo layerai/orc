@@ -30,13 +30,50 @@ target specs and feed snapshots.
    In a checkout of orc-starters, copying `templates/<template>/` does the same. Ask which
    template fits when it is not obvious, and before unpacking over existing files:
    - `liveops-event-pack`: a mascot and a tagline cut into UA videos and store tiles.
+   - Local templates, which generate real images and video on the user's machine (see
+     [Local templates](#local-templates)):
+     - `social-teaser`: one key art animated into a 5-second clip for Reels and TikTok.
+     - `character-sheet`: a character's references drawn into views and poses, and a spotlight.
+     - `app-store-screenshots`: captioned store screenshots from app captures, per locale.
+     - `liveops-event-pack-local`: `liveops-event-pack` with real key art and a hero clip.
 2. Rename the project in `project.yaml` and replace the example entities, copy and references
    with the user's own.
-3. Run `orc init <dir>`, then `orc validate <dir>` and `orc plan <dir>`.
-4. Templates route every recipe to the built-in `placeholder` generator and every test to the
-   `placeholder` judge, so `orc build -y <dir>` and `orc test <dir>` run with no account. The
-   outputs are stand-ins and the test verdicts check nothing. Say so; do not present either as
-   real.
+3. Run `orc init <dir>`, then `orc validate <dir>` and `orc plan <dir>`. When `project.yaml`
+   declares `plugins`, `orc init` needs the user's approval first: see
+   [Approving plugins](#approving-plugins).
+4. Templates without `plugins` route every recipe to the built-in `placeholder` generator, so
+   `orc build -y <dir>` runs with no account and its outputs are stand-ins. Every template routes
+   tests to the `placeholder` judge, whose verdicts check nothing. Say so; do not present either
+   as real.
+
+## Approving plugins
+
+`orc init` installs each plugin under `plugins` in `project.yaml` and asks the user to approve
+the hosts it may reach and the credentials it may read. The approval is the user's decision:
+
+1. Tell the user each plugin's name, `source` and version, and what it does in this project.
+2. Ask them to approve it.
+3. After their yes, run `orc init -y <dir>`, and show them the hosts and credentials it printed
+   as granted.
+
+An `orc init` that asks for more than the user approved, such as a new host after `server`
+changed, is a new approval: start again at step 1.
+
+## Local templates
+
+The local templates route image and video recipes to the ComfyUI plugin
+(`layerai/orc-plugin-comfy`), which calls a ComfyUI server at `http://127.0.0.1:8188` and nothing
+else. Before building one:
+
+1. Check ComfyUI answers: `curl -s http://127.0.0.1:8188/system_stats`. If it does not, point the
+   user to the setup steps in the orc-starters README, which name the model files each template
+   needs.
+2. Building runs on the user's GPU and takes time: on an Apple M-series Mac an image takes about a
+   minute and a 5-second clip about 35. Tell the user before a build with video. With orc 0.11 or
+   newer, `orc build -y --job-timeout 1h <dir>` waits for the clip; otherwise the build stops
+   after 30 minutes and running it again resumes the same job.
+3. Look at the outputs before calling them done: open the report, and say what looks wrong, such
+   as misspelled captions.
 
 ## Editing rules
 
