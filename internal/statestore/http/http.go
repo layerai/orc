@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 
 	"github.com/layerai/orc/internal/state"
 )
@@ -65,6 +66,22 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// SnapshotAddress is where the store keeps the snapshot of the state at
+// address: the address's path with /snapshot after it, speaking the same
+// conditional GET and PUT. A state at /orc-states/main has its snapshot at
+// /orc-states/main/snapshot.
+func SnapshotAddress(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return strings.TrimSuffix(address, "/") + "/snapshot"
+	}
+
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/snapshot"
+	u.RawPath = ""
+
+	return u.String()
 }
 
 // Store keeps the state at one URL.

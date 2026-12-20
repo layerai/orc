@@ -315,7 +315,7 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 		Files:       map[string]*File{},
 	}
 
-	r.nodes(p, g, st)
+	r.Nodes = Nodes(p, g, st)
 
 	if err := r.files(ctx, p, w.Storage); err != nil {
 		return nil, err
@@ -388,8 +388,12 @@ func describeProject(w *engine.Workspace) Project {
 	return desc
 }
 
-// nodes lists the graph's nodes with where each stands.
-func (r *Report) nodes(p *project.Project, g *graph.Graph, st *state.State) {
+// Nodes lists the graph's nodes in dependency order, with where each stands
+// against the state, then the outputs the state still records that left the
+// project. It reads only the graph and the state, never the storage.
+func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
+	var out []*Node
+
 	changes := map[string]plan.Change{}
 	for _, c := range plan.Compute(g, st).Changes {
 		changes[c.ID] = c
@@ -458,7 +462,7 @@ func (r *Report) nodes(p *project.Project, g *graph.Graph, st *state.State) {
 			node.Status = InFlight
 		}
 
-		r.Nodes = append(r.Nodes, node)
+		out = append(out, node)
 	}
 
 	var retired []string
@@ -474,11 +478,13 @@ func (r *Report) nodes(p *project.Project, g *graph.Graph, st *state.State) {
 
 	for _, id := range retired {
 		entry := st.Nodes[id]
-		r.Nodes = append(r.Nodes, &Node{
+		out = append(out, &Node{
 			ID: id, Kind: kindOf(id), Name: id, Status: Retired, Hash: entry.Hash,
 			BuiltAt: entry.BuiltAt, BuiltBy: entry.Plugin, Outputs: entry.Outputs,
 		})
 	}
+
+	return out
 }
 
 // files reads every output the state records, once per reference.
