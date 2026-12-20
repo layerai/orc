@@ -7,7 +7,7 @@ only that, checks the results against each channel's specs, and publishes them.
 
 Follow the steps below in order. Each one is safe to run again. Where a step says to ask, ask
 the user and wait for the answer. When you finish, tell the user what you did and what is next
-(step 5).
+(step 6).
 
 You need a shell on the user's machine. If you have none, as in a chat app, stop. Tell the user
 that ORC runs locally, and that they should paste the same request into a coding agent with a
@@ -51,9 +51,35 @@ Keep it for later sessions as well:
 - Any other agent: offer to add a line to the project's `AGENTS.md` that says to read
   https://opencreativeruntime.com/skill.md before working on the ORC project.
 
-## 3. Start a project
+## 3. Take stock
 
-Ask the user where to put the project. Suggest `~/orc/my-event`. Then unpack the template there:
+Before you make anything, learn what the user already has. Ask, a few questions at a time, and
+note the answers:
+
+- What they make creatives for (a game, an app, a brand), and where the creatives run: ad
+  networks such as Meta, TikTok, Google or AppLovin, the app stores, other channels. Whether
+  campaigns are live now, and which ones matter most.
+- Where creatives come from today: an in-house team, an agency, generative services such as
+  Layer, fal or ComfyUI. Where the finished files and the source files (characters, logos, brand
+  guides) live: a folder, a shared drive, a design tool.
+- Where copy lives, and in which languages.
+- What repeats: live-ops events and seasons, and what they test across variants, such as hooks,
+  openings or characters.
+- How they measure results (an MMP such as AppsFlyer, Adjust or Singular), and how they name
+  creatives, since metrics are matched by name.
+
+Never ask for passwords, API keys or other secrets. If they have nothing yet, or just want to see
+ORC first, say so and go on with a template.
+
+## 4. Start a project
+
+Ask the user where to put the project. Suggest `~/orc/my-event`, or a name for what they make.
+Make a new directory; if it already holds files, ask before you write into it. Then take one of
+the two paths below.
+
+### From a template
+
+Unpack the template:
 
 ```sh
 mkdir -p ~/orc/my-event
@@ -64,15 +90,40 @@ curl -fsSL https://github.com/layerai/orc-starters/releases/latest/download/live
 videos and 6 store tiles across three ad targets, three locales and two openings. The templates
 are in https://github.com/layerai/orc-starters; each release attaches one archive per template.
 
-If the directory already holds files, ask before unpacking over them.
+### From what they have
 
-## 4. Build it once
+Unpack the same template as a skeleton, then replace its examples with the user's own work,
+following the skill's rules. Copy their files into the project; never move, edit or delete the
+originals. Map what they told you in step 3:
 
-The template sends every generation to the built-in `placeholder` generator and every test to
-the `placeholder` judge, so this step needs no account and spends nothing.
+| What they have | What it becomes |
+| --- | --- |
+| Characters, products, the brand, with reference images | An `Entity`, its images under `refs` |
+| Finished images and videos | A `Material`, and a `Deliverable` built `from` it: orc only fits the files to the target |
+| Raw footage a generation uses, such as gameplay captures | A `Material` |
+| Copy and its translations | A `Copy` per text, with every locale |
+| An event calendar | A `Feed` |
+| Their creative naming convention | `naming` in `project.yaml` |
+| Ad networks and stores they ship to | Each deliverable's `target`, or a `target` axis in its `matrix` |
+
+Start with a few deliverables the user cares about most, not the whole catalog, and show them
+the result before doing more. Where ads differ only by language or by a tested variant, make one
+deliverable with a `matrix` over `locale` or a declared axis; ask before you choose the axes.
+
+Keep every route on the built-in `placeholder` generator and judge for now, so step 5 spends
+nothing.
+
+Ads that are live now stay as they are. orc cannot yet adopt an ad it did not publish, so
+publishing these deliverables through a publisher plugin would put new ads beside the live ones.
+Tell the user this, and do not route a publisher for them unless they ask.
+
+## 5. Build it once
+
+Every generation goes to the built-in `placeholder` generator and every test to the
+`placeholder` judge, so this step needs no account and spends nothing.
 
 ```sh
-cd ~/orc/my-event
+cd ~/orc/my-event  # the project's directory
 orc init -y        # the local store in .orc/; a placeholder project has no plugins to approve
 orc validate
 orc plan           # what will be built, and why
@@ -87,18 +138,21 @@ output.
 If a command fails, read its message. orc says what is wrong and, usually, how to fix it. Fix it
 and run the step again. Do not edit files under `.orc/`.
 
-## 5. Tell the user where they are
+## 6. Tell the user where they are
 
 Say, briefly:
 
 - Where the project is, and that the report is open.
-- That the outputs are placeholders. They show the project's shape, sizes and timing, not real
-  art, and the test verdicts check nothing. Do not present them as real.
+- That generated outputs are placeholders. They show the project's shape, sizes and timing, not
+  real art, and the test verdicts check nothing. Do not present them as real. Deliverables built
+  from the user's own files are their files, fitted to each target.
 - What they can do next, and offer to do it:
-  1. **Make it theirs.** Rename the project in `project.yaml`, then replace the yeti mascot
-     (`entities/yeti.yaml` and its reference images), the tagline (`copy.yaml`) and the event
-     dates (`feeds/winter.json`) with their own. After every edit, run `orc validate` and
-     `orc plan`, and explain the plan.
+  1. **Make it theirs.** From a template: rename the project in `project.yaml`, then replace the
+     yeti mascot (`entities/yeti.yaml` and its reference images), the tagline (`copy.yaml`) and
+     the event dates (`feeds/winter.json`) with their own. From their own work: bring in the
+     deliverables you left out, and offer to turn a finished deliverable into a recipe where they
+     want orc to make new versions. After every edit, run `orc validate` and `orc plan`, and
+     explain the plan.
   2. **Generate for real.** Help the user pick a generator plugin from
      https://github.com/layerai/orc#available-plugins. Its README says what to add under `plugins`
      in `project.yaml` and which credential it needs; route `"*"` to it under `routes.generate`.

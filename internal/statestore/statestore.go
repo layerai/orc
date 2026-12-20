@@ -10,6 +10,7 @@ package statestore
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -39,35 +40,51 @@ type Store interface {
 
 type kind struct {
 	check func(settings map[string]any) error
-	open  func(ctx context.Context, root string, settings map[string]any) (Store, error)
+	open  func(ctx context.Context, root string, settings map[string]any, snapshot bool) (Store, error)
 }
 
 var kinds = map[string]kind{
 	Local: define(func(_ context.Context, root string, c *local.Config) (Store, error) {
 		return local.Open(root, c), nil
-	}),
+	}, func(c *local.Config) { c.Path = SnapshotKey(c.Path) }),
 	"gcs": define(func(ctx context.Context, _ string, c *gcs.Config) (Store, error) {
 		return gcs.Open(ctx, c)
-	}),
+	}, func(c *gcs.Config) { c.Key = SnapshotKey(c.Key) }),
 	"s3": define(func(ctx context.Context, _ string, c *s3.Config) (Store, error) {
 		return s3.Open(ctx, c)
-	}),
+	}, func(c *s3.Config) { c.Key = SnapshotKey(c.Key) }),
 	"azurerm": define(func(ctx context.Context, _ string, c *azurerm.Config) (Store, error) {
 		return azurerm.Open(ctx, c)
-	}),
+	}, func(c *azurerm.Config) { c.Key = SnapshotKey(c.Key) }),
 	"pg": define(func(ctx context.Context, _ string, c *pg.Config) (Store, error) {
 		return pg.Open(ctx, c)
-	}),
+	}, func(c *pg.Config) { c.Key += ".snapshot" }),
 	"kubernetes": define(func(_ context.Context, root string, c *kubernetes.Config) (Store, error) {
 		path := c.ConfigPath
 		if path != "" && !filepath.IsAbs(path) {
 			path = filepath.Join(root, path)
 		}
 		return kubernetes.Open(c, path)
-	}),
+	}, func(c *kubernetes.Config) { c.Key += "-snapshot" }),
 	"http": define(func(_ context.Context, _ string, c *statehttp.Config) (Store, error) {
 		return statehttp.New(c, nil), nil
-	}),
+	}, func(c *statehttp.Config) { *c = *c.Snapshot() }),
+}
+
+// SnapshotSetting is the state setting that has orc write a snapshot of the
+// project's graph beside the state whenever a command saves the state.
+const SnapshotSetting = "snapshot"
+
+// SnapshotKey is where an object store, or the local store, keeps the
+// snapshot of a state kept at key: the same name with .snapshot before its
+// extension, so .orc/state.json has .orc/state.snapshot.json beside it.
+func SnapshotKey(key string) string {
+	ext := path.Ext(key)
+	if strings.Contains(ext, "/") {
+		ext = ""
+	}
+
+	return strings.TrimSuffix(key, ext) + ".snapshot" + ext
 }
 
 // validator is a store's settings, which check themselves and fill in their
@@ -77,7 +94,9 @@ type validator[C any] interface {
 	Validate() error
 }
 
-func define[C any, PC validator[C]](open func(context.Context, string, *C) (Store, error)) kind {
+// define makes a kind from its open function and from snapshot, which moves
+// validated settings from the state to the snapshot beside it.
+func define[C any, PC validator[C]](open func(context.Context, string, *C) (Store, error), snapshot func(*C)) kind {
 	parse := func(settings map[string]any) (*C, error) {
 		var c C
 		if err := decode(settings, &c); err != nil {
@@ -95,10 +114,16 @@ func define[C any, PC validator[C]](open func(context.Context, string, *C) (Stor
 			_, err := parse(settings)
 			return err
 		},
-		open: func(ctx context.Context, root string, settings map[string]any) (Store, error) {
+		open: func(ctx context.Context, root string, settings map[string]any, snap bool) (Store, error) {
 			c, err := parse(settings)
 			if err != nil {
 				return nil, err
+			}
+			if snap {
+				snapshot(c)
+				if err := PC(c).Validate(); err != nil {
+					return nil, fmt.Errorf("the snapshot beside the state: %w", err)
+				}
 			}
 
 			return open(ctx, root, c)
@@ -123,19 +148,69 @@ func Check(ref spec.State) error {
 	if err != nil {
 		return err
 	}
+	settings, _, err := split(ref.Settings)
+	if err != nil {
+		return err
+	}
 
-	return k.check(ref.Settings)
+	return k.check(settings)
 }
 
 // Open returns the store a project's state settings name. root is the
 // project directory.
 func Open(ctx context.Context, root string, ref spec.State) (Store, error) {
+	return open(ctx, root, ref, false)
+}
+
+// OpenSnapshot returns the store that keeps the project's snapshot, beside
+// its state: the same kind of store, with the same settings and credentials,
+// at the snapshot's own key. It holds a document the way the state store
+// does, so a snapshot is written by compare and swap too.
+func OpenSnapshot(ctx context.Context, root string, ref spec.State) (Store, error) {
+	return open(ctx, root, ref, true)
+}
+
+// Snapshots reports whether the project's state settings turn on writing a
+// snapshot whenever a command saves the state.
+func Snapshots(ref spec.State) bool {
+	_, on, err := split(ref.Settings)
+	return err == nil && on
+}
+
+func open(ctx context.Context, root string, ref spec.State, snapshot bool) (Store, error) {
 	k, err := lookup(ref)
 	if err != nil {
 		return nil, err
 	}
+	settings, _, err := split(ref.Settings)
+	if err != nil {
+		return nil, err
+	}
 
-	return k.open(ctx, root, ref.Settings)
+	return k.open(ctx, root, settings, snapshot)
+}
+
+// split takes the snapshot setting, which every kind has, out of a store's
+// own settings.
+func split(settings map[string]any) (map[string]any, bool, error) {
+	value, ok := settings[SnapshotSetting]
+	if !ok {
+		return settings, false, nil
+	}
+
+	on, isBool := value.(bool)
+	if !isBool {
+		return nil, false, fmt.Errorf("%s must be true or false, not %v", SnapshotSetting, value)
+	}
+
+	own := make(map[string]any, len(settings)-1)
+	for key, v := range settings {
+		if key != SnapshotSetting {
+			own[key] = v
+		}
+	}
+
+	return own, on, nil
 }
 
 func lookup(ref spec.State) (kind, error) {
@@ -177,7 +252,7 @@ func decode(settings map[string]any, into any) error {
 		}
 		slices.Sort(names)
 
-		return fmt.Errorf("unknown field %q (known: type, %s)", unknown[0], strings.Join(names, ", "))
+		return fmt.Errorf("unknown field %q (known: type, %s, %s)", unknown[0], SnapshotSetting, strings.Join(names, ", "))
 	}
 
 	data, err := yaml.Marshal(settings)

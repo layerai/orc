@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.13.0](https://github.com/layerai/orc/compare/v0.12.0...v0.13.0) (2026-12-20)
+
+
+### Features
+
+* let the http state store keep its snapshot at snapshot_address ([#81](https://github.com/layerai/orc/issues/81)) ([755c85c](https://github.com/layerai/orc/commit/755c85cff8bc8999b85815176b8da28a4beaba2a))
+* move a project to and from a JSON bundle with orc pack and orc unpack ([#79](https://github.com/layerai/orc/issues/79)) ([235836f](https://github.com/layerai/orc/commit/235836fb78cf8f8c238f5ea7b8119707e2d26bd7))
+* write a versioned snapshot of the graph beside the state ([#78](https://github.com/layerai/orc/issues/78)) ([4db3223](https://github.com/layerai/orc/commit/4db32231378a624d3c04c3f1b39c696b085f4433))
+
+## [0.12.0](https://github.com/layerai/orc/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### Features
+
+* let plugins read and store files with orc_store_read and orc_store_put ([#74](https://github.com/layerai/orc/issues/74)) ([7e4d912](https://github.com/layerai/orc/commit/7e4d9121a7beef8f7a98c7d0a40a6a01a963b006))
+
 ## [0.11.0](https://github.com/layerai/orc/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 

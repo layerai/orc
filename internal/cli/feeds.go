@@ -29,6 +29,7 @@ func openFeeds(cmd *cobra.Command, dir string, mode feed.Mode, persist bool, rep
 	}
 
 	w.Storage = projectStorage(cmd, w.Project, w.Lock, w.State)
+	track(cmd, w)
 
 	renderFeedChanges(report, w.FeedChanges, updates)
 	if persist && feed.Persist(w.FeedChanges) {
