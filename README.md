@@ -172,6 +172,12 @@ record, and saves again. Two builds of different nodes keep both; for the same n
 wins. A save outlives Ctrl-C, so an interrupted build keeps what it finished and the jobs it paid
 for. Turn on versioning for a bucket that holds a state, to recover from a bad write.
 
+A service that shows a project, such as a dashboard or a build service, needs its whole graph, not
+only the nodes the state records. Add `snapshot: true` to the state settings and every command that
+saves the state also writes a snapshot beside it: every node, with whether it is current, new or
+stale and why, what was built and where it was published, in a versioned JSON format. `orc
+snapshot` prints one, and `orc snapshot --write` saves one ([format](docs/snapshot.md)).
+
 The state names its project, and `orc` refuses one another project wrote. Moving the state between
 stores is copying the document: `orc` has nothing to migrate, and the settings are in no hash.
 
@@ -507,7 +513,8 @@ standard output. The HTML page needs nothing but a browser: its styles, script a
 it, and so are previews of the outputs, read from the storage. An output larger than
 `--max-inline` (16 MiB by default) is shown from the local store by its `file://` URL instead,
 which works on the machine that wrote the report. The CSV has one row per node; the JSON has the
-whole model, without the outputs' content.
+whole model, without the outputs' content. A program that reads where a project stands should read a
+[snapshot](docs/snapshot.md) instead: its format is versioned, and the report's JSON is not.
 
 ## What works and what is next
 

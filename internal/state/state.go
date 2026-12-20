@@ -277,6 +277,13 @@ func Load(ctx context.Context, store Store, project string) (*State, error) {
 	return s, nil
 }
 
+// StoredVersion is the store's version of the document this state was read
+// from or last saved as, or "" when the store holds none. It changes with
+// every save that wrote something.
+func (s *State) StoredVersion() string {
+	return s.version
+}
+
 // Exists reports whether the store held a state when it was read.
 func (s *State) Exists() bool {
 	return s.version != ""
