@@ -1,8 +1,10 @@
 // Command testgenerator is the generator plugin orc's build tests run, written
 // with the SDK. test.sync finishes on submit with an output it stored
 // through orc, asking the media server for the route's model when there is
-// one, or for the model a test.example/model annotation names; test.async returns a job that finishes after the configured
-// delay with an output URL orc downloads.
+// one, or for the model a test.example/model annotation names; test.local
+// reads its inputs' files from the store and stores their contents joined,
+// working on them itself as a local tool would; test.async returns a job
+// that finishes after the configured delay with an output URL orc downloads.
 //
 // It treats its inputs as a service would: it "uploads" each input file
 // and "makes" a resource for each input node, reporting their IDs, and logs
@@ -76,6 +78,24 @@ func (generator) Submit(req sdk.Request) (*sdk.Submission, error) {
 			return nil, err
 		}
 		return &sdk.Submission{Outputs: []sdk.Output{{Ref: stored.Ref, MediaType: stored.MediaType}}, Resources: made}, nil
+
+	case "test.local":
+		var joined []byte
+		for _, in := range req.Inputs {
+			for _, ref := range in.Refs {
+				data, err := sdk.StoreRead(ref)
+				if err != nil {
+					return nil, err
+				}
+				joined = append(joined, data...)
+			}
+		}
+
+		stored, err := sdk.StorePut(append([]byte("local: "), joined...))
+		if err != nil {
+			return nil, err
+		}
+		return &sdk.Submission{Outputs: []sdk.Output{{Ref: stored.Ref, MediaType: "image/png"}}}, nil
 
 	case "test.async":
 		sdk.Log("info", "submitted "+req.Node)

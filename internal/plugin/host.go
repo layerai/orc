@@ -15,11 +15,18 @@ import (
 	"strings"
 
 	extism "github.com/extism/go-sdk"
+
+	"github.com/layerai/orc/internal/storage"
 )
 
 // MaxHTTPResponseBytes caps a response orc_http returns into plugin memory.
 // Larger content belongs in the store, through orc_store_fetch.
 const MaxHTTPResponseBytes = 8 << 20
+
+// MaxStoreBytes caps a file orc_store_read returns into plugin memory and one
+// orc_store_put stores: enough for a large image, which a plugin may need to
+// read whole to work on it.
+const MaxStoreBytes = 64 << 20
 
 // ---- Wire types ----
 
@@ -64,6 +71,30 @@ type storeFetchResponse struct {
 	Error     *Error `json:"error,omitempty"`
 }
 
+// storeReadRequest is orc_store_read's input.
+type storeReadRequest struct {
+	Ref string `json:"ref"`
+}
+
+// storeReadResponse is orc_store_read's output.
+type storeReadResponse struct {
+	Data  []byte `json:"data,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Error *Error `json:"error,omitempty"`
+}
+
+// storePutRequest is orc_store_put's input.
+type storePutRequest struct {
+	Data []byte `json:"data"`
+}
+
+// storePutResponse is orc_store_put's output.
+type storePutResponse struct {
+	Ref   string `json:"ref,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Error *Error `json:"error,omitempty"`
+}
+
 // logRequest is orc_log's input.
 type logRequest struct {
 	Level   string `json:"level"`
@@ -87,6 +118,8 @@ func (h *hostFunctions) functions() []extism.HostFunction {
 	return []extism.HostFunction{
 		extism.NewHostFunctionWithStack("orc_http", h.jsonCall(h.http), ptr, ptr),
 		extism.NewHostFunctionWithStack("orc_store_fetch", h.jsonCall(h.storeFetch), ptr, ptr),
+		extism.NewHostFunctionWithStack("orc_store_read", h.jsonCall(h.storeRead), ptr, ptr),
+		extism.NewHostFunctionWithStack("orc_store_put", h.jsonCall(h.storePut), ptr, ptr),
 		extism.NewHostFunctionWithStack("orc_log", h.log, ptr, nil),
 	}
 }
@@ -303,6 +336,56 @@ func (h *hostFunctions) fetchToStore(ctx context.Context, req storeFetchRequest)
 	}
 
 	return storeFetchResponse{Ref: ref, Size: counted.n, MediaType: resp.Header.Get("Content-Type")}
+}
+
+// ---- orc_store_read and orc_store_put ----
+
+// storeRead returns a stored file's content, for a plugin that works on it
+// itself instead of sending it to a service. Reading needs no permission: a
+// plugin can already send any stored file to its approved hosts with
+// body_ref, and a ref is the hash of content it was given.
+func (h *hostFunctions) storeRead(ctx context.Context, input []byte) any {
+	var req storeReadRequest
+	if err := json.Unmarshal(input, &req); err != nil {
+		return storeReadResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
+	}
+
+	size, err := h.host.Storage.Size(ctx, req.Ref)
+	if err != nil {
+		return storeReadResponse{Error: &Error{Code: CodeNotFound, Message: fmt.Sprintf("%s: %v", req.Ref, err)}}
+	}
+	if size > MaxStoreBytes {
+		return storeReadResponse{Error: &Error{Code: CodeTooLarge, Message: fmt.Sprintf("%s is %d bytes, over the %d orc_store_read returns", req.Ref, size, MaxStoreBytes)}}
+	}
+
+	data, err := storage.ReadAll(ctx, h.host.Storage, req.Ref)
+	if err != nil {
+		return storeReadResponse{Error: &Error{Code: CodeUnavailable, Message: fmt.Sprintf("%s: %v", req.Ref, err), Retryable: true}}
+	}
+
+	return storeReadResponse{Data: data, Size: int64(len(data))}
+}
+
+// storePut stores content a plugin made itself and returns its ref, which
+// the plugin returns as an output.
+func (h *hostFunctions) storePut(ctx context.Context, input []byte) any {
+	var req storePutRequest
+	if err := json.Unmarshal(input, &req); err != nil {
+		return storePutResponse{Error: &Error{Code: CodeInvalidInput, Message: err.Error()}}
+	}
+	if len(req.Data) == 0 {
+		return storePutResponse{Error: &Error{Code: CodeInvalidInput, Message: "orc_store_put needs data"}}
+	}
+	if len(req.Data) > MaxStoreBytes {
+		return storePutResponse{Error: &Error{Code: CodeTooLarge, Message: fmt.Sprintf("the content is %d bytes, over the %d orc_store_put stores", len(req.Data), MaxStoreBytes)}}
+	}
+
+	ref, err := h.host.Storage.Put(ctx, bytes.NewReader(req.Data))
+	if err != nil {
+		return storePutResponse{Error: &Error{Code: CodeUnavailable, Message: "storing the content: " + err.Error(), Retryable: true}}
+	}
+
+	return storePutResponse{Ref: ref, Size: int64(len(req.Data))}
 }
 
 // ---- orc_log ----

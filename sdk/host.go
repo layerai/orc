@@ -14,6 +14,12 @@ func orcHTTP(ptr uint64) uint64
 //go:wasmimport extism:host/user orc_store_fetch
 func orcStoreFetch(ptr uint64) uint64
 
+//go:wasmimport extism:host/user orc_store_read
+func orcStoreRead(ptr uint64) uint64
+
+//go:wasmimport extism:host/user orc_store_put
+func orcStorePut(ptr uint64) uint64
+
 //go:wasmimport extism:host/user orc_log
 func orcLog(ptr uint64)
 
@@ -146,7 +152,7 @@ func statusError(method, url string, status int) *Error {
 
 // ---- Store ----
 
-// Stored is a file orc downloaded into its store.
+// Stored is a file in orc's store: one orc downloaded, or one the plugin put.
 type Stored struct {
 	Ref       string `json:"ref"`
 	Size      int64  `json:"size"`
@@ -166,6 +172,38 @@ func StoreFetch(url, credential string) (*Stored, error) {
 	var reply storeReply
 	if err := call(orcStoreFetch, req, &reply); err != nil {
 		return nil, Errorf(CodeInternal, "orc_store_fetch: %v", err)
+	}
+	if reply.Error != nil {
+		return nil, reply.Error
+	}
+
+	return &reply.Stored, nil
+}
+
+// StoreRead returns a stored file's content, such as an input's file, for a
+// plugin that works on it itself. Files over 64 MB fail with CodeTooLarge;
+// send those to a service with HTTPRequest.BodyRef instead.
+func StoreRead(ref string) ([]byte, error) {
+	var reply struct {
+		Data  []byte `json:"data"`
+		Error *Error `json:"error,omitempty"`
+	}
+	if err := call(orcStoreRead, map[string]string{"ref": ref}, &reply); err != nil {
+		return nil, Errorf(CodeInternal, "orc_store_read: %v", err)
+	}
+	if reply.Error != nil {
+		return nil, reply.Error
+	}
+
+	return reply.Data, nil
+}
+
+// StorePut stores content the plugin made, up to 64 MB, and returns its ref.
+// Return Output{Ref: stored.Ref, MediaType: ...} for it.
+func StorePut(data []byte) (*Stored, error) {
+	var reply storeReply
+	if err := call(orcStorePut, map[string][]byte{"data": data}, &reply); err != nil {
+		return nil, Errorf(CodeInternal, "orc_store_put: %v", err)
 	}
 	if reply.Error != nil {
 		return nil, reply.Error

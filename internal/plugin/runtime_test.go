@@ -292,6 +292,84 @@ func TestStoreFetchKeepsBytesOutOfThePlugin(t *testing.T) {
 	}
 }
 
+func TestStoreReadAndPut(t *testing.T) {
+	f := newFixture(t, approved, nil, 0)
+	ctx := context.Background()
+
+	ref, err := f.store.Put(ctx, strings.NewReader("an input image"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type reply struct {
+		Data  []byte        `json:"data"`
+		Ref   string        `json:"ref"`
+		Size  int64         `json:"size"`
+		Error *plugin.Error `json:"error"`
+	}
+
+	// A plugin reads a stored file whole...
+	var read reply
+	if err := f.plugin.Call(ctx, "store_read", map[string]any{"ref": ref}, &read); err != nil {
+		t.Fatal(err)
+	}
+	if string(read.Data) != "an input image" || read.Size != 14 || read.Error != nil {
+		t.Fatalf("read = %+v", read)
+	}
+
+	// ...and stores what it made from it.
+	var put reply
+	if err := f.plugin.Call(ctx, "store_put", map[string]any{"data": []byte("a captioned image")}, &put); err != nil {
+		t.Fatal(err)
+	}
+	if put.Error != nil || put.Size != 17 {
+		t.Fatalf("put = %+v", put)
+	}
+	stored, err := storage.ReadAll(ctx, f.store, put.Ref)
+	if err != nil || string(stored) != "a captioned image" {
+		t.Fatalf("stored %q, %v", stored, err)
+	}
+
+	for _, c := range []struct {
+		name     string
+		function string
+		input    map[string]any
+		code     string
+	}{
+		{"a ref not in the store", "store_read", map[string]any{"ref": "sha256:" + strings.Repeat("0", 64)}, plugin.CodeNotFound},
+		{"nothing to put", "store_put", map[string]any{}, plugin.CodeInvalidInput},
+	} {
+		var got reply
+		if err := f.plugin.Call(ctx, c.function, c.input, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Error == nil || got.Error.Code != c.code {
+			t.Errorf("%s: error = %+v, want %s", c.name, got.Error, c.code)
+		}
+	}
+
+	// A file over the cap stays out of plugin memory.
+	big, err := f.store.Put(ctx, io.LimitReader(zeros{}, plugin.MaxStoreBytes+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tooBig reply
+	if err := f.plugin.Call(ctx, "store_read", map[string]any{"ref": big}, &tooBig); err != nil {
+		t.Fatal(err)
+	}
+	if tooBig.Error == nil || tooBig.Error.Code != plugin.CodeTooLarge || len(tooBig.Data) != 0 {
+		t.Errorf("reading %d bytes: error = %+v, %d bytes returned", plugin.MaxStoreBytes+1, tooBig.Error, len(tooBig.Data))
+	}
+}
+
+// zeros reads as an endless run of zero bytes.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
 func TestMultipartUploadStreamsStoredFiles(t *testing.T) {
 	f := newFixture(t, approved, nil, 0)
 
