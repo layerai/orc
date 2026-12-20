@@ -91,4 +91,24 @@ func TestOpenSnapshotUsesTheStoreBesideTheState(t *testing.T) {
 	if h.String() != "https://example.com/orc-states/main/snapshot" {
 		t.Errorf("http snapshot store = %s", h)
 	}
+
+	elsewhere := spec.State{Type: "http", Settings: map[string]any{
+		"address":          "https://example.com/environments/main/state",
+		"snapshot_address": "https://example.com/environments/main/snapshot",
+	}}
+	h, err = statestore.OpenSnapshot(ctx, root, elsewhere)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.String() != "https://example.com/environments/main/snapshot" {
+		t.Errorf("http snapshot store with snapshot_address = %s", h)
+	}
+
+	state, err := statestore.Open(ctx, root, elsewhere)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.String() != "https://example.com/environments/main/state" {
+		t.Errorf("http state store with snapshot_address = %s", state)
+	}
 }

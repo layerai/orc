@@ -35,10 +35,19 @@ The snapshot lives in the same store as the state, with the same settings and cr
 | `s3`, `gcs`, `azurerm` | `key: orc/frostfall.json` | `orc/frostfall.snapshot.json` |
 | `pg` | row `frostfall` | row `frostfall.snapshot` |
 | `kubernetes` | ConfigMap `orc-state-frostfall` | ConfigMap `orc-state-frostfall-snapshot` |
-| `http` | `address` | `address` + `/snapshot`, such as `/orc-states/frostfall/snapshot` |
+| `http` | `address` | `snapshot_address`, or else `address` + `/snapshot`, such as `/orc-states/frostfall/snapshot` |
 
 A snapshot is written the way the state is, by compare and swap, so two writers never tear it. An
-`http` server serves the snapshot address with the same conditional `GET` and `PUT` as the state.
+`http` server serves the snapshot address with the same conditional `GET` and `PUT` as the state. Set
+`snapshot_address` when the server keeps the snapshot somewhere other than beside the state's URL:
+
+```yaml
+state:
+  type: http
+  address: https://example.com/environments/frostfall/state
+  snapshot_address: https://example.com/environments/frostfall/snapshot
+  snapshot: true
+```
 When two commands finish out of order, the one taken later stays: `orc` does not replace a stored
 snapshot whose `generated_at` is later than its own.
 

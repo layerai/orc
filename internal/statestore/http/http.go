@@ -37,6 +37,11 @@ const maxState = 256 << 20
 type Config struct {
 	// Address is the state's URL.
 	Address string `yaml:"address"`
+
+	// SnapshotAddress is the URL of the snapshot beside the state, for a
+	// server that keeps it somewhere other than Address with /snapshot after
+	// it. It speaks the same conditional GET and PUT as the state.
+	SnapshotAddress string `yaml:"snapshot_address"`
 }
 
 // Validate checks the settings.
@@ -44,13 +49,27 @@ func (c *Config) Validate() error {
 	if c.Address == "" {
 		return fmt.Errorf("address is required: the URL of the state")
 	}
+	if err := checkAddress("address", c.Address); err != nil {
+		return err
+	}
 
-	u, err := url.Parse(c.Address)
+	if c.SnapshotAddress != "" {
+		if err := checkAddress("snapshot_address", c.SnapshotAddress); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkAddress checks the URL in the setting called name.
+func checkAddress(name, address string) error {
+	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("address %q is not a URL", c.Address)
+		return fmt.Errorf("%s %q is not a URL", name, address)
 	}
 	if u.User != nil {
-		return fmt.Errorf("address must not hold credentials; set %s, or %s and %s", EnvToken, EnvUsername, EnvPassword)
+		return fmt.Errorf("%s must not hold credentials; set %s, or %s and %s", name, EnvToken, EnvUsername, EnvPassword)
 	}
 
 	switch u.Scheme {
@@ -59,19 +78,31 @@ func (c *Config) Validate() error {
 		// Credentials and the state travel in the clear over http, so only
 		// a server on this machine may use it.
 		if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return fmt.Errorf("address %q must use https", c.Address)
+			return fmt.Errorf("%s %q must use https", name, address)
 		}
 	default:
-		return fmt.Errorf("address %q must use https", c.Address)
+		return fmt.Errorf("%s %q must use https", name, address)
 	}
 
 	return nil
 }
 
+// Snapshot is the settings of the store that keeps the snapshot beside the
+// state: at SnapshotAddress when it is set, and otherwise at the state's
+// address with /snapshot after it.
+func (c *Config) Snapshot() *Config {
+	address := c.SnapshotAddress
+	if address == "" {
+		address = SnapshotAddress(c.Address)
+	}
+
+	return &Config{Address: address}
+}
+
 // SnapshotAddress is where the store keeps the snapshot of the state at
-// address: the address's path with /snapshot after it, speaking the same
-// conditional GET and PUT. A state at /orc-states/main has its snapshot at
-// /orc-states/main/snapshot.
+// address when no snapshot_address is set: the address's path with
+// /snapshot after it. A state at /states/main has its snapshot at
+// /states/main/snapshot.
 func SnapshotAddress(address string) string {
 	u, err := url.Parse(address)
 	if err != nil {

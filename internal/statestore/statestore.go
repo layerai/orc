@@ -68,7 +68,7 @@ var kinds = map[string]kind{
 	}, func(c *kubernetes.Config) { c.Key += "-snapshot" }),
 	"http": define(func(_ context.Context, _ string, c *statehttp.Config) (Store, error) {
 		return statehttp.New(c, nil), nil
-	}, func(c *statehttp.Config) { c.Address = statehttp.SnapshotAddress(c.Address) }),
+	}, func(c *statehttp.Config) { *c = *c.Snapshot() }),
 }
 
 // SnapshotSetting is the state setting that has orc write a snapshot of the

@@ -55,4 +55,17 @@ func TestHTTPStoreSettings(t *testing.T) {
 			t.Errorf("address %q: err = %v, want %q", address, err, want)
 		}
 	}
+
+	for snapshot, want := range map[string]string{
+		"":                                     "",
+		"https://example.com/snapshots/main":   "",
+		"http://example.com/snapshots/main":    "snapshot_address \"http://example.com/snapshots/main\" must use https",
+		"https://user:pw@example.com/snapshot": "snapshot_address must not hold credentials",
+		"not a url":                            "snapshot_address \"not a url\" is not a URL",
+	} {
+		err := (&statehttp.Config{Address: "https://example.com/state", SnapshotAddress: snapshot}).Validate()
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("snapshot_address %q: err = %v, want %q", snapshot, err, want)
+		}
+	}
 }
