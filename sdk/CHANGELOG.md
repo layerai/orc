@@ -2,6 +2,13 @@
 
 The ORC plugin SDK, released as github.com/layerai/orc/sdk with tags sdk/vX.Y.Z.
 
+## [0.9.0](https://github.com/layerai/orc/compare/sdk/v0.8.0...sdk/v0.9.0) (2026-12-20)
+
+
+### Features
+
+* let plugins read and store files with orc_store_read and orc_store_put ([#74](https://github.com/layerai/orc/issues/74)) ([7e4d912](https://github.com/layerai/orc/commit/7e4d9121a7beef8f7a98c7d0a40a6a01a963b006))
+
 ## [0.8.0](https://github.com/layerai/orc/compare/sdk/v0.7.0...sdk/v0.8.0) (2026-12-18)
 
 
