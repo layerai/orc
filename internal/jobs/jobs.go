@@ -18,7 +18,7 @@ type Options struct {
 	MaxPollInterval time.Duration
 
 	// Timeout bounds how long one job is polled. A job that runs out stays
-	// recorded in the lock, and the next run resumes it.
+	// recorded in the state, and the next run resumes it.
 	Timeout time.Duration
 
 	// Retries is how many times a retryable error is retried, and RetryDelay
@@ -96,6 +96,17 @@ func Retry(ctx context.Context, o Options, fn func() error) error {
 	}
 }
 
+// TimeoutError is a job that did not finish within the timeout. It stays
+// recorded in the state, and the next run resumes it.
+type TimeoutError struct {
+	Job   string
+	After time.Duration
+}
+
+func (e *TimeoutError) Error() string {
+	return fmt.Sprintf("job %s did not finish within %s; it stays recorded in the state, and the next run resumes it", e.Job, e.After)
+}
+
 // Wait polls a job until poll reports it done, waiting as the service asks
 // (pollAfter) or with a doubling interval. Each poll is retried like Retry.
 func Wait(ctx context.Context, o Options, job string, poll func() (done bool, pollAfter time.Duration, err error)) error {
@@ -117,7 +128,7 @@ func Wait(ctx context.Context, o Options, job string, poll func() (done bool, po
 		}
 
 		if time.Now().After(deadline) {
-			return fmt.Errorf("job %s did not finish within %s; it stays recorded in orc.lock, and the next run resumes it", job, o.Timeout)
+			return &TimeoutError{Job: job, After: o.Timeout}
 		}
 
 		wait := interval
