@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	extism "github.com/extism/go-sdk"
@@ -134,6 +135,9 @@ func (p *Plugin) Call(ctx context.Context, function string, input, output any) e
 
 	instance, err := p.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: moduleConfig()})
 	if err != nil {
+		if missing := missingHostFunction(err); missing != "" {
+			return fmt.Errorf("plugin %s calls the host function %s, which this version of orc does not provide: upgrade orc", p.name, missing)
+		}
 		return fmt.Errorf("starting plugin %s: %w", p.name, err)
 	}
 	defer func() { _ = instance.Close(ctx) }()
@@ -202,4 +206,20 @@ func stringConfig(config map[string]any) (map[string]string, error) {
 	}
 
 	return out, nil
+}
+
+// missingHostFunction returns the orc host function a plugin imports that
+// this orc lacks, as wazero reports it, so a plugin built for a newer orc
+// fails with what to do about it.
+func missingHostFunction(err error) string {
+	_, rest, ok := strings.Cut(err.Error(), `instantiating module: "`)
+	if !ok {
+		return ""
+	}
+	name, rest, ok := strings.Cut(rest, `"`)
+	if !ok || !strings.HasPrefix(rest, ` is not exported in module "extism:host/user"`) {
+		return ""
+	}
+
+	return name
 }

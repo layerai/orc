@@ -20,6 +20,12 @@ func orcHTTP(ptr uint64) uint64
 //go:wasmimport extism:host/user orc_store_fetch
 func orcStoreFetch(ptr uint64) uint64
 
+//go:wasmimport extism:host/user orc_store_read
+func orcStoreRead(ptr uint64) uint64
+
+//go:wasmimport extism:host/user orc_store_put
+func orcStorePut(ptr uint64) uint64
+
 //go:wasmimport extism:host/user orc_log
 func orcLog(ptr uint64)
 
@@ -43,7 +49,7 @@ func describe() int32 {
 		"types":     []string{"generator"},
 		"generator": map[string]any{"recipes": []string{"image.*", "test.*"}},
 		"permissions": map[string]any{
-			"hosts":       []string{"127.0.0.1"},
+			"hosts": []string{"127.0.0.1"},
 			"credentials": []map[string]string{
 				{"name": "test", "description": "A token for the test server"},
 				{"name": "key", "description": "A key the test server takes in the URL", "query": "key"},
@@ -83,6 +89,32 @@ func storeFetch() int32 {
 	}
 
 	pdk.Output(hostCall(orcStoreFetch, req))
+	return 0
+}
+
+// store_read passes its input to orc_store_read and returns the reply.
+//
+//go:wasmexport store_read
+func storeRead() int32 {
+	var req map[string]any
+	if err := pdk.InputJSON(&req); err != nil {
+		return fail("invalid_input", err.Error(), false)
+	}
+
+	pdk.Output(hostCall(orcStoreRead, req))
+	return 0
+}
+
+// store_put passes its input to orc_store_put and returns the reply.
+//
+//go:wasmexport store_put
+func storePut() int32 {
+	var req map[string]any
+	if err := pdk.InputJSON(&req); err != nil {
+		return fail("invalid_input", err.Error(), false)
+	}
+
+	pdk.Output(hostCall(orcStorePut, req))
 	return 0
 }
 

@@ -11,7 +11,7 @@ This document defines how `orc` finds, trusts, runs and talks to plugins.
 Plugins are **WebAssembly modules**, run in-process by the [Extism](https://extism.org) runtime on
 [wazero](https://wazero.io). They talk to `orc` through Extism's calling convention with JSON
 messages, and reach the outside world only through host functions that `orc` provides:
-`orc_http`, `orc_store_fetch` and `orc_log`. A plugin declares the hosts it calls and the
+`orc_http`, `orc_store_fetch`, `orc_store_read`, `orc_store_put` and `orc_log`. A plugin declares the hosts it calls and the
 credentials it needs; `orc` shows them for approval and enforces them on every call.
 
 ## Goals
@@ -178,7 +178,8 @@ Function names are prefixed by type. A plugin implements the functions of every 
 
 An output is `{ "url": "...", "media_type": "image/png" }` or `{ "ref": "sha256:..." }`. For a
 URL, `orc` downloads the file into the storage itself, within the plugin's approved hosts. A ref
-must already be in the store, usually from `orc_store_fetch`.
+must already be in the store: from `orc_store_fetch`, or from `orc_store_put` for a file the plugin
+made itself.
 
 `model` is the model the project's generate route for the recipe names, or absent when it names none.
 `orc` does not interpret it: the generator maps it to a model it serves, or fails the call with
@@ -398,7 +399,13 @@ output, an asset made for a deliverable: each is a resource.
 | --- | --- |
 | `orc_http` | Makes an HTTP request for the plugin. The URL's host must be in the plugin's approved hosts. `credential` names an approved credential, which `orc` resolves and adds as a header or query parameter; the plugin never sees it. The body can be inline or `body_ref`, a store reference `orc` streams from the storage, so a plugin can upload an output without reading it. `multipart` sends a `multipart/form-data` body instead: `fields` of text and `files`, each a `field`, `filename`, `ref` and optional `media_type`, streamed from the storage with an exact `Content-Length`. Send one of `body`, `body_ref` and `multipart`. Responses are capped (default 8 MB) and returned inline. |
 | `orc_store_fetch` | Downloads a URL straight into the storage and returns its ref. Same host and credential rules as `orc_http`. |
+| `orc_store_read` | Returns a stored file's content (`{ "ref" }` in, `{ "data", "size" }` out), for a plugin that works on a file itself, such as drawing text onto an input image, instead of sending it to a service. Files over 64 MB fail with `too_large`. It needs no approval: a plugin can already send any stored file to its approved hosts with `body_ref`. |
+| `orc_store_put` | Stores content the plugin made (`{ "data" }` in, up to 64 MB) and returns its `ref` and `size`, for the plugin to return as an output. |
 | `orc_log` | Writes a line to `orc`'s output, with a level, prefixed with the plugin's name. |
+
+A plugin that imports a host function its `orc` lacks, because it was built for a newer one, fails
+to load with an error naming the function and saying to upgrade `orc`. `orc_store_read` and
+`orc_store_put` arrived in `orc` 0.12.
 
 A credential's `header` and `prefix` say how `orc` sends it; without them it goes as
 `Authorization: Bearer <secret>`. A service that takes its key in the URL gets a credential with
@@ -442,7 +449,7 @@ ignore fields they do not know.
 - **Go:** `github.com/layerai/orc/sdk`, its own module in this repository's `sdk/` directory. A
   plugin calls `sdk.Register` with its description and a `Generator` (other types follow), and the
   SDK exports the protocol's functions, converts JSON, reports errors in the protocol's format,
-  and wraps the host functions (`sdk.HTTP`, `sdk.JSON`, `sdk.StoreFetch`, `sdk.Log`,
+  and wraps the host functions (`sdk.HTTP`, `sdk.JSON`, `sdk.StoreFetch`, `sdk.StoreRead`, `sdk.StorePut`, `sdk.Log`,
   `sdk.Config`). `testdata/plugins/testgenerator` is a complete generator written with it.
   `describe` runs with the plugin's config, so a plugin can set `Plugin.Describe` to adjust its
   description from it, such as asking for the host of a server the project configures. `orc init`

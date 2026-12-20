@@ -199,6 +199,39 @@ func TestBuildJobTimeout(t *testing.T) {
 	}
 }
 
+func TestAPluginWorksOnStoredFilesItself(t *testing.T) {
+	root, _ := generatorProject(t)
+	testutil.Write(t, root, "local.yaml", `version: orc/v1
+kind: Asset
+name: captioned
+recipe: test.local
+from: asset.sketch
+`)
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, "", "build", "-y", root); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "generator-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := st.Nodes["asset.captioned"]
+	if !ok || len(entry.Outputs) != 1 {
+		t.Fatalf("asset.captioned = %+v", entry)
+	}
+
+	// The generator read the sketch's output from the store and stored what
+	// it made of it, with no service in between.
+	data, err := storage.ReadAll(context.Background(), storage.NewLocal(root), entry.Outputs[0])
+	if want := "local: generated for asset.sketch by sketch-v2"; err != nil || string(data) != want {
+		t.Errorf("output = %q, %v; want %q", data, err, want)
+	}
+}
+
 func TestValidateWarnsAboutModelsAPluginDoesNotList(t *testing.T) {
 	root, _ := generatorProject(t)
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
