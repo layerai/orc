@@ -234,7 +234,9 @@ to the plugin's requests itself. Credentials come from `ORC_CREDENTIAL_<NAME>` o
 
 Generation runs as jobs: `orc build` submits each asset to its generator, records the job in
 the state, and polls until it is done, so an interrupted build resumes its jobs instead of paying
-for them again. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
+for them again. It waits up to 30 minutes for each job; a slower one, such as a video on a laptop
+GPU, stays in the state for the next build, or `--job-timeout 2h` waits longer. `orc test` and
+`orc publish` take the same flag. To write a plugin in Go, use the SDK in [`sdk/`](sdk)
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testgenerator`](testdata/plugins/testgenerator).
 

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/layerai/orc/internal/feed"
+	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
 	"github.com/layerai/orc/internal/publisher"
@@ -16,6 +17,7 @@ import (
 
 func newPublishCmd() *cobra.Command {
 	var yes bool
+	var timeout time.Duration
 	var selectors []string
 
 	cmd := &cobra.Command{
@@ -79,10 +81,11 @@ func newPublishCmd() *cobra.Command {
 				Storage:    w.Storage,
 				Publishers: publishers,
 				Selector:   selector,
+				Jobs:       jobs.Options{Timeout: timeout},
 				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			})
 			if err != nil {
-				return err
+				return withTimeoutHint(err)
 			}
 
 			published, updated, retired := 0, 0, 0
@@ -112,6 +115,7 @@ func newPublishCmd() *cobra.Command {
 
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "publish without asking for confirmation")
 	cmd.Flags().StringArrayVarP(&selectors, "selector", "l", nil, "publish only deliverables whose label or axis matches key=value; repeat to narrow")
+	addJobTimeout(cmd, &timeout)
 
 	return cmd
 }

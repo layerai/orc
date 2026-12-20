@@ -202,7 +202,7 @@ lists it as `resume`. If the node's inputs changed in the meantime, `orc` cancel
 submits a new one. A poll error coded `rejected`, `invalid_input` or `not_found` means the job is over
 without outputs (refused, failed or unknown to the generator): `orc` removes it from the state, so the
 next build submits it again. Any other poll error keeps the job recorded, for the next build to resume. Polls start two seconds apart and double up to fifteen, unless the plugin
-returns `poll_after_ms`; a job that runs past thirty minutes stays recorded for the next build.
+returns `poll_after_ms`; a job that runs past `--job-timeout` (thirty minutes by default) stays recorded for the next build.
 Errors marked `retryable` are retried three times, honoring `retry_after_ms`.
 
 Each call runs in a fresh instance, so a generator keeps nothing between calls: whatever `poll`

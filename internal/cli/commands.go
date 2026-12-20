@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/layerai/orc/internal/diag"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/generator"
+	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
 	"github.com/layerai/orc/internal/plan"
@@ -165,6 +167,7 @@ func newPlanCmd() *cobra.Command {
 
 func newBuildCmd() *cobra.Command {
 	var yes bool
+	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "build [dir]",
@@ -221,11 +224,12 @@ func newBuildCmd() *cobra.Command {
 				Generators: generators,
 				Imports:    statedecl.Assets(w.Imports),
 				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
+				JobTimeout: timeout,
 			}
 
 			result, err := build.Run(cmd.Context(), p, g, l, st, opts)
 			if err != nil {
-				return err
+				return withTimeoutHint(err)
 			}
 
 			fmt.Fprintf(out, "\nBuild complete: %d built, %d retired.\n", len(result.Built), len(result.Retired))
@@ -235,6 +239,7 @@ func newBuildCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "build without asking for confirmation")
+	addJobTimeout(cmd, &timeout)
 
 	return cmd
 }
@@ -355,6 +360,7 @@ func newLintCmd() *cobra.Command {
 
 func newTestCmd() *cobra.Command {
 	var yes bool
+	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "test [dir]",
@@ -408,10 +414,11 @@ func newTestCmd() *cobra.Command {
 			report, err := testrun.Run(cmd.Context(), p, w.Graph, w.State, testrun.Options{
 				Storage:  store,
 				Judges:   judges,
+				Jobs:     jobs.Options{Timeout: timeout},
 				Progress: func(line string) { fmt.Fprintf(out, "  %s\n", line) },
 			})
 			if err != nil {
-				return err
+				return withTimeoutHint(err)
 			}
 
 			for _, c := range report.Cases {
@@ -449,6 +456,7 @@ func newTestCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "judge without asking for confirmation")
+	addJobTimeout(cmd, &timeout)
 
 	return cmd
 }
@@ -514,4 +522,31 @@ func newGraphCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// defaultJobTimeout is how long a command waits for one plugin job unless
+// --job-timeout says otherwise.
+const defaultJobTimeout = 30 * time.Minute
+
+// addJobTimeout adds --job-timeout, for the commands that wait on plugin
+// jobs. A job still running when it runs out stays in the state, and the
+// next run resumes it.
+func addJobTimeout(cmd *cobra.Command, timeout *time.Duration) {
+	cmd.Flags().DurationVar(timeout, "job-timeout", defaultJobTimeout,
+		"how long to wait for one plugin job, such as 2h; a job still running then is resumed by the next run")
+	cmd.PreRunE = func(*cobra.Command, []string) error {
+		if *timeout <= 0 {
+			return fmt.Errorf("--job-timeout must be more than 0, such as 2h")
+		}
+		return nil
+	}
+}
+
+// withTimeoutHint says how to wait longer when a job ran out of time.
+func withTimeoutHint(err error) error {
+	var timeout *jobs.TimeoutError
+	if errors.As(err, &timeout) {
+		return fmt.Errorf("%w; pass --job-timeout to wait longer than %s", err, timeout.After)
+	}
+	return err
 }

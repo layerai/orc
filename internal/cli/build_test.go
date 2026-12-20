@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/statestore/local"
 	"github.com/layerai/orc/internal/storage"
@@ -150,6 +152,50 @@ func TestBuildWithAPluginGenerator(t *testing.T) {
 
 	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "No changes. 3 outputs up to date.") {
 		t.Errorf("plan after build:\n%s", out)
+	}
+}
+
+func TestBuildJobTimeout(t *testing.T) {
+	root, _ := generatorProject(t)
+	project := readFile(t, root, "project.yaml")
+	testutil.Write(t, root, "project.yaml", strings.Replace(project, "delay_ms: 30", "delay_ms: 1500", 1))
+
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := run(t, "", "build", "-y", "--job-timeout", "0", root); err == nil || !strings.Contains(err.Error(), "--job-timeout must be more than 0") {
+		t.Fatalf("build with a zero timeout: err = %v", err)
+	}
+
+	// The job outlasts the timeout: the build says how to wait longer, and
+	// the job stays in the state.
+	_, _, err := run(t, "", "build", "-y", "--job-timeout", "50ms", root)
+	var timeout *jobs.TimeoutError
+	if !errors.As(err, &timeout) || timeout.After != 50*time.Millisecond {
+		t.Fatalf("want a job timeout after 50ms, got %v", err)
+	}
+	for _, want := range []string{"stays recorded in the state", "pass --job-timeout to wait longer than 50ms"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("timeout error %q lacks %q", err, want)
+		}
+	}
+
+	st, err := state.Load(context.Background(), local.New(filepath.Join(root, local.DefaultPath)), "generator-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := st.Nodes["asset.render"]; !ok || e.Job == nil {
+		t.Fatalf("the timed-out job is not in the state: %+v", st.Nodes["asset.render"])
+	}
+
+	// A longer timeout resumes the same job.
+	out, _, err := run(t, "", "build", "-y", "--job-timeout", "1m", root)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "resuming asset.render") {
+		t.Errorf("the second build did not resume the job:\n%s", out)
 	}
 }
 
