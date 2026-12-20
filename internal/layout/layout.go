@@ -1,6 +1,7 @@
 // Package layout rewrites a project's YAML files without changing what they
 // mean: fmt puts each document in canonical form, split gives every document
-// its own file, and merge combines the files of a directory into one.
+// its own file, and merge combines the files of a directory into one. Pack
+// and unpack move a project's files to and from one JSON bundle.
 //
 // Relative paths resolve from the file that holds them, so split and merge
 // never move a document to another directory. Neither changes any node's
@@ -54,6 +55,9 @@ func (c *Changes) Written() []string {
 // never loses a document.
 func (c *Changes) Apply() error {
 	for _, path := range c.Written() {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
 		if err := os.WriteFile(path, c.Writes[path], 0o644); err != nil {
 			return err
 		}

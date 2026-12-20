@@ -79,6 +79,8 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 		newReportCmd(),
 		newPluginCmd(),
 		newFmtCmd(),
+		newPackCmd(),
+		newUnpackCmd(),
 		newSplitCmd(),
 		newMergeCmd(),
 		newStateCmd(),

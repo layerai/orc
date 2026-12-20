@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -97,6 +98,94 @@ func newMergeCmd() *cobra.Command {
 		},
 	}
 
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "show the changes without making them")
+
+	return cmd
+}
+
+// ---- pack ----
+
+func newPackCmd() *cobra.Command {
+	var output string
+
+	cmd := &cobra.Command{
+		Use:   "pack [dir]",
+		Short: "Write the project's documents as one JSON bundle",
+		Long: "pack writes every YAML file of the project as one JSON bundle: each file by its path, " +
+			"its documents with their keys in canonical order, and orc.lock. Tools that keep a project " +
+			"somewhere other than files, such as a database, store the bundle and write it back with " +
+			"orc unpack. A bundle leaves out comments and every file that is not YAML.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			bundle, err := layout.Pack(projectDir(args))
+			if err != nil {
+				return report(cmd, err)
+			}
+
+			data, err := bundle.JSON()
+			if err != nil {
+				return report(cmd, err)
+			}
+
+			if bundle.Comments > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Left out %d comments: a bundle does not keep them.\n", bundle.Comments)
+			}
+
+			if output == "" || output == "-" {
+				_, err = cmd.OutOrStdout().Write(data)
+				return err
+			}
+
+			return os.WriteFile(output, data, 0o644)
+		},
+	}
+
+	cmd.Flags().StringVarP(&output, "output", "o", "", "write the bundle to this file instead of standard output")
+
+	return cmd
+}
+
+// ---- unpack ----
+
+func newUnpackCmd() *cobra.Command {
+	var input string
+	var prune, dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "unpack [dir]",
+		Short: "Write a JSON bundle back as the project's YAML files",
+		Long: "unpack writes the files of a bundle made by orc pack into the project directory, " +
+			"in canonical form, and its orc.lock. Files that already match are left alone. It fails " +
+			"when the project holds YAML files the bundle does not, unless --prune removes them.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var data []byte
+			var err error
+			if input == "" || input == "-" {
+				data, err = io.ReadAll(cmd.InOrStdin())
+			} else {
+				data, err = os.ReadFile(input)
+			}
+			if err != nil {
+				return report(cmd, err)
+			}
+
+			bundle, err := layout.ReadBundle(data)
+			if err != nil {
+				return report(cmd, err)
+			}
+
+			changes, err := layout.Unpack(projectDir(args), bundle, prune)
+			if err != nil {
+				return report(cmd, err)
+			}
+
+			return applyLayout(cmd.OutOrStdout(), changes, dryRun, "Nothing to unpack: the project already matches the bundle.")
+		},
+	}
+
+	cmd.Flags().StringVarP(&input, "file", "f", "", "read the bundle from this file instead of standard input")
+	cmd.Flags().BoolVar(&prune, "prune", false, "remove YAML files and orc.lock that the bundle does not hold")
 	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "show the changes without making them")
 
 	return cmd

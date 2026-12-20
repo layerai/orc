@@ -108,6 +108,33 @@ what they mean, so no output goes stale:
 Documents never change directory, so relative paths keep resolving. `split` and `merge` take
 `--dry-run` to show the changes first.
 
+### Projects outside files
+
+A tool that keeps a project somewhere other than files, such as a database behind an editor, can
+move it as one JSON bundle. `orc pack` writes every YAML file of the project, by its path, each
+document with its keys in canonical order, and `orc.lock`:
+
+```json
+{
+  "format": 1,
+  "files": [
+    {
+      "path": "entities/yeti.yaml",
+      "documents": [
+        {"version": "orc/v1", "kind": "Entity", "name": "yeti", "type": "character", "refs": {"front": "refs/yeti_front.png"}}
+      ]
+    }
+  ],
+  "lock": {"version": 2, "plugins": {}}
+}
+```
+
+`orc unpack -f bundle.json` writes it back as YAML files in canonical form, so a project that
+goes through a database and back diffs cleanly, and no node's hash changes. It fails when the
+project holds YAML files the bundle does not, unless `--prune` removes them, and `--dry-run` shows
+the changes first. A bundle leaves out comments, and every file that is not YAML: the files
+documents point to, such as an entity's reference images, travel apart, at the same paths.
+
 ## How it decides what to build
 
 Every node's hash covers its own fields, the files it reads, the plugin that builds it (its
@@ -535,7 +562,7 @@ whole model, without the outputs' content.
 | Lint of video and audio durations | Works |
 | Safe zones, checked by a judge | Works, given a judge that checks them |
 | Modules | Planned |
-| `fmt`, `split`, `merge` | Works |
+| `fmt`, `split`, `merge`, `pack`, `unpack` | Works |
 | `Import` and `Moved` declarations, `orc state` | Works |
 | `report`: HTML, CSV and JSON | Works |
 
