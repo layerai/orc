@@ -273,6 +273,19 @@ GPU, stays in the state for the next build, or `--job-timeout 2h` waits longer. 
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testgenerator`](testdata/plugins/testgenerator).
 
+A build someone approves before it runs, as in a review step or a hosted runner, can save the
+plan and build exactly that plan. `orc plan --out plan.json` writes it; `orc build --plan
+plan.json` computes the plan again and builds without asking only when it is the same: the same
+outputs, at the same hashes, with the same `orc.lock`. Otherwise it builds nothing and says what
+changed. `orc plan --json` prints the plan in the same form. `orc build --json` writes one JSON
+object per line to stdout, the plan, then each step (`started`, `submitted`, `resuming`,
+`canceled`, `retrying`, `built` with the output references, `imported`, `failed`), then `done` or
+`error`, for a program to show the build as it runs:
+
+```json
+{"event":"submitted","at":"2026-12-20T21:58:01.2Z","node":"asset.key_art","job":"j-41","message":"submitted asset.key_art (job j-41)"}
+```
+
 Outputs are stored in the local store, `.orc/store`, unless `storage` names a plugin that stores
 them somewhere everyone building the project can reach:
 
@@ -549,7 +562,7 @@ whole model, without the outputs' content. A program that reads where a project 
 | --- | --- |
 | Documents, validation, typed references | Works |
 | Graph expansion (per-axis assets, deliverable matrices), hashing | Works |
-| `plan`, `build`, `orc.lock`, local storage | Works |
+| `plan`, `build`, `orc.lock`, local storage, saved plans, JSON progress | Works |
 | State stores: local, s3, gcs, azurerm, pg, kubernetes, http | Works |
 | `placeholder` generator and judge | Works |
 | Plugin runtime: install, approve, load, host functions ([design](docs/design/plugin-protocol.md)) | Works |

@@ -2,8 +2,12 @@ package cli
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,11 +18,13 @@ import (
 
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/diag"
+	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/feed"
 	"github.com/layerai/orc/internal/generator"
 	"github.com/layerai/orc/internal/jobs"
 	"github.com/layerai/orc/internal/judge"
 	"github.com/layerai/orc/internal/lint"
+	"github.com/layerai/orc/internal/lock"
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/plugin"
 	"github.com/layerai/orc/internal/project"
@@ -144,104 +150,306 @@ func newValidateCmd() *cobra.Command {
 // ---- plan ----
 
 func newPlanCmd() *cobra.Command {
-	return &cobra.Command{
+	var outFile string
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:   "plan [dir]",
 		Short: "Show what a build would create, rebuild and retire",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Show what a build would create, rebuild and retire.
+
+With --out, the plan is also saved to a file, and orc build --plan builds
+exactly that plan, or refuses when the project, its state or orc.lock changed
+the plan since. With --json, the plan is printed as JSON, in the same form.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			w, err := openFeeds(cmd, projectDir(args), feed.Policies, false, cmd.OutOrStdout(), false)
+			out := cmd.OutOrStdout()
+			report := out
+			if asJSON {
+				report = cmd.ErrOrStderr()
+			}
+
+			w, err := openFeeds(cmd, projectDir(args), feed.Policies, false, report, false)
 			if err != nil {
 				return err
 			}
 
 			pl := plan.Compute(w.Graph, w.State)
 			pl.Declare(w.Moves, w.Imports)
-			pl.Render(cmd.OutOrStdout())
+
+			saved, err := savePlan(w, pl)
+			if err != nil {
+				return err
+			}
+			data, err := saved.JSON()
+			if err != nil {
+				return err
+			}
+
+			if asJSON {
+				if _, err := out.Write(data); err != nil {
+					return err
+				}
+			} else {
+				pl.Render(out)
+			}
+
+			if outFile != "" {
+				if err := os.WriteFile(outFile, data, 0o644); err != nil {
+					return err
+				}
+				fmt.Fprintf(report, "\nSaved the plan to %s. Build exactly this plan with: orc build --plan %s\n", outFile, outFile)
+			}
 
 			return nil
 		},
 	}
+
+	cmd.Flags().StringVarP(&outFile, "out", "o", "", "also save the plan to this file, for orc build --plan")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the plan as JSON")
+
+	return cmd
+}
+
+// savePlan returns the plan as a saved plan, with what it was computed
+// against.
+func savePlan(w *engine.Workspace, pl *plan.Plan) (*plan.Saved, error) {
+	lockSum, err := lockSHA256(w.Project.Root)
+	if err != nil {
+		return nil, err
+	}
+
+	return pl.Save(plan.SaveInfo{
+		OrcVersion:   version(),
+		CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+		Project:      w.Project.Doc.Name,
+		StateVersion: w.State.StoredVersion(),
+		LockSHA256:   lockSum,
+	}), nil
+}
+
+// lockSHA256 is the hash of the project's orc.lock, or "" when it has none.
+func lockSHA256(root string) (string, error) {
+	data, err := os.ReadFile(lock.Path(root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// readPlan reads a plan orc plan --out saved.
+func readPlan(path string) (*plan.Saved, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	saved, err := plan.ReadSaved(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return saved, nil
 }
 
 // ---- build ----
 
 func newBuildCmd() *cobra.Command {
-	var yes bool
+	var yes, asJSON bool
+	var planFile string
 	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "build [dir]",
 		Short: "Build what the plan lists and record it in orc.lock",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Build what the plan lists and record it in orc.lock.
+
+With --plan, build the plan orc plan --out saved, without asking: the plan is
+computed again, and the build goes ahead only when it is the same plan.
+
+With --json, stdout carries one JSON object per line: the plan, then each step
+of the build (started, submitted, resuming, canceled, retrying, built,
+imported, failed), then done, or error when the build fails. Each has an
+event and an at time. Anything else orc or its plugins print goes to stderr.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
 			out := cmd.OutOrStdout()
 
-			w, err := openFeeds(cmd, dir, feed.Policies, false, out, false)
-			if err != nil {
-				return err
-			}
-			p, g, l, st := w.Project, w.Graph, w.Lock, w.State
-
-			pl := plan.Compute(g, st)
-			pl.Declare(w.Moves, w.Imports)
-			pl.Render(out)
-			if pl.Empty() {
-				// Moves and adopted publications are kept even when nothing
-				// is built.
-				if pl.Recorded() {
-					if err := st.Save(cmd.Context()); err != nil {
-						return err
-					}
-				}
-				// A new snapshot nothing reads yet is still the one to pin.
-				return pinFeeds(w)
+			var lines *jsonLines
+			report := out
+			if asJSON {
+				lines = &jsonLines{enc: json.NewEncoder(out)}
+				report = cmd.ErrOrStderr()
 			}
 
-			if !yes {
-				ok, err := confirm(cmd, "Build these outputs?")
-				if err != nil {
-					return needsYes("build", "build without asking")
-				}
-				if !ok {
-					fmt.Fprintln(out, "Build canceled.")
-					return nil
-				}
-			}
-			if err := pinFeeds(w); err != nil {
-				return err
+			err := runBuild(cmd, dir, report, lines, buildFlags{yes: yes, planFile: planFile, timeout: timeout})
+			if err != nil && lines != nil {
+				lines.emit(jsonLine{Event: "error", Message: err.Error()})
 			}
 
-			store := w.Storage
-
-			generators, err := buildGenerators(cmd, dir, p, store)
-			if err != nil {
-				return err
-			}
-
-			opts := build.Options{
-				Storage:    store,
-				Generators: generators,
-				Imports:    statedecl.Assets(w.Imports),
-				Progress:   func(line string) { fmt.Fprintf(out, "  %s\n", line) },
-				JobTimeout: timeout,
-			}
-
-			result, err := build.Run(cmd.Context(), p, g, l, st, opts)
-			if err != nil {
-				return withTimeoutHint(err)
-			}
-
-			fmt.Fprintf(out, "\nBuild complete: %d built, %d retired.\n", len(result.Built), len(result.Retired))
-
-			return nil
+			return err
 		},
 	}
 
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "build without asking for confirmation")
+	cmd.Flags().StringVar(&planFile, "plan", "", "build exactly the plan orc plan --out saved to this file")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the plan and each step of the build as JSON lines")
 	addJobTimeout(cmd, &timeout)
 
 	return cmd
+}
+
+type buildFlags struct {
+	yes      bool
+	planFile string
+	timeout  time.Duration
+}
+
+// runBuild builds the project at dir. It writes text to out, or, when lines
+// is set, JSON lines to it and text for people to out.
+func runBuild(cmd *cobra.Command, dir string, out io.Writer, lines *jsonLines, flags buildFlags) error {
+	var approved *plan.Saved
+	if flags.planFile != "" {
+		var err error
+		if approved, err = readPlan(flags.planFile); err != nil {
+			return err
+		}
+	}
+
+	w, err := openFeeds(cmd, dir, feed.Policies, false, out, false)
+	if err != nil {
+		return err
+	}
+	p, g, l, st := w.Project, w.Graph, w.Lock, w.State
+
+	pl := plan.Compute(g, st)
+	pl.Declare(w.Moves, w.Imports)
+
+	saved, err := savePlan(w, pl)
+	if err != nil {
+		return err
+	}
+	if approved != nil {
+		if err := approved.Match(saved); err != nil {
+			return err
+		}
+	}
+
+	if lines != nil {
+		lines.emit(jsonLine{Event: "plan", Plan: saved})
+	} else {
+		pl.Render(out)
+	}
+
+	if pl.Empty() {
+		// Moves and adopted publications are kept even when nothing is
+		// built.
+		if pl.Recorded() {
+			if err := st.Save(cmd.Context()); err != nil {
+				return err
+			}
+		}
+		lines.emit(jsonLine{Event: "done"})
+		// A new snapshot nothing reads yet is still the one to pin.
+		return pinFeeds(w)
+	}
+
+	if !flags.yes && approved == nil {
+		if lines != nil {
+			return needsYes("build --json", "build without asking, or --plan to build a saved plan")
+		}
+		ok, err := confirm(cmd, "Build these outputs?")
+		if err != nil {
+			return needsYes("build", "build without asking")
+		}
+		if !ok {
+			fmt.Fprintln(out, "Build canceled.")
+			return nil
+		}
+	}
+	if err := pinFeeds(w); err != nil {
+		return err
+	}
+
+	store := w.Storage
+
+	generators, err := buildGenerators(cmd, dir, p, store)
+	if err != nil {
+		return err
+	}
+
+	progress := textProgress(out)
+	if lines != nil {
+		progress = lines.progress
+	}
+
+	opts := build.Options{
+		Storage:    store,
+		Generators: generators,
+		Imports:    statedecl.Assets(w.Imports),
+		Progress:   progress,
+		JobTimeout: flags.timeout,
+	}
+
+	result, err := build.Run(cmd.Context(), p, g, l, st, opts)
+	if err != nil {
+		return withTimeoutHint(err)
+	}
+
+	if lines != nil {
+		lines.emit(jsonLine{Event: "done", Built: result.Built, Retired: result.Retired})
+	} else {
+		fmt.Fprintf(out, "\nBuild complete: %d built, %d retired.\n", len(result.Built), len(result.Retired))
+	}
+
+	return nil
+}
+
+// textProgress prints each step of a build that has a message, indented.
+func textProgress(out io.Writer) func(build.Event) {
+	return func(e build.Event) {
+		if e.Message != "" {
+			fmt.Fprintf(out, "  %s\n", e.Message)
+		}
+	}
+}
+
+// jsonLines writes a build's progress as one JSON object per line.
+type jsonLines struct {
+	enc *json.Encoder
+}
+
+// jsonLine is one line of orc build --json.
+type jsonLine struct {
+	Event   string      `json:"event"`
+	At      string      `json:"at"`
+	Node    string      `json:"node,omitempty"`
+	Job     string      `json:"job,omitempty"`
+	Outputs []string    `json:"outputs,omitempty"`
+	Message string      `json:"message,omitempty"`
+	Plan    *plan.Saved `json:"plan,omitempty"`
+	Built   []string    `json:"built,omitempty"`
+	Retired []string    `json:"retired,omitempty"`
+}
+
+// emit writes one line; on a nil jsonLines it does nothing.
+func (j *jsonLines) emit(line jsonLine) {
+	if j == nil {
+		return
+	}
+	line.At = time.Now().UTC().Format(time.RFC3339Nano)
+	_ = j.enc.Encode(line)
+}
+
+func (j *jsonLines) progress(e build.Event) {
+	j.emit(jsonLine{Event: e.Event, Node: e.Node, Job: e.Job, Outputs: e.Outputs, Message: e.Message})
 }
 
 // buildGenerators returns the placeholder and every generator plugin the

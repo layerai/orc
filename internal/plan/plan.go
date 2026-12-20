@@ -52,21 +52,24 @@ func (a Action) symbol() string {
 
 // Change is one line of a plan.
 type Change struct {
-	ID     string
-	Kind   string
-	Action Action
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Action Action `json:"action"`
+
+	// Hash is the node's hash the build makes it at; a retire has none.
+	Hash string `json:"hash,omitempty"`
 
 	// Because lists the changed or new direct dependencies behind a rebuild.
-	Because []string
+	Because []string `json:"because,omitempty"`
 
 	// Job is the job a resume collects.
-	Job string
+	Job string `json:"job,omitempty"`
 
 	// Model is the model the asset's generate route names, if any.
-	Model string
+	Model string `json:"model,omitempty"`
 
 	// ImportID is the generator's ID of what an import adopts.
-	ImportID string
+	ImportID string `json:"import_id,omitempty"`
 }
 
 // Plan is everything a build would do, in dependency order.
@@ -172,7 +175,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		entry, known := st.Nodes[id]
 
 		if known && entry.Hash == n.Hash && entry.Job != nil {
-			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Job: entry.Job.ID, Model: n.Model})
+			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Hash: n.Hash, Job: entry.Job.ID, Model: n.Model})
 			building[id] = true
 			continue
 		}
@@ -185,7 +188,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 				}
 			}
 			if len(because) > 0 {
-				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Rebuild, Because: because, Model: n.Model})
+				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Rebuild, Hash: n.Hash, Because: because, Model: n.Model})
 				building[id] = true
 				continue
 			}
@@ -200,13 +203,13 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		if !n.Buildable() {
 			// A new input is not news on its own; its outputs show as new.
 			if known {
-				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Changed})
+				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Changed, Hash: n.Hash})
 			}
 			continue
 		}
 
 		building[id] = true
-		change := Change{ID: id, Kind: n.Kind, Action: Create, Model: n.Model}
+		change := Change{ID: id, Kind: n.Kind, Action: Create, Hash: n.Hash, Model: n.Model}
 		if known {
 			change.Action = Rebuild
 			for _, dep := range n.Deps {
