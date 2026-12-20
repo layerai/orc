@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/layerai/orc/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### Features
+
+* let plugins read and store files with orc_store_read and orc_store_put ([#74](https://github.com/layerai/orc/issues/74)) ([7e4d912](https://github.com/layerai/orc/commit/7e4d9121a7beef8f7a98c7d0a40a6a01a963b006))
+
 ## [0.11.0](https://github.com/layerai/orc/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 
