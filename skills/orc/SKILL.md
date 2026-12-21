@@ -112,7 +112,7 @@ with that service.
    For another Layer stack, such as a staging one, set `config.base_url` to its API (ending in
    `/api`) and use the same host in both state addresses.
 5. **Generation.** `routes.generate` can stay on `placeholder` while the user tries the backend:
-   nothing is charged, and the placeholder's JSON stand-ins are kept as files in the project.
+   nothing is charged, and the placeholder's PNG and JSON stand-ins are kept as files in the project.
    Routing a recipe to `layer` spends Creative Units; the plugin refuses a run estimated above
    `config.max_creative_units` (25 by default). Say so before the first real build.
 6. **Run it.** `orc init` (see [Approving plugins](#approving-plugins)), then `orc validate`,
