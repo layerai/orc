@@ -57,8 +57,8 @@ a deliverable is right is a test.
 
 ### Describe
 
-A generator lists `review` among what it supports. A project that asks for a review of an asset
-whose route names a generator without it fails `orc lint`.
+A generator that runs reviews sets `generator.review: true` in `describe`. `orc validate` refuses a
+review of an asset whose recipe is routed to a generator without it, or to the placeholder.
 
 ### Generate
 
@@ -69,8 +69,7 @@ The request gains a `review` field when the asset asks for one:
  "review": {"mode": "approve"}}
 ```
 
-The plugin generates as usual, but always returns a job: a submission with outputs and no job
-would skip the review. When the files are ready, instead of reporting the job done, it
+The plugin generates as usual. When the files are ready, instead of reporting the job done, it
 reports it waiting:
 
 ```json
@@ -89,6 +88,9 @@ ones, and the resources for them, as for any job:
 
 `reviewed_by` is optional and opaque: whatever the service calls the person. `orc` records it.
 
+A plugin that returns outputs at once, with no job, has made files a person has not seen: `orc`
+records them and sends a second request, to review those files (below).
+
 Rejecting without a replacement is not an answer: the person makes a new one, or the review waits.
 To give up on an asset, cancel the review.
 
@@ -103,7 +105,8 @@ of generating again:
 ```
 
 With `review.outputs` set the plugin must not generate. It starts a review of those files and
-reports it waiting, as above.
+reports it waiting, as above. The files stay the asset's while they are reviewed. Outputs returned
+at once for such a request are what the person approved.
 
 ### One link for several reviews
 
@@ -144,7 +147,7 @@ hash matches.
 | Built, gains a review                            | `review` (new action: no generation) |
 | Built, its hash changes                          | `rebuild`, marked `review`: the new files are reviewed again |
 | Job waiting on a review                          | `resume` |
-| Drops its review                                 | none: the outputs stay, the record is cleared |
+| Drops its review                                 | none: the outputs stay, the record is cleared, and a review of them still waiting is canceled |
 
 A saved plan records these like any other change.
 
@@ -156,8 +159,10 @@ holds every node that does, and at the end reports what waits:
 ```
 Waiting for review:
   https://example.com/review/abc
+    Approve the hero video, or make a new one
     asset.hero, asset.playable
-Built 14, waiting on 2. Run orc build again once the review is done.
+
+Built 14, waiting on 2, 6 held for them. Run orc build again once the review is done.
 ```
 
 - **At a terminal** (`--input=wait`, the default when stdin is a terminal and `--json` is not set),
@@ -166,22 +171,25 @@ Built 14, waiting on 2. Run orc build again once the review is done.
 - **Otherwise** (`--input=never`, implied by `--json`), it exits once nothing else can be built,
   with exit code 3: waiting, not failed.
 
-A waiting review is not a failure: the build record lists the waiting nodes, not a failed one.
+A waiting review is not a failure: the build record lists the waiting nodes, not a failed one,
+and the reviewed ones.
 
 With `--json`, a review adds two events:
 
 ```json
-{"event":"waiting","node":"asset.hero","job":"...","url":"https://example.com/review/abc","message":"..."}
-{"event":"reviewed","node":"asset.hero","outputs":["sha256:..."],"by":"opaque-id"}
+{"event":"waiting","node":"asset.hero","job":"...","url":"https://example.com/review/abc","message":"asset.hero waits for a review at https://example.com/review/abc: Approve the hero video, or make a new one"}
+{"event":"reviewed","node":"asset.hero","outputs":["sha256:..."],"by":"opaque-id","message":"approved asset.hero (by opaque-id)"}
 ```
 
-and `done` lists `waiting` nodes next to `built` and `retired`.
+and `done` lists `reviewed`, `waiting` and `held` nodes next to `built` and `retired`. A link is
+announced once per build, however often the build polls it.
 
 ### Timeout
 
-When a review has waited longer than `review_timeout` since `waiting_since`, the next poll cancels
-the job through the plugin's `cancel` and fails the asset. The next build plans it as `create`
-again. The timeout is checked when `orc` polls, so a build that is not running ends nothing; a
+When a review has waited longer than `review_timeout` (a duration like `72h`, or days like `3d`)
+since `waiting_since`, the next poll cancels the job through the plugin's `cancel` and fails the
+asset. The next build plans it as `create` again, or, for a review of files already built, keeps
+them and plans `review` again. The timeout is checked when `orc` polls, so a build that is not running ends nothing; a
 runner that wants a review to end on time runs a build when it is due.
 
 ### Saved plans
@@ -191,14 +199,20 @@ what the state has since reached (see `plan.Saved.Match`).
 
 ## Publishing
 
-Nothing new. A deliverable is published after it is built, and it is built after every asset it
-uses is reviewed.
+`orc publish` holds a deliverable until every asset it is made from, directly or not, is approved,
+even one built before the asset asked for a review.
+
+## Report and snapshot
+
+An output waiting for a review, or for one to be asked, has the status `in-review`. The snapshot
+adds the asset's `review` and, in `built`, the job's `waiting` (`since`, `url`, `message`) and the
+`review` record.
 
 ## Rollout
 
 1. Done: saved plans accept changes the state has since reached, and state entries record what they
    were built from.
-2. The protocol: `waiting`, `input`, `review` in the request, `reviewed_by`, the `review`
+2. In progress, with step 3: the protocol: `waiting`, `input`, `review` in the request, `reviewed_by`, the `review`
    capability, in `internal/generator` and the SDK, with testgenerator support.
 3. The engine: the `review` and `review_timeout` fields, state, plan actions, the build continuing
    past a waiting node, exit code 3, the JSON events. Tests in `internal/build` show that neither
