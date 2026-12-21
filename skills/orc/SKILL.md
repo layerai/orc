@@ -32,6 +32,8 @@ target specs and feed snapshots.
    In a checkout of orc-starters, copying `templates/<template>/` does the same. Ask which
    template fits when it is not obvious, and before unpacking over existing files:
    - `liveops-event-pack`: a mascot and a tagline cut into UA videos and store tiles.
+   - `marketing-asset-kit`: a mobile game's store listing and UA creative: icons, screenshots,
+     app previews, and gameplay, UGC, static and trend ads, per locale.
    - Local templates, which generate real images and video on the user's machine (see
      [Local templates](#local-templates)):
      - `social-teaser`: one key art animated into a 5-second clip for Reels and TikTok.
