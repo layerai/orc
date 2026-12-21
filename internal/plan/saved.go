@@ -159,9 +159,9 @@ func (s *Saved) Match(now *Saved, st *state.State) error {
 		switch {
 		case !ok:
 			diffs = append(diffs, fmt.Sprintf("%s would now %s", c.ID, c.Action))
-		case old.Action != c.Action && !submitted(old, c):
+		case old.Action != c.Action && !progressed(old, c):
 			diffs = append(diffs, fmt.Sprintf("%s would now %s, not %s", c.ID, c.Action, old.Action))
-		case old.Hash != c.Hash || old.ImportID != c.ImportID || old.Model != c.Model:
+		case old.Hash != c.Hash || old.Model != c.Model || (c.Action != Resume && old.ImportID != c.ImportID):
 			diffs = append(diffs, fmt.Sprintf("%s changed since the plan", c.ID))
 		case old.Action == Resume && old.Job != c.Job:
 			diffs = append(diffs, fmt.Sprintf("%s has job %s, not %s", c.ID, c.Job, old.Job))
@@ -200,19 +200,35 @@ func (s *Saved) Match(now *Saved, st *state.State) error {
 	return fmt.Errorf("%w: %s%s; run orc plan again", ErrStale, strings.Join(diffs, "; "), more)
 }
 
-// submitted reports whether a node the plan would build, now resumes: a build
-// of the plan submitted its job and stopped before collecting it.
-func submitted(old, now Change) bool {
-	return now.Action == Resume && (old.Action == Create || old.Action == Rebuild || old.Action == Import)
+// progressed reports whether a change's new action is where a build of the
+// plan left it: a node the plan would build now resumes, since the build
+// submitted its job and stopped before collecting it; or a node the plan
+// would rebuild is now created, since its job ended and the build dropped the
+// entry so the next one submits it again. A resume carries no import ID; the
+// job it resumes is the one the import started.
+func progressed(old, now Change) bool {
+	switch now.Action {
+	case Resume:
+		return old.Action == Create || old.Action == Rebuild || old.Action == Import
+	case Create:
+		return old.Action == Rebuild
+	}
+
+	return false
 }
 
 // reached reports whether the state already shows a change the plan listed
-// done: the node at the planned hash, with no job in flight, or a retired
-// node gone.
+// done: the node at the planned hash, with no job in flight, imported from
+// the planned ID when the plan imports it, or a retired node gone.
 func reached(c Change, st *state.State) bool {
 	entry, ok := st.Nodes[c.ID]
-	if c.Action == Retire {
+	switch c.Action {
+	case Retire:
 		return !ok
+	case Import:
+		if entry.Imported != c.ImportID {
+			return false
+		}
 	}
 
 	return ok && entry.Hash == c.Hash && entry.Job == nil

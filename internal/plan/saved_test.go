@@ -103,6 +103,32 @@ func TestMatchAcceptsWhatTheStateReached(t *testing.T) {
 		t.Errorf("another job: %v", err)
 	}
 
+	// An import whose job is in flight resumes without its import ID, and
+	// a rebuild whose job ended is created again: both are the plan going on.
+	imp := Change{ID: "asset.i", Kind: "asset", Action: Import, Hash: "sha256:5", ImportID: "ext-1"}
+	resumeI := Change{ID: "asset.i", Kind: "asset", Action: Resume, Hash: "sha256:5", Job: "j3"}
+	createB := b
+	createB.Action = Create
+	if err := saved(imp, b).Match(saved(resumeI, createB), empty()); err != nil {
+		t.Errorf("an import in flight and a rebuild to submit again: %v", err)
+	}
+
+	// A resume that becomes a create would submit a job the plan did not.
+	if err := saved(resumeB).Match(saved(createB), empty()); err == nil || !strings.Contains(err.Error(), "would now create, not resume") {
+		t.Errorf("a resume to submit again: %v", err)
+	}
+
+	// An import is reached only by importing the planned ID.
+	st = empty()
+	st.Nodes["asset.i"] = state.Entry{Hash: "sha256:5", Outputs: []string{"sha256:o"}}
+	if err := saved(imp).Match(saved(), st); err == nil || !strings.Contains(err.Error(), "asset.i would no longer import") {
+		t.Errorf("an import reached by a build: %v", err)
+	}
+	st.Nodes["asset.i"] = state.Entry{Hash: "sha256:5", Outputs: []string{"sha256:o"}, Imported: "ext-1"}
+	if err := saved(imp).Match(saved(), st); err != nil {
+		t.Errorf("an import reached: %v", err)
+	}
+
 	// A move the plan did not list is a difference.
 	extra := saved()
 	extra.Moves = []SavedMove{{From: "asset.y", To: "asset.z", Records: 1}}
