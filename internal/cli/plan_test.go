@@ -70,10 +70,10 @@ func TestBuildASavedPlan(t *testing.T) {
 		t.Fatalf("build --plan: err = %v\n%s", err, out)
 	}
 
-	// A plan is built once: the next build would do nothing it listed.
-	_, _, err = run(t, "", "build", "--plan", planFile, root)
-	if !errors.Is(err, plan.ErrStale) || !strings.Contains(err.Error(), "would no longer create") {
-		t.Fatalf("building a plan twice: err = %v", err)
+	// Building the plan again finds it done, and does nothing.
+	out, _, err = run(t, "", "build", "--plan", planFile, root)
+	if err != nil || !strings.Contains(out, "No changes") {
+		t.Fatalf("building a plan twice: err = %v\n%s", err, out)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestPlanJSONIsTheSavedPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.Match(printed); err != nil {
+	if err := saved.Match(printed, loadState(t, root)); err != nil {
 		t.Fatal(err)
 	}
 }

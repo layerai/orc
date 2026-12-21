@@ -276,8 +276,9 @@ GPU, stays in the state for the next build, or `--job-timeout 2h` waits longer. 
 A build someone approves before it runs, as in a review step or a hosted runner, can save the
 plan and build exactly that plan. `orc plan --out plan.json` writes it; `orc build --plan
 plan.json` computes the plan again and builds without asking only when it is the same: the same
-outputs, at the same hashes, with the same `orc.lock`. Otherwise it builds nothing and says what
-changed. `orc plan --json` prints the plan in the same form. `orc build --json` writes one JSON
+outputs, at the same hashes, with the same plugins approved in `orc.lock`. Otherwise it builds
+nothing and says what changed. A build of the plan that stopped partway, on a failure or an
+interrupt, can be run again with the same plan: what it already did still matches. `orc plan --json` prints the plan in the same form. `orc build --json` writes one JSON
 object per line to stdout, the plan, then each step (`started`, `submitted`, `resuming`,
 `canceled`, `retrying`, `built` with the output references, `imported`, `failed`), then `done` or
 `error`, for a program to show the build as it runs:

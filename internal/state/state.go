@@ -137,6 +137,48 @@ type Entry struct {
 	// Imported is the generator's ID of what the node's outputs were imported
 	// from, when an Import declaration adopted them instead of a build.
 	Imported string `json:"imported,omitempty"`
+
+	// BuiltFrom maps each node it was built from that has outputs to those
+	// outputs, as they were when it was built. The hash covers what a node is
+	// made from, not the files a build of that produced, so this is how a
+	// later run tells that an input was made again, by a build that stopped
+	// before it got here.
+	BuiltFrom map[string][]string `json:"built_from,omitempty"`
+}
+
+// BuiltFrom returns what an entry built now from deps would record as
+// BuiltFrom: the outputs of each of them that has any.
+func (s *State) BuiltFrom(deps []string) map[string][]string {
+	var from map[string][]string
+	for _, dep := range deps {
+		if outputs := s.Nodes[dep].Outputs; len(outputs) > 0 {
+			if from == nil {
+				from = map[string][]string{}
+			}
+			from[dep] = slices.Clone(outputs)
+		}
+	}
+
+	return from
+}
+
+// Remade returns the deps of id whose outputs are not the ones id was built
+// from, in the order of deps. An entry recorded before BuiltFrom existed has
+// nothing to compare, and reports none.
+func (s *State) Remade(id string, deps []string) []string {
+	entry, ok := s.Nodes[id]
+	if !ok || entry.BuiltFrom == nil {
+		return nil
+	}
+
+	var remade []string
+	for _, dep := range deps {
+		if !slices.Equal(entry.BuiltFrom[dep], s.Nodes[dep].Outputs) {
+			remade = append(remade, dep)
+		}
+	}
+
+	return remade
 }
 
 // Job is a generator or judge job in flight.

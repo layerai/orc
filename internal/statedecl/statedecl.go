@@ -163,6 +163,35 @@ func Apply(p *project.Project, g *graph.Graph, st *state.State, moves map[string
 		}
 	}
 
+	// What each output was built from names its inputs by ID: follow them
+	// to their new names, so a renamed input does not look remade.
+	renamed := map[string]string{}
+	for _, id := range g.Order {
+		if from := graph.OldID(id, was); from != id {
+			renamed[from] = id
+		}
+	}
+	for id, e := range st.Nodes {
+		moved := false
+		for from := range e.BuiltFrom {
+			if _, ok := renamed[from]; ok {
+				moved = true
+			}
+		}
+		if !moved {
+			continue
+		}
+		builtFrom := make(map[string][]string, len(e.BuiltFrom))
+		for dep, outputs := range e.BuiltFrom {
+			if to, ok := renamed[dep]; ok {
+				dep = to
+			}
+			builtFrom[dep] = outputs
+		}
+		e.BuiltFrom = builtFrom
+		st.Nodes[id] = e
+	}
+
 	if err := moveVerdicts(p, g, st, was, old, count); err != nil {
 		diags.Errorf(p.Doc.Pos.File, p.Doc.Pos.Line, "moving test verdicts: %v", err)
 	}
