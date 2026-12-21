@@ -214,26 +214,27 @@ the plan since. With --json, the plan is printed as JSON, in the same form.`,
 // savePlan returns the plan as a saved plan, with what it was computed
 // against.
 func savePlan(w *engine.Workspace, pl *plan.Plan) (*plan.Saved, error) {
-	lockSum, err := lockSHA256(w.Project.Root)
+	plugins, err := pluginsSHA256(w.Lock)
 	if err != nil {
 		return nil, err
 	}
 
 	return pl.Save(plan.SaveInfo{
-		OrcVersion:   version(),
-		CreatedAt:    time.Now().UTC().Format(time.RFC3339),
-		Project:      w.Project.Doc.Name,
-		StateVersion: w.State.StoredVersion(),
-		LockSHA256:   lockSum,
+		OrcVersion:    version(),
+		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+		Project:       w.Project.Doc.Name,
+		StateVersion:  w.State.StoredVersion(),
+		PluginsSHA256: plugins,
 	}), nil
 }
 
-// lockSHA256 is the hash of the project's orc.lock, or "" when it has none.
-func lockSHA256(root string) (string, error) {
-	data, err := os.ReadFile(lock.Path(root))
-	if errors.Is(err, fs.ErrNotExist) {
+// pluginsSHA256 is the hash of the plugins orc.lock approves, with their
+// digests and permissions, or "" when it approves none.
+func pluginsSHA256(l *lock.Lock) (string, error) {
+	if l == nil || len(l.Plugins) == 0 {
 		return "", nil
 	}
+	data, err := json.Marshal(l.Plugins)
 	if err != nil {
 		return "", err
 	}
@@ -337,7 +338,7 @@ func runBuild(cmd *cobra.Command, dir string, out io.Writer, lines *jsonLines, f
 		return err
 	}
 	if approved != nil {
-		if err := approved.Match(saved); err != nil {
+		if err := approved.Match(saved, st); err != nil {
 			return err
 		}
 	}

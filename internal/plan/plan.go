@@ -5,6 +5,7 @@ package plan
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -167,7 +168,9 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 	// building holds the outputs the build makes. An output made from one of
 	// them rebuilds even at the same hash: the hash covers what a node is
 	// made from, not the files a build of it produced, and a node built
-	// again at its hash (after orc state rm, or an import) has new ones.
+	// again at its hash (after orc state rm, or an import) has new ones. An
+	// output whose inputs were made again by an earlier build that stopped
+	// before reaching it rebuilds too: its BuiltFrom tells.
 	building := map[string]bool{}
 
 	for _, id := range g.Order {
@@ -182,8 +185,9 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 
 		if known && entry.Hash == n.Hash {
 			var because []string
+			remade := st.Remade(id, n.Deps)
 			for _, dep := range n.Deps {
-				if building[dep] {
+				if building[dep] || slices.Contains(remade, dep) {
 					because = append(because, dep)
 				}
 			}

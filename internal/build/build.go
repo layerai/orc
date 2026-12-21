@@ -150,14 +150,15 @@ func Run(ctx context.Context, p *project.Project, g *graph.Graph, l *lock.Lock, 
 
 	// built holds what this build made. An output made from one of them is
 	// built again even at the same hash, since the hash does not cover the
-	// files a build produced (see plan.Compute).
+	// files a build produced (see plan.Compute). Across builds, the state's
+	// BuiltFrom does the same.
 	built := map[string]bool{}
 
 	for _, id := range g.Order {
 		n := g.Nodes[id]
 		entry, known := st.Nodes[id]
 
-		if known && entry.Hash == n.Hash && entry.Job == nil && !slices.ContainsFunc(n.Deps, func(dep string) bool { return built[dep] }) {
+		if known && entry.Hash == n.Hash && entry.Job == nil && !slices.ContainsFunc(n.Deps, func(dep string) bool { return built[dep] }) && len(st.Remade(id, n.Deps)) == 0 {
 			continue
 		}
 
@@ -672,11 +673,12 @@ func (r *runner) conform(ctx context.Context, data []byte, t *targets.Spec) (str
 
 func (r *runner) record(n *graph.Node, outputs []string, plugin string) {
 	r.st.Nodes[n.ID] = state.Entry{
-		Hash:     n.Hash,
-		Outputs:  outputs,
-		Plugin:   plugin,
-		BuiltAt:  r.stamp(),
-		Imported: r.opts.Imports[n.ID],
+		Hash:      n.Hash,
+		Outputs:   outputs,
+		Plugin:    plugin,
+		BuiltAt:   r.stamp(),
+		Imported:  r.opts.Imports[n.ID],
+		BuiltFrom: r.st.BuiltFrom(n.Deps),
 	}
 }
 

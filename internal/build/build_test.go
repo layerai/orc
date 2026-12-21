@@ -312,3 +312,86 @@ refs:
 		}
 	}
 }
+
+// TestRemadeInputRebuildsWhatUsesItInTheNextBuild is a build that made an
+// asset again at the same hash, such as after orc state rm, and stopped before
+// the outputs made from it. The next plan and build pick them up: the asset's
+// hash did not change, but the files they were built from did.
+func TestRemadeInputRebuildsWhatUsesItInTheNextBuild(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	w := open(t, root)
+	var asset string
+	for _, id := range w.Graph.Order {
+		if strings.HasPrefix(id, "asset.key_art") {
+			asset = id
+			break
+		}
+	}
+	if asset == "" {
+		t.Fatal("frostfall has no key_art asset")
+	}
+
+	// Every output made from the asset, directly or not.
+	uses := map[string]bool{}
+	for _, id := range w.Graph.Order {
+		for _, dep := range w.Graph.Nodes[id].Deps {
+			if dep == asset || uses[dep] {
+				uses[id] = true
+			}
+		}
+	}
+	if len(uses) == 0 {
+		t.Fatalf("nothing is made from %s", asset)
+	}
+
+	remake := func(content string) {
+		t.Helper()
+		ref, err := storage.NewLocal(root).Put(context.Background(), strings.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := open(t, root).State
+		entry := st.Nodes[asset]
+		entry.Outputs = []string{ref}
+		st.Nodes[asset] = entry
+		if err := st.Save(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remake("key art, made again\n")
+
+	p := planFor(t, root)
+	ids := rebuilt(p)
+	if len(ids) != len(uses) {
+		t.Fatalf("rebuilt %d outputs, want the %d made from %s: %v", len(ids), len(uses), asset, ids)
+	}
+	for _, c := range p.Changes {
+		if !uses[c.ID] {
+			t.Errorf("%s would %s, but it is not made from %s", c.ID, c.Action, asset)
+		}
+	}
+
+	if result := buildAll(t, root); len(result.Built) != len(uses) {
+		t.Fatalf("built %d outputs, want %d: %v", len(result.Built), len(uses), result.Built)
+	}
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("plan after the build is not empty: %+v", p.Changes)
+	}
+
+	// A state recorded before outputs kept what they were built from has
+	// nothing to compare: it does not rebuild everything at once.
+	st := open(t, root).State
+	for id, entry := range st.Nodes {
+		entry.BuiltFrom = nil
+		st.Nodes[id] = entry
+	}
+	if err := st.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remake("key art, made a third time\n")
+	if p := planFor(t, root); !p.Empty() {
+		t.Fatalf("an older state rebuilds: %+v", p.Changes)
+	}
+}
