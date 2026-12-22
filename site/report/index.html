@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The viewer reads the file in the browser and loads only this site's own
+     scripts: it never sends the report anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Report viewer: ORC</title>
+<meta name="description" content="Open a report.json that orc report wrote, in your browser. The file never leaves your machine.">
+<link rel="canonical" href="https://opencreativeruntime.com/report/">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+// The report app's theme, set before it paints, as orc report's pages do.
+(function(){var t;try{var h=location.hash,i=h.indexOf("?");t=new URLSearchParams(location.search).get("theme")||new URLSearchParams(i<0?"":h.slice(i+1)).get("theme")||localStorage.getItem("orc-report-theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)})()
+</script>
+<style id="viewer-style">
+  #viewer { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  :root[data-theme="light"] body { margin: 0; background: #f7f8fb; color: #141824; }
+  :root[data-theme="dark"] body { margin: 0; background: #0d1018; color: #e7eaf3; }
+  #viewer .box { max-width: 560px; width: 100%; text-align: center; }
+  #viewer h1 { font-size: 24px; margin: 0 0 8px; }
+  #viewer p { margin: 8px 0; opacity: 0.85; }
+  #viewer label.drop { display: block; margin: 24px 0 12px; padding: 40px 20px; border: 2px dashed currentColor;
+    border-radius: 12px; cursor: pointer; opacity: 0.8; }
+  #viewer label.drop.over { opacity: 1; border-style: solid; }
+  #viewer input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #viewer code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #viewer .error { color: #d4483d; }
+  #viewer a { color: inherit; }
+</style>
+</head>
+<body>
+<div id="viewer">
+  <div class="box">
+    <h1>Report viewer</h1>
+    <p>Open a report that <code>orc report --format json -o report.json</code> wrote. It is read in your
+      browser and never leaves your machine.</p>
+    <label class="drop" id="drop">
+      Drop <code>report.json</code> here, or click to choose it.
+      <input type="file" id="file" accept=".json,application/json">
+    </label>
+    <p id="status" role="status"></p>
+    <p><a href="/">opencreativeruntime.com</a> · <a href="https://github.com/layerai/orc">GitHub</a></p>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var drop = document.getElementById("drop");
+  var input = document.getElementById("file");
+  var status = document.getElementById("status");
+
+  function say(text, error) {
+    status.textContent = text;
+    status.className = error ? "error" : "";
+  }
+
+  // release returns the release of orc that wrote a report, as the site
+  // names its app's directory (v0.14.0), or "" for a build that is not a
+  // release.
+  function release(version) {
+    var m = /^v?(\d+\.\d+\.\d+)$/.exec(version || "");
+    return m ? "v" + m[1] : "";
+  }
+
+  // latest asks the site which release it serves; a site deployed from a
+  // branch has no answer.
+  function latest() {
+    return fetch("/report/latest.json", { cache: "no-cache" })
+      .then(function (res) { return res.ok ? res.json() : {}; })
+      .then(function (data) { return release(data.version); }, function () { return ""; });
+  }
+
+  function load(path) {
+    return new Promise(function (resolve, reject) {
+      var css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = path + "app.css";
+      document.head.appendChild(css);
+
+      var js = document.createElement("script");
+      js.src = path + "app.js";
+      js.onload = resolve;
+      js.onerror = function () { reject(new Error("no app at " + path)); };
+      document.body.appendChild(js);
+    });
+  }
+
+  // show hands the report to the app of the release that wrote it: each
+  // release's app reads its own format, so this page never has to read every
+  // format there was.
+  function show(text) {
+    var data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      return say("That file is not JSON: " + e.message, true);
+    }
+    var report = data && data.report ? data.report : data;
+    if (!report || !Array.isArray(report.nodes) || !report.project) {
+      return say("That file is not a report; orc report --format json writes one.", true);
+    }
+
+    var own = release(report.orc_version);
+    var pick = own ? Promise.resolve(own) : latest();
+    pick.then(function (v) {
+      if (!v) {
+        return say("orc " + (report.orc_version || "of an unknown version") + " wrote this report, and the site has no release to show it with. " +
+          "Run orc report there to write the HTML page.", true);
+      }
+      say("Opening it with the report app of orc " + v + (own ? "" : ", the latest release, since " + (report.orc_version || "an unknown version") + " is not a release") + "…");
+
+      var holder = document.createElement("script");
+      holder.type = "application/json";
+      holder.id = "orc-report";
+      holder.textContent = JSON.stringify({ report: report });
+      var app = document.createElement("div");
+      app.id = "app";
+
+      // The app reads the report from #orc-report as soon as it runs.
+      document.body.appendChild(app);
+      document.body.appendChild(holder);
+      load("/report/" + v + "/").then(function () {
+        document.getElementById("viewer").remove();
+        document.getElementById("viewer-style").remove();
+      }, function () {
+        holder.remove();
+        app.remove();
+        say("orc " + v + " is older than the report viewer: run orc report there to write the HTML page, which needs no viewer.", true);
+      });
+    });
+  }
+
+  function read(file) {
+    if (!file) return;
+    say("Reading " + file.name + "…");
+    file.text().then(show, function (e) { say("Could not read " + file.name + ": " + e.message, true); });
+  }
+
+  input.addEventListener("change", function () { read(input.files[0]); });
+  ["dragenter", "dragover"].forEach(function (type) {
+    document.addEventListener(type, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (type) {
+    document.addEventListener(type, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  document.addEventListener("drop", function (e) { read(e.dataTransfer.files[0]); });
+})();
+</script>
+</body>
+</html>

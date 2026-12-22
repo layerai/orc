@@ -595,7 +595,9 @@ it, named by its hash, nothing embedded: zip it and send it. `--serve` serves th
 machine (`--addr`, loopback only), streaming every file from the project's storage, so it works
 with remote storage too, and reloads the page after a build or an edit. With
 `--plan`, a plan `orc plan --out` saved, the plan view says whether `orc build --plan` would still
-build exactly it, and what changed since if not. The CSV has one row per node; the JSON has the
+build exactly it, and what changed since if not. To look at a `report.json` without orc,
+drop it on [opencreativeruntime.com/report/](https://opencreativeruntime.com/report/): it is read in
+the browser, never uploaded, and shown with the app of the orc release that wrote it. The CSV has one row per node; the JSON has the
 whole model, without the outputs' content. A program that reads where a project stands should read a
 [snapshot](docs/snapshot.md) instead: its format is versioned, and the report's JSON is not.
 
