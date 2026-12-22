@@ -240,3 +240,4 @@ ul.tree ul { padding-left: 26px; border-left: 1px solid var(--line); margin-left
   .library { grid-template-columns: 1fr; }
   .facets { position: static; max-height: none; }
 }
+#panel .links { padding-left: 0; list-style: none; white-space: normal; }

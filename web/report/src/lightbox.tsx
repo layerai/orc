@@ -1,5 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { useData } from "./context";
+import { openURL } from "./links";
 import { Media } from "./media";
 import type { Node } from "./model";
 import { Badge } from "./ui";
@@ -12,9 +13,10 @@ export interface Shot {
 // Lightbox shows one file large, and steps through the others with the
 // arrow keys. Escape closes it before it closes the details panel.
 export function Lightbox(props: { shots: Shot[]; at: number; onMove: (i: number) => void; onClose: () => void }) {
-  const { select } = useData();
+  const { select, report } = useData();
   const { shots, at, onMove, onClose } = props;
   const shot = shots[at]!;
+  const open = openURL(shot.node, shot.file, report.files);
   const step = (d: number) => onMove((at + d + shots.length) % shots.length);
 
   useEffect(() => {
@@ -46,6 +48,11 @@ export function Lightbox(props: { shots: Shot[]; at: number; onMove: (i: number)
             {at + 1} of {shots.length}
           </span>
           <span class="grow" />
+          {open && (
+            <a class="link" href={open[1]} target="_blank" rel="noopener noreferrer">
+              Open in {open[0]}
+            </a>
+          )}
           <button
             type="button"
             onClick={() => {

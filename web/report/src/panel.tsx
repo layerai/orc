@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useData } from "./context";
 import { External } from "./external";
 import { bytes, pairs } from "./format";
+import { Links } from "./links";
 import { Media } from "./media";
 import type { Node } from "./model";
 import { Badge, NodeLink, NodeLinks } from "./ui";
@@ -39,6 +40,7 @@ export function Panel() {
               <Row k="Reads">{n.inputs?.join(", ")}</Row>
               <Row k="Depends on">{n.deps?.length ? <NodeLinks ids={n.deps} /> : null}</Row>
               <Row k="Used by">{lineage.usedBy(n.id).length ? <NodeLinks ids={lineage.usedBy(n.id)} /> : null}</Row>
+              <Row k="On the services">{n.resources || n.outputs?.some((ref) => report.files?.[ref]?.resources) ? <Links n={n} /> : null}</Row>
               <Row k="Hash">{n.hash && <span class="mono">{n.hash}</span>}</Row>
               <Row k="Built">{n.built_at && n.built_at + (n.built_by ? ` by ${n.built_by}` : "")}</Row>
               <Row k="Job in flight">{n.job}</Row>
