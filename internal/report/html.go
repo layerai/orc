@@ -5,21 +5,18 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"html/template"
 	"io"
-	"math"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
-// HTML writes a single page that needs nothing but a browser: styles,
-// script, the graph and the outputs' previews are all inside it, so it can
-// be opened from disk, attached to a ticket or archived with a build.
+// HTML writes a single page that needs nothing but a browser: the app that
+// shows the report, its styles, the model and the outputs' previews are all
+// inside it, so it can be opened from disk, attached to a ticket or archived
+// with a build. It makes no network requests.
 type HTML struct {
 	// MaxInline is the largest output, in bytes, the page embeds. A larger
 	// one is shown from the local store by its file:// URL, which works on
@@ -28,53 +25,56 @@ type HTML struct {
 	MaxInline int64
 }
 
-//go:embed report.html.tmpl
-var htmlSource string
+// The app is built from web/report into app/, which is committed, so every
+// build of orc embeds it without Node.
+var (
+	//go:embed app/app.js
+	appJS string
+	//go:embed app/app.css
+	appCSS string
+)
 
-// maxText is the most text of a text output the page shows.
-const maxText = 64 << 10
+// contentPolicy lets the page run only what it holds, and show only media
+// it holds or that is on the reader's disk. Links still open on click.
+const contentPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+	"img-src data: file: blob:; media-src data: file: blob:; base-uri 'none'; form-action 'none'"
 
-var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"short": func(hash string) string {
-		_, hex, ok := strings.Cut(hash, ":")
-		if !ok {
-			hex = hash
-		}
-		return truncate(hex, 13)
-	},
-	"bytes": humanBytes,
-	"since": func(from, to string) string {
-		a, errA := time.Parse(time.RFC3339, from)
-		b, errB := time.Parse(time.RFC3339, to)
-		if errA != nil || errB != nil {
-			return ""
-		}
-		return b.Sub(a).String()
-	},
-	"when":       func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
-	"join":       strings.Join,
-	"axes":       axes,
-	"lower":      strings.ToLower,
-	"publishing": publishing,
-	"day":        func(t time.Time) string { return t.Format(time.DateOnly) },
-	"metric":     metricValue,
-}).Parse(htmlSource))
+// themeScript sets the page's theme before it paints, the way the app's
+// theme switch does: the URL's ?theme=, else the reader's pick, else the
+// system's.
+const themeScript = `(function(){var t;try{var h=location.hash,i=h.indexOf("?");` +
+	`t=new URLSearchParams(location.search).get("theme")||new URLSearchParams(i<0?"":h.slice(i+1)).get("theme")||localStorage.getItem("orc-report-theme")}catch(e){}` +
+	`if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";` +
+	`document.documentElement.setAttribute("data-theme",t)})()`
 
-// metricValue shows a metric of a line: whole numbers as they are, others
-// to four significant digits, and nothing for a metric the line lacks.
-func metricValue(metrics map[string]float64, name string) string {
-	v, ok := metrics[name]
-	switch {
-	case !ok:
-		return ""
-	case v == math.Trunc(v) && math.Abs(v) < 1e15:
-		return strconv.FormatFloat(v, 'f', 0, 64)
-	}
+var shellTemplate = template.Must(template.New("shell").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{.Policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="orc {{.Version}}">
+<title>{{.Title}}: orc report</title>
+<script>{{.Theme}}</script>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>This report needs JavaScript. orc report --format json writes the same report as JSON.</noscript>
+<script type="application/json" id="orc-report">{{.Payload}}</script>
+<script>{{.JS}}</script>
+</body>
+</html>
+`))
 
-	return strconv.FormatFloat(v, 'g', 4, 64)
+// payload is what the page's app reads: the model, and how to show each
+// output.
+type payload struct {
+	Report   *Report            `json:"report"`
+	Previews map[string]preview `json:"previews"`
 }
 
-// preview is what the page's script needs to show an output.
+// preview is what the app needs to show an output.
 type preview struct {
 	Kind        string `json:"kind,omitempty"`
 	MediaType   string `json:"type,omitempty"`
@@ -86,14 +86,8 @@ type preview struct {
 	Missing     string `json:"missing,omitempty"`
 }
 
-type htmlData struct {
-	*Report
-
-	Graph    layout
-	Outputs  []*Node
-	Previews template.JS
-	Details  template.JS
-}
+// maxText is the most text of a text output the page shows.
+const maxText = 64 << 10
 
 func (h HTML) Write(w io.Writer, r *Report) error {
 	limit := h.MaxInline
@@ -101,40 +95,27 @@ func (h HTML) Write(w io.Writer, r *Report) error {
 		limit = DefaultMaxInline
 	}
 
-	previews := map[string]preview{}
+	p := payload{Report: r, Previews: map[string]preview{}}
 	for ref, f := range r.Files {
-		previews[ref] = previewOf(f, limit)
+		p.Previews[ref] = previewOf(f, limit)
 	}
 
-	previewJSON, err := json.Marshal(previews)
+	// encoding/json escapes <, > and &, so the JSON cannot end its script
+	// element early.
+	data, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	detailJSON, err := json.Marshal(r.Nodes)
-	if err != nil {
-		return err
-	}
 
-	data := htmlData{
-		Report:   r,
-		Graph:    layoutGraph(r.Nodes),
-		Previews: template.JS(previewJSON), //nolint:gosec // encoding/json escapes <, > and &.
-		Details:  template.JS(detailJSON),  //nolint:gosec // encoding/json escapes <, > and &.
-	}
-	for _, n := range r.Nodes {
-		if n.Buildable() && len(n.Outputs) > 0 {
-			data.Outputs = append(data.Outputs, n)
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := htmlTemplate.Execute(&buf, data); err != nil {
-		return err
-	}
-
-	_, err = w.Write(buf.Bytes())
-
-	return err
+	return shellTemplate.Execute(w, map[string]any{
+		"Policy":  contentPolicy,
+		"Version": r.OrcVersion,
+		"Title":   r.Project.Name,
+		"Theme":   template.JS(themeScript), //nolint:gosec // A constant.
+		"CSS":     template.CSS(appCSS),     //nolint:gosec // The app orc embeds; a test checks it cannot end its element.
+		"Payload": template.JS(data),        //nolint:gosec // encoding/json escapes <, > and &.
+		"JS":      template.JS(appJS),       //nolint:gosec // The app orc embeds; a test checks it cannot end its element.
+	})
 }
 
 func previewOf(f *File, limit int64) preview {
@@ -179,38 +160,4 @@ func indentJSON(data []byte) string {
 	}
 
 	return buf.String()
-}
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
-// publishing names what orc publish would do with a deliverable, in words
-// that do not echo its build status.
-func publishing(action string) string {
-	switch action {
-	case "current":
-		return "published"
-	case "publish":
-		return "ready"
-	case "update":
-		return "ready to update"
-	case "resume":
-		return "publishing"
-	case "retire":
-		return "to retire"
-	}
-
-	return action
 }

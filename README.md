@@ -575,8 +575,10 @@ orc report --format json
 ```
 
 The format follows the output file's extension, or `--format`; without `-o` the report goes to
-standard output. The HTML page needs nothing but a browser: its styles, script and graph are inside
-it, and so are previews of the outputs, read from the storage. An output larger than
+standard output. The HTML page needs nothing but a browser and works offline: its app, styles and
+data are inside it, and so are previews of the outputs, read from the storage. It has an overview,
+the graph, a library of the outputs and the state, and a details panel for any node; it follows
+the system's light or dark mode unless you pick one. An output larger than
 `--max-inline` (16 MiB by default) is shown from the local store by its `file://` URL instead,
 which works on the machine that wrote the report. The CSV has one row per node; the JSON has the
 whole model, without the outputs' content. A program that reads where a project stands should read a

@@ -1,0 +1,2003 @@
+{
+  "format": 1,
+  "generated_at": "2026-12-22T10:22:09.892126Z",
+  "orc_version": "0.0.0-test",
+  "project": {
+    "name": "frostfall-winter-festival",
+    "root": "/project",
+    "storage": "local",
+    "state": "local",
+    "locales": [
+      "en",
+      "de",
+      "ja"
+    ],
+    "axes": {
+      "opening": [
+        "reward",
+        "character"
+      ]
+    },
+    "judge": "placeholder",
+    "targets": "layerai/orc-targets 0.4.0"
+  },
+  "summary": {
+    "nodes": 41,
+    "outputs": 29,
+    "current": 22,
+    "new": 0,
+    "stale": 7,
+    "in_flight": 0,
+    "in_review": 0,
+    "retired": 0,
+    "lint_errors": 0,
+    "lint_warnings": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_pending": 66,
+    "tests_skipped": 0,
+    "publish": {
+      "blocked": 24
+    }
+  },
+  "nodes": [
+    {
+      "id": "copy.tagline[de]",
+      "kind": "copy",
+      "name": "tagline",
+      "axes": {
+        "locale": "de"
+      },
+      "hash": "sha256:bcfab04c0d7214664f5ac350bba148cab394eb4a7d2a51c629debed0015ca2c9",
+      "file": "copy.yaml:1",
+      "status": "changed",
+      "text": "Das Frostfest beginnt"
+    },
+    {
+      "id": "copy.tagline[en]",
+      "kind": "copy",
+      "name": "tagline",
+      "axes": {
+        "locale": "en"
+      },
+      "hash": "sha256:1b00b6bff578f48f6f912cbb72960bd8367f3fcc3be69f286404ff7fac121e79",
+      "file": "copy.yaml:1",
+      "status": "input",
+      "text": "The festival is here"
+    },
+    {
+      "id": "copy.tagline[ja]",
+      "kind": "copy",
+      "name": "tagline",
+      "axes": {
+        "locale": "ja"
+      },
+      "hash": "sha256:10bcfa5c5a99ed035447eb9edffae4e0e64be502a6a29567ab5aff19ed3fe563",
+      "file": "copy.yaml:1",
+      "status": "input",
+      "text": "祭りが始まる"
+    },
+    {
+      "id": "entity.frostfall",
+      "kind": "entity",
+      "name": "frostfall",
+      "hash": "sha256:e6c6c0e32b240fd1eb9d51b8aee2786b702551026dfdde8dd666d332c0f7db4d",
+      "file": "entities/frostfall.yaml:1",
+      "status": "input",
+      "inputs": [
+        "entities/brand/logo.svg"
+      ]
+    },
+    {
+      "id": "entity.yeti",
+      "kind": "entity",
+      "name": "yeti",
+      "hash": "sha256:4b70ecc379f568ce4e44bdeb0b06f55cad2450ee3f6d46c0a23d8cb6baa68ff5",
+      "file": "entities/yeti.yaml:1",
+      "status": "input",
+      "inputs": [
+        "entities/refs/yeti_back.png",
+        "entities/refs/yeti_front.png"
+      ]
+    },
+    {
+      "id": "feed.liveops",
+      "kind": "feed",
+      "name": "liveops",
+      "hash": "sha256:e702b480987c07f0dfb68d9ff3b6b7336250a3e1fe3a6c707d3e486acc3af6e9",
+      "file": "feeds.yaml:1",
+      "status": "input"
+    },
+    {
+      "id": "material.gameplay",
+      "kind": "material",
+      "name": "gameplay",
+      "hash": "sha256:84b8a66795d902bbb251655b6219978a9c3f6d0dd1bed851707678240e71dcb6",
+      "file": "materials.yaml:1",
+      "status": "input",
+      "inputs": [
+        "captures/clip_01.mp4"
+      ]
+    },
+    {
+      "id": "target.applovin.video",
+      "kind": "target",
+      "name": "applovin.video",
+      "hash": "sha256:69583f4baad23d334e8fd8c8ba881de27b38cd84e288ff8d60d9be0127732c0f",
+      "status": "input"
+    },
+    {
+      "id": "target.gplay.feature",
+      "kind": "target",
+      "name": "gplay.feature",
+      "hash": "sha256:6e9ad586242b8f5fbf3b0f2d831aa8b6e397379327c472f96b1162c2467cb178",
+      "status": "input"
+    },
+    {
+      "id": "target.ios.promo",
+      "kind": "target",
+      "name": "ios.promo",
+      "hash": "sha256:cedc61edca2f0237dbc00365d676c2136a43e0a6eb097e893bb67af0e465fa1a",
+      "status": "input"
+    },
+    {
+      "id": "target.meta.reels",
+      "kind": "target",
+      "name": "meta.reels",
+      "hash": "sha256:41e3092c7904e4888a3beb3e357fa82b8423080d916f9646dc09cc0ea223c44e",
+      "status": "input"
+    },
+    {
+      "id": "target.tiktok.in_feed",
+      "kind": "target",
+      "name": "tiktok.in_feed",
+      "hash": "sha256:a890c864a3d4fbe281463f0c6fbb47174354c9acf113aacd3768eaab407f90c8",
+      "status": "input"
+    },
+    {
+      "id": "asset.vo[de]",
+      "kind": "asset",
+      "name": "vo",
+      "axes": {
+        "locale": "de"
+      },
+      "deps": [
+        "copy.tagline[de]"
+      ],
+      "hash": "sha256:5b496edfda4183c1a77249a60c61ec5b71d9b7eb18fd457931f335f880db6286",
+      "file": "assets/assets.yaml:15",
+      "status": "stale",
+      "because": [
+        "copy.tagline[de]"
+      ],
+      "recipe": "audio.tts",
+      "plugin": "placeholder",
+      "built_at": "2026-12-22T10:21:46Z",
+      "built_by": "placeholder",
+      "outputs": [
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ]
+    },
+    {
+      "id": "asset.vo[en]",
+      "kind": "asset",
+      "name": "vo",
+      "axes": {
+        "locale": "en"
+      },
+      "deps": [
+        "copy.tagline[en]"
+      ],
+      "hash": "sha256:53c1810b9bb0bfe96af9589a1508c27c0f607d3c4a3c639b7f5f42ffdca02741",
+      "file": "assets/assets.yaml:15",
+      "status": "current",
+      "recipe": "audio.tts",
+      "plugin": "placeholder",
+      "built_at": "2026-12-22T10:21:46Z",
+      "built_by": "placeholder",
+      "outputs": [
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ]
+    },
+    {
+      "id": "asset.vo[ja]",
+      "kind": "asset",
+      "name": "vo",
+      "axes": {
+        "locale": "ja"
+      },
+      "deps": [
+        "copy.tagline[ja]"
+      ],
+      "hash": "sha256:b7c1ca215566fc8dc8e9d844de2700d56b129835d4ededab3b49f1615aad6118",
+      "file": "assets/assets.yaml:15",
+      "status": "current",
+      "recipe": "audio.tts",
+      "plugin": "placeholder",
+      "built_at": "2026-12-22T10:21:46Z",
+      "built_by": "placeholder",
+      "outputs": [
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ]
+    },
+    {
+      "id": "asset.key_art",
+      "kind": "asset",
+      "name": "key_art",
+      "deps": [
+        "entity.yeti",
+        "entity.frostfall"
+      ],
+      "hash": "sha256:2dbc80dcc30f456199431b3cf1c4beb9b4d31806352ebbfdd65af43d620963b7",
+      "file": "assets/assets.yaml:1",
+      "status": "current",
+      "recipe": "image.key_art",
+      "prompt": "The yeti at the festival gate, lanterns, night",
+      "plugin": "placeholder",
+      "built_at": "2026-12-22T10:21:46Z",
+      "built_by": "placeholder",
+      "outputs": [
+        "sha256:67ae49a4dbe78a469919b3ae08f4bb271d9bedfadf3bcbcb6c5e8ce55f740e21"
+      ]
+    },
+    {
+      "id": "asset.hero_clip",
+      "kind": "asset",
+      "name": "hero_clip",
+      "deps": [
+        "asset.key_art"
+      ],
+      "hash": "sha256:51e0a53ba6cbf55c52af1d58b96c4098d2baca678e22f2a0892c9d4bd47f93c7",
+      "file": "assets/assets.yaml:8",
+      "status": "current",
+      "recipe": "video.image_to_video",
+      "plugin": "placeholder",
+      "built_at": "2026-12-22T10:21:46Z",
+      "built_by": "placeholder",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee"
+      ]
+    },
+    {
+      "id": "deliverable.store_tile[gplay.feature,de]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "de",
+        "target": "gplay.feature"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.gplay.feature"
+      ],
+      "hash": "sha256:96b146e22f3e1a72958487acbbbdf68713ddf2618a7d9e8b74e15a68b9400712",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "gplay.feature",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[gplay.feature,de]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_gplay_feature_de_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.store_tile[gplay.feature,en]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "en",
+        "target": "gplay.feature"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.gplay.feature"
+      ],
+      "hash": "sha256:bcc890f273b6c2d7882a23f219ee685d5485fd3707cb072b6275b77594b38d81",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "gplay.feature",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[gplay.feature,en]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_gplay_feature_en_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.store_tile[gplay.feature,ja]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "ja",
+        "target": "gplay.feature"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.gplay.feature"
+      ],
+      "hash": "sha256:1b409c19a3f3be320b55f6a384b8e238e9782ec92ce7c0aeb02743af96734d5b",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "gplay.feature",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[gplay.feature,ja]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_gplay_feature_ja_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.store_tile[ios.promo,de]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "de",
+        "target": "ios.promo"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.ios.promo"
+      ],
+      "hash": "sha256:cd20e9d5344220f6ffd8552ce05a6f25891964f0ea59a32972db7b877d1c5730",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "ios.promo",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[ios.promo,de]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_ios_promo_de_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.store_tile[ios.promo,en]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "en",
+        "target": "ios.promo"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.ios.promo"
+      ],
+      "hash": "sha256:6ca20af289e16309aaebb1ec765a60af560acb7401134fc0c95398e28ef95af9",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "ios.promo",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[ios.promo,en]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_ios_promo_en_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.store_tile[ios.promo,ja]",
+      "kind": "deliverable",
+      "name": "store_tile",
+      "axes": {
+        "locale": "ja",
+        "target": "ios.promo"
+      },
+      "deps": [
+        "asset.key_art",
+        "target.ios.promo"
+      ],
+      "hash": "sha256:b602f0c606bc33eb9adf5b27107b235b31c897f5d43aafa2710d21a1b3709d89",
+      "file": "deliverables/store_tile.yaml:1",
+      "status": "current",
+      "target": "ios.promo",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
+      ],
+      "publication": {
+        "node": "deliverable.store_tile[ios.promo,ja]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "store_tile_ios_promo_ja_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,de,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "character",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:5e15e302c51d6f7844eb7eb692b27b7f1700b91343db0444b0499da7733f9987",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]"
+      ],
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,de,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_applovin_video_de_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,de,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "reward",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:541958f4be8e1a8d0f2d32b3c8f2ec6f65cb711977dd86d2a89dd7a4ad9841e3",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]"
+      ],
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,de,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_applovin_video_de_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,en,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "character",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:51d47202700a931b5f778f7a252bcc72267bc082eee7f3c070ebc26e7c748328",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,en,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_applovin_video_en_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,en,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "reward",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:f1736e2613f39cc9e0fad9da7d5b682caa2c655beb37fe34049d3bdbbb068f4d",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,en,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_applovin_video_en_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,ja,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "character",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:8ee367f1d71be8888f618b08e405163bf22bcc89d5b3368050e8828405d094a3",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,ja,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_applovin_video_ja_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[applovin.video,ja,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "reward",
+        "target": "applovin.video"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "target.applovin.video"
+      ],
+      "hash": "sha256:b5722810c38ee96e7f62ff72b781ede67dbb84e8490b4cb678d920527593beff",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "applovin.video",
+      "publisher": "core",
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[applovin.video,ja,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_applovin_video_ja_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,de,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "character",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "copy.tagline[de]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:a7886c42aa5779a3e2545ace2356061facffb5f2738cc21c60448210912f44bb",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]",
+        "copy.tagline[de]"
+      ],
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "Das Frostfest beginnt"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,de,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_meta_reels_de_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,de,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "reward",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "copy.tagline[de]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:cfe3c2f5046f8c53f0ff67585c47d7c8a618f6630fdd62e78e3020f67455c4bb",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]",
+        "copy.tagline[de]"
+      ],
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "Das Frostfest beginnt"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,de,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_meta_reels_de_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,en,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "character",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "copy.tagline[en]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:971eeab1adca6240e6c7581f3c8420160da354d4be31cf067ff502f8589216c8",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "The festival is here"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,en,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_meta_reels_en_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,en,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "reward",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "copy.tagline[en]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:637d57fb05ba709087a273e12d53b751406808223b08aac4864c07176e6e5da5",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "The festival is here"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,en,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_meta_reels_en_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,ja,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "character",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "copy.tagline[ja]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:36a49d7c87ba8af2415f75e2549683fb59913fe1cf025dcf280aa9627054fbf2",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "祭りが始まる"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,ja,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_meta_reels_ja_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[meta.reels,ja,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "reward",
+        "target": "meta.reels"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "copy.tagline[ja]",
+        "target.meta.reels"
+      ],
+      "hash": "sha256:e39129457dedb10c9df895b1ad803801e0f30db8c18e30ac040088ef7adb12c7",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "meta.reels",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "祭りが始まる"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[meta.reels,ja,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_meta_reels_ja_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "character",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "copy.tagline[de]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:3281e8b69df924e040ddff63340ea9ea5674e22a78ce84ba2b14b8eb5bf6af97",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]",
+        "copy.tagline[de]"
+      ],
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "Das Frostfest beginnt"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,de,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_tiktok_in_feed_de_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "de",
+        "opening": "reward",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[de]",
+        "copy.tagline[de]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:760cff926671720af9e0e06cedfa23390b1d6c198afa22f514b28ae2841a15b9",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "stale",
+      "because": [
+        "asset.vo[de]",
+        "copy.tagline[de]"
+      ],
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "Das Frostfest beginnt"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "not built, or changed since its build: run orc build"
+        ],
+        "name": "ua_video_tiktok_in_feed_de_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "character",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "copy.tagline[en]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:87a366ee7405dd5f8cc37a812950032d90c98666a758e662af013677d34edfd4",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "The festival is here"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,en,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_tiktok_in_feed_en_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "en",
+        "opening": "reward",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[en]",
+        "copy.tagline[en]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:17b1634aee4a4276195933037d63c26035d50cbeef4cfc4dc1d8c2040ea263ad",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "The festival is here"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_tiktok_in_feed_en_reward_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "character",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "copy.tagline[ja]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:15de2b8a87da96ee311437982cb2f2ad53c3f17910fe402fe97111ae1de75840",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "祭りが始まる"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_tiktok_in_feed_ja_character_v1",
+        "version": 1
+      }
+    },
+    {
+      "id": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+      "kind": "deliverable",
+      "name": "ua_video",
+      "axes": {
+        "locale": "ja",
+        "opening": "reward",
+        "target": "tiktok.in_feed"
+      },
+      "labels": {
+        "channel": "paid"
+      },
+      "deps": [
+        "asset.hero_clip",
+        "asset.vo[ja]",
+        "copy.tagline[ja]",
+        "target.tiktok.in_feed"
+      ],
+      "hash": "sha256:5018dbe6e6337d88addc70c11eee4a4917b019f1e7bde87a1a869a69eab2c6c2",
+      "file": "deliverables/ua_video.yaml:1",
+      "status": "current",
+      "target": "tiktok.in_feed",
+      "publisher": "core",
+      "text_fields": {
+        "primary_text": "祭りが始まる"
+      },
+      "built_at": "2026-12-22T10:21:46Z",
+      "outputs": [
+        "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+        "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+      ],
+      "publication": {
+        "node": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+        "publisher": "core",
+        "action": "blocked",
+        "reasons": [
+          "test.ad_policy has not judged this build: run orc test",
+          "test.brand has not judged this build: run orc test",
+          "test.yeti_horns has not judged this build: run orc test"
+        ],
+        "name": "ua_video_tiktok_in_feed_ja_reward_v1",
+        "version": 1
+      }
+    }
+  ],
+  "last_build": {
+    "started_at": "2026-12-22T10:21:46Z",
+    "finished_at": "2026-12-22T10:21:46Z",
+    "built": [
+      "asset.vo[de]",
+      "asset.vo[en]",
+      "asset.vo[ja]",
+      "asset.key_art",
+      "asset.hero_clip",
+      "deliverable.store_tile[gplay.feature,de]",
+      "deliverable.store_tile[gplay.feature,en]",
+      "deliverable.store_tile[gplay.feature,ja]",
+      "deliverable.store_tile[ios.promo,de]",
+      "deliverable.store_tile[ios.promo,en]",
+      "deliverable.store_tile[ios.promo,ja]",
+      "deliverable.ua_video[applovin.video,de,character]",
+      "deliverable.ua_video[applovin.video,de,reward]",
+      "deliverable.ua_video[applovin.video,en,character]",
+      "deliverable.ua_video[applovin.video,en,reward]",
+      "deliverable.ua_video[applovin.video,ja,character]",
+      "deliverable.ua_video[applovin.video,ja,reward]",
+      "deliverable.ua_video[meta.reels,de,character]",
+      "deliverable.ua_video[meta.reels,de,reward]",
+      "deliverable.ua_video[meta.reels,en,character]",
+      "deliverable.ua_video[meta.reels,en,reward]",
+      "deliverable.ua_video[meta.reels,ja,character]",
+      "deliverable.ua_video[meta.reels,ja,reward]",
+      "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "deliverable.ua_video[tiktok.in_feed,ja,reward]"
+    ]
+  },
+  "tests": [
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[applovin.video,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[meta.reels,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.ad_policy",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[gplay.feature,de]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[gplay.feature,en]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[gplay.feature,ja]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[ios.promo,de]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[ios.promo,en]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.store_tile[ios.promo,ja]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[applovin.video,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[meta.reels,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.brand",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[gplay.feature,de]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[gplay.feature,en]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[gplay.feature,ja]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[ios.promo,de]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[ios.promo,en]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.store_tile[ios.promo,ja]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[applovin.video,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[meta.reels,ja,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "status": "unbuilt",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "status": "pending",
+      "pass": false
+    },
+    {
+      "test": "test.yeti_horns",
+      "output": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+      "status": "pending",
+      "pass": false
+    }
+  ],
+  "publish": [
+    {
+      "node": "deliverable.store_tile[gplay.feature,de]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_gplay_feature_de_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.store_tile[gplay.feature,en]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_gplay_feature_en_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.store_tile[gplay.feature,ja]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_gplay_feature_ja_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.store_tile[ios.promo,de]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_ios_promo_de_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.store_tile[ios.promo,en]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_ios_promo_en_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.store_tile[ios.promo,ja]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "store_tile_ios_promo_ja_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,de,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_applovin_video_de_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,de,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_applovin_video_de_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,en,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_applovin_video_en_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,en,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_applovin_video_en_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,ja,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_applovin_video_ja_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[applovin.video,ja,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_applovin_video_ja_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,de,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_meta_reels_de_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,de,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_meta_reels_de_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,en,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_meta_reels_en_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,en,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_meta_reels_en_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,ja,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_meta_reels_ja_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[meta.reels,ja,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_meta_reels_ja_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,de,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_tiktok_in_feed_de_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "not built, or changed since its build: run orc build"
+      ],
+      "name": "ua_video_tiktok_in_feed_de_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,en,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_tiktok_in_feed_en_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,en,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_tiktok_in_feed_en_reward_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,ja,character]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_tiktok_in_feed_ja_character_v1",
+      "version": 1
+    },
+    {
+      "node": "deliverable.ua_video[tiktok.in_feed,ja,reward]",
+      "publisher": "core",
+      "action": "blocked",
+      "reasons": [
+        "test.ad_policy has not judged this build: run orc test",
+        "test.brand has not judged this build: run orc test",
+        "test.yeti_horns has not judged this build: run orc test"
+      ],
+      "name": "ua_video_tiktok_in_feed_ja_reward_v1",
+      "version": 1
+    }
+  ],
+  "feeds": [
+    {
+      "name": "liveops",
+      "source": "file://feeds/winter.json",
+      "on_change": "follow",
+      "hash": "sha256:9e0c29ccfecfe8880a641ece5a8c0ee19385301b20e92555653309d4f50747ec",
+      "fetched_at": "2026-12-22T10:21:46Z"
+    }
+  ],
+  "files": {
+    "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185": {
+      "ref": "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185",
+      "media_type": "application/json",
+      "size": 154,
+      "placeholder": true,
+      "path": "/project/.orc/store/sha256/09/60dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
+    },
+    "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad": {
+      "ref": "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad",
+      "media_type": "image/png",
+      "kind": "image",
+      "size": 337489,
+      "path": "/project/.orc/store/sha256/28/b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
+    },
+    "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee": {
+      "ref": "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
+      "media_type": "application/json",
+      "size": 129,
+      "placeholder": true,
+      "path": "/project/.orc/store/sha256/29/3bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee"
+    },
+    "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723": {
+      "ref": "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723",
+      "media_type": "application/json",
+      "size": 154,
+      "placeholder": true,
+      "path": "/project/.orc/store/sha256/2c/eebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
+    },
+    "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce": {
+      "ref": "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce",
+      "media_type": "image/png",
+      "kind": "image",
+      "size": 9597,
+      "path": "/project/.orc/store/sha256/41/00108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
+    },
+    "sha256:67ae49a4dbe78a469919b3ae08f4bb271d9bedfadf3bcbcb6c5e8ce55f740e21": {
+      "ref": "sha256:67ae49a4dbe78a469919b3ae08f4bb271d9bedfadf3bcbcb6c5e8ce55f740e21",
+      "media_type": "image/png",
+      "kind": "image",
+      "size": 144,
+      "path": "/project/.orc/store/sha256/67/ae49a4dbe78a469919b3ae08f4bb271d9bedfadf3bcbcb6c5e8ce55f740e21"
+    },
+    "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae": {
+      "ref": "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae",
+      "media_type": "application/json",
+      "size": 154,
+      "placeholder": true,
+      "path": "/project/.orc/store/sha256/db/ee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
+    }
+  }
+}

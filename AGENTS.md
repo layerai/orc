@@ -18,6 +18,10 @@
   function changes, and testgenerator when the generator protocol changes.
 - `sdk/` is its own module and compiles only for `GOOS=wasip1 GOARCH=wasm`. Its JSON types mirror
   `internal/generator` and `internal/plugin`; change both sides together.
+- The HTML report's app lives in `web/report`, and its build in `internal/report/app` is committed
+  so that `go install` needs no Node. After changing `web/report`, run `mise run report:build` and
+  commit the build too; CI fails when they differ. Reports work offline: the app never loads
+  anything from the network.
 - Every change to the format or the hashing comes with a test in `internal/build` that shows which
   outputs go stale.
 - `skills/orc/SKILL.md` and `site/agents.md` tell coding agents how to use the CLI, and the site

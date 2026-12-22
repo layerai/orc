@@ -1,0 +1,3 @@
+# The report's app, built from web/report. Committed so that go install needs
+# no Node; CI checks it matches its source. Reviews read web/report instead.
+internal/report/app/** linguist-generated=true -diff

@@ -1,0 +1,21 @@
+{
+  "name": "orc-report",
+  "private": true,
+  "type": "module",
+  "description": "The app orc report writes into its HTML page. The build goes to internal/report/app, which is committed.",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "test": "vitest run",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

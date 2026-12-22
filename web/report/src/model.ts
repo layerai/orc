@@ -1,0 +1,196 @@
+// The report's model, as internal/report writes it. The Go types are the
+// source of truth: change both together.
+
+export type Status =
+  | "current"
+  | "new"
+  | "stale"
+  | "in-flight"
+  | "in-review"
+  | "retired"
+  | "input"
+  | "changed";
+
+export interface Report {
+  format?: number;
+  generated_at: string;
+  orc_version?: string;
+  project: Project;
+  summary: Summary;
+  nodes: Node[];
+  last_build?: Build;
+  lint?: Diag[];
+  tests?: Case[];
+  publish?: Release[];
+  metrics?: Metrics;
+  feeds?: Feed[];
+  plugins?: Plugin[];
+  files?: Record<string, File>;
+}
+
+export interface Project {
+  name: string;
+  root: string;
+  storage: string;
+  state: string;
+  locales?: string[];
+  axes?: Record<string, string[]>;
+  judge?: string;
+  targets?: string;
+}
+
+export interface Summary {
+  nodes: number;
+  outputs: number;
+  current: number;
+  new: number;
+  stale: number;
+  in_flight: number;
+  in_review: number;
+  retired: number;
+  lint_errors: number;
+  lint_warnings: number;
+  tests_passed: number;
+  tests_failed: number;
+  tests_pending: number;
+  tests_skipped: number;
+  publish?: Record<string, number>;
+}
+
+export interface Node {
+  id: string;
+  kind: string;
+  name: string;
+  axes?: Record<string, string>;
+  labels?: Record<string, string>;
+  deps?: string[];
+  hash?: string;
+  file?: string;
+  status: Status;
+  because?: string[];
+  recipe?: string;
+  prompt?: string;
+  plugin?: string;
+  model?: string;
+  target?: string;
+  publisher?: string;
+  text?: string;
+  text_fields?: Record<string, string>;
+  inputs?: string[];
+  built_at?: string;
+  built_by?: string;
+  outputs?: string[];
+  job?: string;
+  review_url?: string;
+  lint_errors?: string[];
+  publication?: Release;
+}
+
+export interface File {
+  ref: string;
+  media_type?: string;
+  kind?: string;
+  size: number;
+  placeholder?: boolean;
+  path?: string;
+  missing?: boolean;
+  error?: string;
+}
+
+export interface Build {
+  started_at: string;
+  finished_at: string;
+  built?: string[];
+  retired?: string[];
+  reviewed?: string[];
+  waiting?: string[];
+  failed?: string;
+  error?: string;
+}
+
+export interface Diag {
+  severity: string;
+  file?: string;
+  line?: number;
+  message: string;
+}
+
+export interface Case {
+  test: string;
+  output: string;
+  status: string;
+  pass: boolean;
+  score?: number;
+  reasons?: string[];
+  judge?: string;
+  ran_at?: string;
+}
+
+export interface Release {
+  node: string;
+  publisher: string;
+  action: string;
+  reasons?: string[];
+  name?: string;
+  version?: number;
+  external_id?: string;
+  url?: string;
+  published_at?: string;
+}
+
+export interface Feed {
+  name: string;
+  source: string;
+  on_change?: string;
+  hash?: string;
+  fetched_at?: string;
+}
+
+export interface Plugin {
+  name: string;
+  source: string;
+  version: string;
+  types?: string[];
+  hosts?: string[];
+}
+
+export interface Metrics {
+  since: string;
+  until: string;
+  columns: string[];
+  lines: MetricsLine[];
+  rows: number;
+  unmatched: number;
+}
+
+export interface MetricsLine {
+  node: string;
+  name: string;
+  version: number;
+  rows: number;
+  metrics: Record<string, number>;
+}
+
+// Preview is how the page shows one output: embedded as a data: URL, linked
+// from the local store, or as text.
+export interface Preview {
+  kind?: string;
+  type?: string;
+  size: number;
+  src?: string;
+  text?: string;
+  path?: string;
+  placeholder?: boolean;
+  missing?: string;
+}
+
+// Payload is what orc report embeds in the page. A report.json read on its
+// own has no previews.
+export interface Payload {
+  report: Report;
+  previews?: Record<string, Preview>;
+}
+
+export function isOutput(n: Node): boolean {
+  return n.kind === "asset" || n.kind === "deliverable";
+}
