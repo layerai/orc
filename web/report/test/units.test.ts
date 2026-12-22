@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { watch } from "../src/live";
 import { bytes, duration, metric, publishing, safeURL, short, truncate } from "../src/format";
 import { layoutGraph, BOX_WIDTH } from "../src/layout";
 import { Lineage } from "../src/lineage";
@@ -143,5 +144,27 @@ describe("plan", () => {
     expect(causes[0]!.tree.map((b) => b.change.id)).toEqual(["asset.x"]);
     expect(causes[0]!.tree[0]!.children.map((b) => b.change.id)).toEqual(["deliverable.y"]);
     expect(headline(plan)).toBe("3 outputs are out of date because 1 input changed and 1 declaration changed, 1 output is new.");
+  });
+});
+
+describe("live", () => {
+  it("reloads a served page once the project changes", async () => {
+    vi.useFakeTimers();
+    const answers = ["v1", "v1", "v2"];
+    vi.stubGlobal("fetch", async () => new Response(answers.shift() ?? "v2"));
+    let reloads = 0;
+    watch({ poll: "/version", version: "v1" }, () => reloads++);
+    for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(2000);
+    expect(reloads).toBe(1);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("never asks from a page read from disk", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    watch(undefined);
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

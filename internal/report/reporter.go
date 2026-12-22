@@ -27,7 +27,7 @@ type Settings struct {
 const DefaultMaxInline = 16 << 20
 
 var formats = map[string]func(Settings) Reporter{
-	"html": func(s Settings) Reporter { return HTML(s) },
+	"html": func(s Settings) Reporter { return HTML{MaxInline: s.MaxInline} },
 	"csv":  func(Settings) Reporter { return CSV{} },
 	"json": func(Settings) Reporter { return JSON{} },
 }

@@ -570,6 +570,8 @@ pins.
 
 ```sh
 orc report -o report.html          # one self-contained page
+orc report -o report/              # index.html, with every file beside it in report/files/
+orc report --serve                 # on 127.0.0.1, from the project's storage; reloads as it changes
 orc report --plan plan.json -o report.html   # and whether a saved plan still holds
 orc report --format csv > nodes.csv
 orc report --format json
@@ -587,7 +589,11 @@ plugin reports an https `url` with a resource); and a library: everything on she
 other axes across) and a lightbox. `/` searches from any view. It follows the system's light or
 dark mode unless you pick one. An image over 64 KiB is embedded as a 480 px thumbnail and shown
 whole from disk; an output larger than `--max-inline` (16 MiB by default) is shown from the local
-store by its `file://` URL instead, which works on the machine that wrote the report. With
+store by its `file://` URL instead, which works on the machine that wrote the report. For a
+project with many outputs, `-o report/` writes the page with every output and input copied beside
+it, named by its hash, nothing embedded: zip it and send it. `--serve` serves the report on this
+machine (`--addr`, loopback only), streaming every file from the project's storage, so it works
+with remote storage too, and reloads the page after a build or an edit. With
 `--plan`, a plan `orc plan --out` saved, the plan view says whether `orc build --plan` would still
 build exactly it, and what changed since if not. The CSV has one row per node; the JSON has the
 whole model, without the outputs' content. A program that reads where a project stands should read a

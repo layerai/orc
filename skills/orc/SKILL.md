@@ -216,4 +216,7 @@ each rebuild, the graph with what is current or stale, a searchable library of e
 output, the last build, lint, tests, what `orc publish` would do, and previews. It only reads, so
 run it whenever it helps. To show the user a plan you saved with `orc plan --out plan.json`, add
 `--plan plan.json`: the page says whether `orc build --plan` would still build exactly it.
-`--format csv` gives a row per node, and `--format json` the whole model.
+For a project with many outputs, `-o <dir>/report/` writes `index.html` with every file copied
+beside it instead of embedded. `orc report --serve` serves it on 127.0.0.1 and reloads as the
+project changes, but it runs until interrupted, so only start it when the user asks to watch the
+report live. `--format csv` gives a row per node, and `--format json` the whole model.

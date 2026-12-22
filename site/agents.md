@@ -133,7 +133,8 @@ orc report -o report.html
 
 Open `report.html` for the user (`open` on macOS, `xdg-open` on Linux). It is one page that
 needs no server: what a build would do and why, the project's graph, a searchable library of what
-the build made, lint, tests and previews of every output.
+the build made, lint, tests and previews of every output. For a large project, `orc report -o
+report/` writes the page with its files beside it instead.
 
 If a command fails, read its message. orc says what is wrong and, usually, how to fix it. Fix it
 and run the step again. Do not edit files under `.orc/`.
