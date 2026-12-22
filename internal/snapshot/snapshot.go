@@ -219,11 +219,13 @@ type Version struct {
 	Target   string `json:"target,omitempty"`
 }
 
-// Resource is what a plugin made on its service: its ID there, and the key
-// it was made under, when the plugin keeps one.
+// Resource is what a plugin made on its service: its ID there, the key it
+// was made under, when the plugin keeps one, and where a person opens it,
+// when the plugin reported that.
 type Resource struct {
 	ID  string `json:"id"`
 	Key string `json:"key,omitempty"`
+	URL string `json:"url,omitempty"`
 }
 
 // Options configures Take.
@@ -352,7 +354,7 @@ func resources(st *state.State, of string) map[string]Resource {
 		if out == nil {
 			out = map[string]Resource{}
 		}
-		out[plugin] = Resource{ID: r.ID, Key: r.Key}
+		out[plugin] = Resource{ID: r.ID, Key: r.Key, URL: r.URL}
 	}
 
 	return out

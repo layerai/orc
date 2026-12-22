@@ -355,7 +355,7 @@ func TestPluginResourcesRoundTrip(t *testing.T) {
 		t.Fatalf("the first build made nothing:\n%s", stderr)
 	}
 	st := readState(t, root)
-	if r, ok := st.Resource("asset.sketch", "gen"); !ok || !strings.HasPrefix(r.ID, "res-asset.sketch-") {
+	if r, ok := st.Resource("asset.sketch", "gen"); !ok || !strings.HasPrefix(r.ID, "res-asset.sketch-") || r.URL != "https://service.example/resources/"+r.ID {
 		t.Errorf("the sketch's resource = %+v, %v", r, ok)
 	}
 
@@ -397,7 +397,7 @@ func TestStateImportMvAndRm(t *testing.T) {
 	if content, _ := os.ReadFile(path); string(content) != "generated for import sk_7" || entry.Imported != "sk_7" {
 		t.Errorf("asset.sketch = %+v with %q", entry, content)
 	}
-	if r, ok := st.Resource("asset.sketch", "gen"); !ok || r.ID != "sk_7" {
+	if r, ok := st.Resource("asset.sketch", "gen"); !ok || r.ID != "sk_7" || r.URL != "https://service.example/imports/sk_7" {
 		t.Errorf("the generator's resource for asset.sketch = %+v, %v", r, ok)
 	}
 

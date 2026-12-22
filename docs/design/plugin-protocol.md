@@ -384,7 +384,7 @@ output, an asset made for a deliverable: each is a resource.
 
 ```json
 "resources": [
-  { "of": "entity.yeti", "key": "3f2a9c01b7de", "id": "44444444-..." },
+  { "of": "entity.yeti", "key": "3f2a9c01b7de", "id": "44444444-...", "url": "https://app.example.com/sets/44444444-..." },
   { "of": "sha256:ab12...", "id": "22222222-..." }
 ]
 ```
@@ -397,7 +397,12 @@ output, an asset made for a deliverable: each is a resource.
 - **Keeping.** `orc` keeps resources in the state under the thing and the plugin's name in
   `project.yaml`, so a plugin only ever sees its own. They are in no hash: losing them rebuilds
   nothing. They leave the state with the node they belong to.
-- **Passing back.** Every input carries `resource: { "key", "id" }` when the plugin reported one
+- **`url`**, optional, is where a person opens the resource on the service: the file, the reference
+  set, the generation run. `orc` keeps it beside the ID, never reads it, and shows it as a link in
+  reports and snapshots. It keeps only an absolute `https:` URL with a host and drops anything
+  else, so a link can never run a script or open a local file. A new report of the resource
+  replaces its URL with the ID.
+- **Passing back.** Every input carries `resource: { "key", "id", "url" }` when the plugin reported one
   for its node, every file in `files` its `id`, a judged entity its `resource`.
 - **`key`** is the plugin's own version of the thing, which `orc` keeps and never reads. A plugin
   that would now make the resource differently (the entity's images changed) compares keys and

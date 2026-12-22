@@ -25,6 +25,9 @@ type idGenerator struct {
 
 	// extra is reported with every submission.
 	extra []resource.Resource
+
+	// urls are the URLs it reports with what it makes, by thing.
+	urls map[string]string
 }
 
 func (p *idGenerator) Submit(ctx context.Context, req generator.Request) (*generator.Submission, error) {
@@ -35,7 +38,7 @@ func (p *idGenerator) Submit(ctx context.Context, req generator.Request) (*gener
 	made := append([]resource.Resource(nil), p.extra...)
 	for _, in := range req.Inputs {
 		if in.Resource == nil {
-			made = append(made, resource.Resource{Of: in.Node, Key: "v1", ID: "made-" + in.Node})
+			made = append(made, resource.Resource{Of: in.Node, Key: "v1", ID: "made-" + in.Node, URL: p.urls[in.Node]})
 		}
 		for _, f := range in.Files {
 			if f.ID == "" {
@@ -173,5 +176,24 @@ func TestResourcesForThingsOutsideTheRequestAreRefused(t *testing.T) {
 
 	if st := readState(t, root); len(st.Resources) != 0 {
 		t.Errorf("a refused report recorded %d resources", len(st.Resources))
+	}
+}
+
+func TestResourcesKeepOnlyHTTPSURLs(t *testing.T) {
+	root := fakeProject(t)
+	p := &idGenerator{urls: map[string]string{
+		"entity.yeti":      "https://service.example/sets/made-entity.yeti",
+		"entity.frostfall": "javascript:alert(1)",
+	}}
+	if err := runIDs(t, root, p); err != nil {
+		t.Fatal(err)
+	}
+
+	st := readState(t, root)
+	if yeti, _ := st.Resource("entity.yeti", "fake"); yeti.URL != "https://service.example/sets/made-entity.yeti" {
+		t.Errorf("the yeti's resource = %+v, want its https URL", yeti)
+	}
+	if frostfall, ok := st.Resource("entity.frostfall", "fake"); !ok || frostfall.ID == "" || frostfall.URL != "" {
+		t.Errorf("the frostfall entity's resource = %+v, %v; want its ID and no URL", frostfall, ok)
 	}
 }
