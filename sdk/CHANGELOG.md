@@ -2,6 +2,15 @@
 
 The ORC plugin SDK, released as github.com/layerai/orc/sdk with tags sdk/vX.Y.Z.
 
+## [0.10.0](https://github.com/layerai/orc/compare/sdk/v0.9.0...sdk/v0.10.0) (2026-12-22)
+
+
+### Features
+
+* plugins can report a URL with each resource ([#94](https://github.com/layerai/orc/issues/94)) ([a1488e5](https://github.com/layerai/orc/commit/a1488e5373c9e97cadb60992fbaaa95f50f72e40))
+* **report:** links to what plugins made on their services ([#95](https://github.com/layerai/orc/issues/95)) ([b557537](https://github.com/layerai/orc/commit/b55753770a61f5eea78e26326b8077e8e3be320e))
+* reviews, a person approving an asset before anything is built from it ([#88](https://github.com/layerai/orc/issues/88)) ([25ae906](https://github.com/layerai/orc/commit/25ae906ce2a341722c732bcb3ee9cd6b5ef1fce6))
+
 ## [0.9.0](https://github.com/layerai/orc/compare/sdk/v0.8.0...sdk/v0.9.0) (2026-12-20)
 
 
