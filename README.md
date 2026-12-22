@@ -273,6 +273,30 @@ GPU, stays in the state for the next build, or `--job-timeout 2h` waits longer. 
 (`go get github.com/layerai/orc/sdk@latest`, released with tags `sdk/vX.Y.Z`); a complete example is
 [`testdata/plugins/testgenerator`](testdata/plugins/testgenerator).
 
+An asset a person must sign off on before anything is built from it, such as a hero video, asks
+for a review:
+
+```yaml
+version: orc/v1
+kind: Asset
+name: hero
+recipe: video.generate
+prompt: A sled crests the hill at dawn
+review: approve
+review_timeout: 72h
+```
+
+The generator's service runs the review: once the files are made, its job waits at a link where a
+person approves them, or makes others and approves those. `orc` shows the link, builds everything
+not made from the asset, and holds the rest. At a terminal `orc build` keeps polling until every
+review is done; with `--input=never`, or `--json`, it ends once nothing else can be built, with
+exit code 3, and the next build picks the review up where it was. An asset that gains a review
+after it was built is reviewed as it is, not generated again; files the person replaces rebuild
+what is made from them. `review_timeout` (like `72h` or `3d`) cancels a review that waits longer,
+and fails the asset. Neither field is in the hash, `orc publish` holds a deliverable until every
+asset it is made from is approved, and only generators whose `describe` sets `generator.review`
+run reviews. See the [reviews design](docs/design/reviews.md).
+
 A build someone approves before it runs, as in a review step or a hosted runner, can save the
 plan and build exactly that plan. `orc plan --out plan.json` writes it; `orc build --plan
 plan.json` computes the plan again and builds without asking only when it is the same: the same
@@ -280,8 +304,9 @@ outputs, at the same hashes, with the same plugins approved in `orc.lock`. Other
 nothing and says what changed. A build of the plan that stopped partway, on a failure or an
 interrupt, can be run again with the same plan: what it already did still matches. `orc plan --json` prints the plan in the same form. `orc build --json` writes one JSON
 object per line to stdout, the plan, then each step (`started`, `submitted`, `resuming`,
-`canceled`, `retrying`, `built` with the output references, `imported`, `failed`), then `done` or
-`error`, for a program to show the build as it runs:
+`canceled`, `retrying`, `built` with the output references, `imported`, `waiting` with the
+review's `url`, `reviewed` with who approved it as `by`, `failed`), then `done` or `error`, for a
+program to show the build as it runs. `done` lists what is `waiting` and `held` for a review:
 
 ```json
 {"event":"submitted","at":"2026-12-20T21:58:01.2Z","node":"asset.key_art","job":"j-41","message":"submitted asset.key_art (job j-41)"}

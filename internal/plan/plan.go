@@ -36,6 +36,10 @@ const (
 	// Import adopts an output that already exists on its generator's service
 	// instead of building it.
 	Import Action = "import"
+
+	// Review asks for a person to approve an asset that is already built,
+	// without generating it again.
+	Review Action = "review"
 )
 
 func (a Action) symbol() string {
@@ -46,6 +50,8 @@ func (a Action) symbol() string {
 		return "-"
 	case Import:
 		return "<"
+	case Review:
+		return "?"
 	}
 
 	return "~"
@@ -71,6 +77,13 @@ type Change struct {
 
 	// ImportID is the generator's ID of what an import adopts.
 	ImportID string `json:"import_id,omitempty"`
+
+	// Reviewed says a person approves what a create, rebuild or import
+	// makes before anything is built from it.
+	Reviewed bool `json:"reviewed,omitempty"`
+
+	// Waiting is the link a resumed job waits on for a person.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // Plan is everything a build would do, in dependency order.
@@ -130,7 +143,7 @@ func (p *Plan) Declare(moves []statedecl.Move, imports []statedecl.Import) {
 	}
 
 	for i, c := range p.Changes {
-		if id, ok := byNode[c.ID]; ok && c.Action != Resume && c.Action != Retire {
+		if id, ok := byNode[c.ID]; ok && c.Action != Resume && c.Action != Retire && c.Action != Review {
 			p.Changes[i].Action, p.Changes[i].ImportID, p.Changes[i].Because = Import, id, nil
 		}
 	}
@@ -140,6 +153,19 @@ func (p *Plan) Declare(moves []statedecl.Move, imports []statedecl.Import) {
 // which a command keeps even when it builds nothing.
 func (p *Plan) Recorded() bool {
 	return len(p.Moves) > 0 || len(p.Adopted) > 0
+}
+
+// Reviews returns how many built outputs a build would ask a person to
+// approve.
+func (p *Plan) Reviews() int {
+	n := 0
+	for _, c := range p.Changes {
+		if c.Action == Review {
+			n++
+		}
+	}
+
+	return n
 }
 
 // Resumes returns how many in-flight jobs a build would collect.
@@ -157,7 +183,7 @@ func (p *Plan) Resumes() int {
 // Empty reports whether a build would do nothing.
 func (p *Plan) Empty() bool {
 	create, rebuild, retire := p.Counts()
-	return create+rebuild+retire+p.Resumes()+p.Imports() == 0
+	return create+rebuild+retire+p.Resumes()+p.Imports()+p.Reviews() == 0
 }
 
 // Compute diffs the graph against the state.
@@ -177,8 +203,14 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		n := g.Nodes[id]
 		entry, known := st.Nodes[id]
 
+		if n.Review == "" && state.ReviewOfBuilt(entry, n.Hash) {
+			// The build cancels a review the node no longer asks for, and
+			// keeps its files.
+			entry.Job = nil
+		}
+
 		if known && entry.Hash == n.Hash && entry.Job != nil {
-			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Hash: n.Hash, Job: entry.Job.ID, Model: n.Model})
+			p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Resume, Hash: n.Hash, Job: entry.Job.ID, Model: n.Model, Waiting: entry.Job.URL})
 			building[id] = true
 			continue
 		}
@@ -192,8 +224,16 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 				}
 			}
 			if len(because) > 0 {
-				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Rebuild, Hash: n.Hash, Because: because, Model: n.Model})
+				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Rebuild, Hash: n.Hash, Because: because, Model: n.Model, Reviewed: n.Review != ""})
 				building[id] = true
+				continue
+			}
+
+			// A review of what is built changes the outputs only when the
+			// person replaces them, which the build tells (BuiltFrom), so
+			// what is built from it is not listed.
+			if n.Review != "" && entry.Review == nil {
+				p.Changes = append(p.Changes, Change{ID: id, Kind: n.Kind, Action: Review, Hash: n.Hash, Model: n.Model})
 				continue
 			}
 
@@ -213,7 +253,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		}
 
 		building[id] = true
-		change := Change{ID: id, Kind: n.Kind, Action: Create, Hash: n.Hash, Model: n.Model}
+		change := Change{ID: id, Kind: n.Kind, Action: Create, Hash: n.Hash, Model: n.Model, Reviewed: n.Review != ""}
 		if known {
 			change.Action = Rebuild
 			for _, dep := range n.Deps {
@@ -296,6 +336,9 @@ func (p *Plan) Render(w io.Writer) {
 	if n := p.Resumes(); n > 0 {
 		resume = fmt.Sprintf("%d to resume, ", n)
 	}
+	if n := p.Reviews(); n > 0 {
+		resume += fmt.Sprintf("%d to review, ", n)
+	}
 	if n := p.Imports(); n > 0 {
 		imports = fmt.Sprintf("%d to import, ", n)
 	}
@@ -312,6 +355,15 @@ func records(n int) string {
 }
 
 func describe(c Change) string {
+	line := describeAction(c)
+	if c.Reviewed {
+		line += ", then review"
+	}
+
+	return line
+}
+
+func describeAction(c Change) string {
 	switch c.Action {
 	case Rebuild:
 		if len(c.Because) == 0 {
@@ -323,7 +375,12 @@ func describe(c Change) string {
 	case Retire:
 		return "retire (no longer in the project)"
 	case Resume:
+		if c.Waiting != "" {
+			return "resume (job " + c.Job + " waiting for a review at " + c.Waiting + ")"
+		}
 		return "resume (job " + c.Job + " in flight)"
+	case Review:
+		return "review (a person approves the files it has)"
 	case Import:
 		return "import " + c.ImportID
 	}

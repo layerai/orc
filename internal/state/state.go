@@ -144,6 +144,23 @@ type Entry struct {
 	// later run tells that an input was made again, by a build that stopped
 	// before it got here.
 	BuiltFrom map[string][]string `json:"built_from,omitempty"`
+
+	// Review records the approval of the outputs, for a node that asks for
+	// a review. Without one such a node is not done, even at its hash.
+	Review *Review `json:"review,omitempty"`
+}
+
+// ReviewOfBuilt reports whether an entry's job is a review of the files it
+// keeps at hash, not a generation: a job recorded on a node that has outputs.
+func ReviewOfBuilt(entry Entry, hash string) bool {
+	return entry.Job != nil && entry.Hash == hash && len(entry.Outputs) > 0
+}
+
+// Review is a person's approval of a node's outputs: when, and who, as the
+// generator's service names them.
+type Review struct {
+	ApprovedAt string `json:"approved_at"`
+	By         string `json:"by,omitempty"`
 }
 
 // BuiltFrom returns what an entry built now from deps would record as
@@ -185,6 +202,12 @@ func (s *State) Remade(id string, deps []string) []string {
 type Job struct {
 	ID          string `json:"id"`
 	SubmittedAt string `json:"submitted_at"`
+
+	// WaitingSince is when the job began waiting for a person, at URL, to do
+	// what Message says. All three are empty for a job that is not waiting.
+	WaitingSince string `json:"waiting_since,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Message      string `json:"message,omitempty"`
 }
 
 // Build is what one run of orc build did.
@@ -196,6 +219,11 @@ type Build struct {
 	// order it did so.
 	Built   []string `json:"built,omitempty"`
 	Retired []string `json:"retired,omitempty"`
+
+	// Reviewed lists the outputs a person approved during the build, and
+	// Waiting those still waiting for a review when it ended.
+	Reviewed []string `json:"reviewed,omitempty"`
+	Waiting  []string `json:"waiting,omitempty"`
 
 	// Failed is the output the build stopped at, and Error why. Both are
 	// empty after a build that finished.

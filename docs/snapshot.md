@@ -65,7 +65,7 @@ should refuse the document and say which `orc` it needs.
   "command": "build",
   "state_version": "\"8c1f…\"",
   "project": {"name": "frostfall", "locales": ["en", "de", "ja"], "axes": {"opening": ["reward", "character"]}},
-  "summary": {"nodes": 42, "outputs": 20, "current": 12, "new": 3, "stale": 5, "in_flight": 0, "retired": 1, "changed": 1},
+  "summary": {"nodes": 42, "outputs": 20, "current": 12, "new": 3, "stale": 5, "in_flight": 0, "in_review": 0, "retired": 1, "changed": 1},
   "nodes": [
     {
       "id": "deliverable.feed_ad[meta.feed,de]",
@@ -111,12 +111,13 @@ Each node:
 | `deps` | The IDs of the nodes it is made from. |
 | `source` | Where it is declared, relative to the project directory. |
 | `hash` | What its output would be made from now. |
-| `status` | For an output: `current`, `new` (never built), `stale` (built from something that changed), `in-flight` (a job is running) or `retired` (left the project). For an input: `input`, or `changed` when it changed since the outputs that read it were built. |
+| `status` | For an output: `current`, `new` (never built), `stale` (built from something that changed), `in-flight` (a job is running), `in-review` (waiting for a person to approve it, at `built.waiting.url` once a build asked) or `retired` (left the project). For an input: `input`, or `changed` when it changed since the outputs that read it were built. |
 | `because` | The changed dependencies behind a stale output. |
 | `recipe`, `prompt`, `plugin`, `model` | How an asset is generated. |
+| `review` | The review an asset asks for, such as `approve`. |
 | `target`, `publisher`, `text_fields` | Where a deliverable goes, who publishes it, and its text in its locale. |
 | `text` | A copy node's text. |
-| `built` | The last build the state records: the hash it was built at, when, by which plugin, its output files and any job in flight. It may be out of date; `status` says. |
+| `built` | The last build the state records: the hash it was built at, when, by which plugin, its output files and any job in flight, with `waiting` (`since`, `url`, `message`) when the job waits for a person, and `review` (`approved_at`, `by`) once they approved the outputs. It may be out of date; `status` says. |
 | `publication` | Where a deliverable is published now: its creative name and version, and the publisher's ID and URL for it. `pending` means a publication is waiting for an answer. |
 | `versions` | Every creative name issued to a deliverable, one per version, oldest first. |
 | `resources` | What plugins made of the node, by plugin name: the ID on their service, and the key they made it under. An output's `resources` are what plugins made of that file. |

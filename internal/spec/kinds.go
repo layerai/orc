@@ -196,6 +196,13 @@ type Asset struct {
 	// the hash would otherwise see.
 	Annotations map[string]string `yaml:"annotations" json:"-"`
 
+	// Review asks for a person to approve the asset before anything is built
+	// from it (approve), and ReviewTimeout how long a review may wait before
+	// it is canceled, like 72h. Neither is in the hash: they decide who signs
+	// off on the output, not what it is.
+	Review        string `yaml:"review" json:"-"`
+	ReviewTimeout string `yaml:"review_timeout" json:"-"`
+
 	// Params holds every other field, passed to the generator as recipe parameters.
 	Params map[string]any `yaml:",inline"`
 }

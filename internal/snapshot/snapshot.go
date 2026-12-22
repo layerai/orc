@@ -66,18 +66,20 @@ type Summary struct {
 	New      int `json:"new"`
 	Stale    int `json:"stale"`
 	InFlight int `json:"in_flight"`
+	InReview int `json:"in_review"`
 	Retired  int `json:"retired"`
 	Changed  int `json:"changed"`
 }
 
-// The statuses a node can have. An output is current, new, stale, in-flight
-// or retired; an input is input, or changed when it changed since the
+// The statuses a node can have. An output is current, new, stale, in-flight,
+// in-review (waiting for a person to approve it) or retired; an input is input, or changed when it changed since the
 // outputs that read it were built.
 const (
 	Current  = string(report.Current)
 	New      = string(report.Unbuilt)
 	Stale    = string(report.Stale)
 	InFlight = string(report.InFlight)
+	InReview = string(report.InReview)
 	Retired  = string(report.Retired)
 	Input    = string(report.Input)
 	Changed  = string(report.Changed)
@@ -117,6 +119,9 @@ type Node struct {
 	Target    string `json:"target,omitempty"`
 	Publisher string `json:"publisher,omitempty"`
 
+	// Review is the review an asset asks for, such as approve.
+	Review string `json:"review,omitempty"`
+
 	// Text is a copy node's text; TextFields a deliverable's text fields,
 	// filled from copy in its locale.
 	Text       string            `json:"text,omitempty"`
@@ -149,6 +154,27 @@ type Built struct {
 
 	// Job is a generator job submitted and not yet collected.
 	Job string `json:"job,omitempty"`
+
+	// Waiting is what Job waits for: a person, at a link.
+	Waiting *Waiting `json:"waiting,omitempty"`
+
+	// Review is the approval of Outputs, for an asset that asks for one.
+	Review *Review `json:"review,omitempty"`
+}
+
+// Waiting is a job waiting for a person: since when, the link where they
+// act, and what the generator says to do there.
+type Waiting struct {
+	Since   string `json:"since"`
+	URL     string `json:"url"`
+	Message string `json:"message,omitempty"`
+}
+
+// Review is a person's approval of a build's outputs: when, and who, as the
+// generator's service names them.
+type Review struct {
+	ApprovedAt string `json:"approved_at"`
+	By         string `json:"by,omitempty"`
 }
 
 // Output is one file a build produced.
@@ -248,11 +274,20 @@ func Take(p *project.Project, g *graph.Graph, st *state.State, opts Options) *Sn
 			Text: rn.Text, TextFields: rn.TextFields,
 			Resources: resources(st, rn.ID),
 		}
+		if gn, ok := g.Nodes[rn.ID]; ok {
+			n.Review = gn.Review
+		}
 
 		if entry, ok := st.Nodes[rn.ID]; ok {
 			b := &Built{Hash: entry.Hash, At: entry.BuiltAt, Plugin: entry.Plugin}
 			if entry.Job != nil {
 				b.Job = entry.Job.ID
+				if entry.Job.URL != "" {
+					b.Waiting = &Waiting{Since: entry.Job.WaitingSince, URL: entry.Job.URL, Message: entry.Job.Message}
+				}
+			}
+			if entry.Review != nil {
+				b.Review = &Review{ApprovedAt: entry.Review.ApprovedAt, By: entry.Review.By}
 			}
 			for _, ref := range entry.Outputs {
 				b.Outputs = append(b.Outputs, Output{Ref: ref, Resources: resources(st, ref)})
@@ -297,6 +332,8 @@ func (s *Summary) count(n Node) {
 		s.Stale++
 	case InFlight:
 		s.InFlight++
+	case InReview:
+		s.InReview++
 	case Retired:
 		s.Retired++
 	case Changed:

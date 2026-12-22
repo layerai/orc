@@ -2,13 +2,16 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +22,10 @@ import (
 	"github.com/layerai/orc/internal/testutil"
 )
 
+// approvals maps a generatorProject's root to who approved its reviews; the
+// test generator asks its server.
+var approvals sync.Map
+
 // generatorProject is a small project whose assets are built by the SDK test
 // generator, served media by a local server.
 func generatorProject(t *testing.T) (string, *httptest.Server) {
@@ -26,7 +33,14 @@ func generatorProject(t *testing.T) (string, *httptest.Server) {
 	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
+	root := t.TempDir()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/review" {
+			by, approved := approvals.Load(root)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"approved": approved, "by": by})
+			return
+		}
 		w.Header().Set("Content-Type", "image/png")
 		fmt.Fprintf(w, "generated for %s", r.URL.Query().Get("node"))
 		if model := r.URL.Query().Get("model"); model != "" {
@@ -34,8 +48,7 @@ func generatorProject(t *testing.T) (string, *httptest.Server) {
 		}
 	}))
 	t.Cleanup(server.Close)
-
-	root := t.TempDir()
+	t.Cleanup(func() { approvals.Delete(root) })
 	if err := os.MkdirAll(filepath.Join(root, "plugins"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -414,5 +427,117 @@ func TestStateImportMvAndRm(t *testing.T) {
 	}
 	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "Plan: 2 to create, 0 to rebuild, 0 to retire, 1 unchanged.") {
 		t.Errorf("plan after the move:\n%s", out)
+	}
+}
+
+func TestBuildWaitsForAReview(t *testing.T) {
+	root, server := generatorProject(t)
+	testutil.Write(t, root, "assets.yaml", strings.Replace(readFile(t, root, "assets.yaml"), "recipe: test.async\n", "recipe: test.async\nreview: approve\n", 1))
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := run(t, "", "validate", root); err != nil {
+		t.Fatalf("validate a review the generator runs: %v\n%s", err, stderr)
+	}
+
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "asset.render") || !strings.Contains(out, "create, then review") {
+		t.Errorf("plan does not mark the review:\n%s", out)
+	}
+
+	// With --json a build never waits: it ends with exit code 3.
+	out, _, err := run(t, "", "build", "--yes", "--json", root)
+	if !errors.Is(err, errWaiting) || exitCode(io.Discard, err) != exitWaiting {
+		t.Fatalf("build --json with a review waiting: err = %v\n%s", err, out)
+	}
+	link := server.URL + "/session?node=asset.render"
+	var waiting, done map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		var event map[string]any
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("not a JSON line: %s", line)
+		}
+		switch event["event"] {
+		case "waiting":
+			waiting = event
+		case "done":
+			done = event
+		case "error":
+			t.Errorf("a waiting build reported an error: %s", line)
+		}
+	}
+	if waiting == nil || waiting["node"] != "asset.render" || waiting["url"] != link {
+		t.Errorf("waiting event = %v, want asset.render at %s", waiting, link)
+	}
+	if done == nil || fmt.Sprint(done["waiting"]) != "[asset.render]" || fmt.Sprint(done["held"]) != "[deliverable.poster[meta.feed]]" {
+		t.Errorf("done event = %v, want asset.render waiting and the poster held", done)
+	}
+
+	out, _, err = run(t, "", "build", "--yes", "--input=never", root)
+	if !errors.Is(err, errWaiting) {
+		t.Fatalf("build --input=never: err = %v", err)
+	}
+	for _, want := range []string{"Waiting for review:\n  " + link + "\n    Approve asset.render\n    asset.render\n", "Built 0, waiting on 1, 1 held for them."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("build output lacks %q:\n%s", want, out)
+		}
+	}
+
+	approvals.Store(root, "dana")
+	out, stderr, err := run(t, "", "build", "--yes", root)
+	if err != nil {
+		t.Fatalf("build after approval: %v\n%s%s", err, out, stderr)
+	}
+	if !strings.Contains(out, "approved asset.render (by dana)") || !strings.Contains(out, "Build complete: 2 built") {
+		t.Errorf("build after approval:\n%s", out)
+	}
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "No changes.") {
+		t.Errorf("plan after approval:\n%s", out)
+	}
+
+	if _, _, err := run(t, "", "build", "--input=sometimes", root); err == nil || !strings.Contains(err.Error(), "use wait or never") {
+		t.Errorf("--input=sometimes: err = %v", err)
+	}
+}
+
+func TestValidateChecksReviews(t *testing.T) {
+	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
+
+	for fields, want := range map[string]string{
+		"review: approve\n":                     "asks for a review, but recipe image.key_art is routed to the placeholder, which runs none",
+		"review: maybe\n":                       `review "maybe" is not a review orc knows: use approve`,
+		"review_timeout: 72h\n":                 "review_timeout is set, but the asset asks for no review",
+		"review: approve\nreview_timeout: 0s\n": `review_timeout: "0s" must be longer than zero`,
+		"review: approve\nreview_timeout: 3x\n": `review_timeout: "3x" is not a duration like 72h or 3d`,
+	} {
+		root := testutil.Frostfall(t)
+		testutil.Write(t, root, "assets/assets.yaml", strings.Replace(readFile(t, root, "assets/assets.yaml"), "recipe: image.key_art\n", "recipe: image.key_art\n"+fields, 1))
+
+		_, stderr, err := run(t, "", "validate", root)
+		if err == nil || !strings.Contains(stderr, want) {
+			t.Errorf("validate with %q: err = %v, want %q in:\n%s", fields, err, want, stderr)
+		}
+	}
+}
+
+func TestValidateRefusesAReviewTheGeneratorDoesNotRun(t *testing.T) {
+	root, _ := generatorProject(t)
+	testutil.Write(t, root, "assets.yaml", strings.Replace(readFile(t, root, "assets.yaml"), "recipe: test.async\n", "recipe: test.async\nreview: approve\n", 1))
+
+	// The plugin of the plugin tests is a generator that runs no reviews.
+	if err := os.WriteFile(filepath.Join(root, "plugins", "testplugin.wasm"), testutil.TestPlugin(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project := readFile(t, root, "project.yaml")
+	project = strings.Replace(project, "plugins:\n", "plugins:\n  other: { path: plugins/testplugin.wasm }\n", 1)
+	project = strings.Replace(project, `"test.*": gen`, `"test.*": gen
+    "test.async": other`, 1)
+	testutil.Write(t, root, "project.yaml", project)
+	if out, stderr, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatalf("init: %v\n%s%s", err, out, stderr)
+	}
+
+	_, stderr, err := run(t, "", "validate", root)
+	if want := "asset.render: asks for a review, but recipe test.async is routed to other, which runs none (its describe does not set generator.review)"; err == nil || !strings.Contains(stderr, want) {
+		t.Errorf("validate: err = %v, want %q in:\n%s", err, want, stderr)
 	}
 }
