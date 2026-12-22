@@ -63,8 +63,14 @@ const (
 	Changed Status = "changed"
 )
 
+// Format is the version of the report's JSON. It goes up when a field
+// changes meaning or goes away, so a reader can refuse what it cannot read;
+// new fields do not change it.
+const Format = 1
+
 // Report is everything a report shows.
 type Report struct {
+	Format      int       `json:"format"`
 	GeneratedAt time.Time `json:"generated_at"`
 	OrcVersion  string    `json:"orc_version,omitempty"`
 
@@ -316,6 +322,7 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 	p, g, st := w.Project, w.Graph, w.State
 
 	r := &Report{
+		Format:      Format,
 		GeneratedAt: opts.Now.UTC(),
 		OrcVersion:  opts.OrcVersion,
 		Project:     describeProject(w),

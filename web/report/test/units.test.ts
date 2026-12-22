@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { bytes, duration, metric, publishing, safeURL, short, truncate } from "../src/format";
+import { layoutGraph, BOX_WIDTH } from "../src/layout";
+import { Lineage } from "../src/lineage";
+import type { Report } from "../src/model";
+import { formatRoute, parseRoute } from "../src/route";
+import { themeFromURL } from "../src/theme";
+import fixture from "./frostfall.json";
+
+const report = fixture as unknown as Report;
+
+describe("format", () => {
+  it("shows sizes, hashes and metrics the way the CLI does", () => {
+    expect(bytes(512)).toBe("512 B");
+    expect(bytes(1536)).toBe("1.5 KiB");
+    expect(short("sha256:0123456789abcdef")).toBe("0123456789ab…");
+    expect(truncate("abc", 3)).toBe("abc");
+    expect(metric({ a: 12, b: 0.123456 }, "a")).toBe("12");
+    expect(metric({ a: 12, b: 0.123456 }, "b")).toBe("0.1235");
+    expect(metric({}, "a")).toBe("");
+    expect(publishing("publish")).toBe("ready");
+    expect(duration("2026-01-01T00:00:00Z", "2026-01-01T00:01:05Z")).toBe("1m 5s");
+  });
+
+  it("links only https URLs", () => {
+    expect(safeURL("https://example.com/files/1")).toBe("https://example.com/files/1");
+    expect(safeURL("javascript:alert(1)")).toBeUndefined();
+    expect(safeURL("http://example.com")).toBeUndefined();
+    expect(safeURL("not a url")).toBeUndefined();
+  });
+});
+
+describe("layout", () => {
+  const layout = layoutGraph(report.nodes);
+  const at = new Map(layout.boxes.map((b) => [b.id, b]));
+
+  it("places every node but the retired ones, each after what it depends on", () => {
+    expect(layout.boxes).toHaveLength(report.nodes.filter((n) => n.status !== "retired").length);
+    for (const n of report.nodes) {
+      for (const d of n.deps ?? []) {
+        if (at.has(d) && at.has(n.id)) expect(at.get(d)!.x).toBeLessThan(at.get(n.id)!.x);
+      }
+    }
+  });
+
+  it("draws an edge per dependency and keeps every box inside the drawing", () => {
+    const edges = report.nodes.reduce((sum, n) => sum + (n.deps ?? []).filter((d) => at.has(d)).length, 0);
+    expect(layout.edges).toHaveLength(edges);
+    for (const b of layout.boxes) {
+      expect(b.x + BOX_WIDTH).toBeLessThanOrEqual(layout.width);
+      expect(b.y).toBeLessThan(layout.height);
+    }
+  });
+
+  it("never stacks two boxes in one place", () => {
+    const places = new Set(layout.boxes.map((b) => `${b.x},${b.y}`));
+    expect(places.size).toBe(layout.boxes.length);
+  });
+});
+
+describe("lineage", () => {
+  it("holds a node, what it is built from and what is built from it, and nothing else", () => {
+    const lineage = new Lineage(report.nodes);
+    const of = lineage.of("asset.vo[de]");
+    expect(of.has("copy.tagline[de]")).toBe(true);
+    expect([...of].some((id) => id.startsWith("deliverable.ua_video") && id.includes(",de,"))).toBe(true);
+    expect(of.has("copy.tagline[en]")).toBe(false);
+    expect(of.has("asset.vo[en]")).toBe(false);
+  });
+});
+
+describe("route", () => {
+  it("round-trips a view and a node", () => {
+    const r = { view: "graph" as const, node: "asset.vo[de]" };
+    expect(parseRoute(formatRoute(r))).toEqual(r);
+    expect(parseRoute("")).toEqual({ view: "overview", node: undefined });
+    expect(parseRoute("#/nonsense").view).toBe("overview");
+  });
+
+  it("reads a theme from the query or the hash", () => {
+    expect(themeFromURL({ search: "?theme=dark", hash: "" })).toBe("dark");
+    expect(themeFromURL({ search: "", hash: "#/graph?theme=light" })).toBe("light");
+    expect(themeFromURL({ search: "?theme=purple", hash: "" })).toBeUndefined();
+  });
+});

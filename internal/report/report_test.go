@@ -139,34 +139,80 @@ func TestGatherReadsEveryOutputOnce(t *testing.T) {
 	}
 }
 
-func TestHTMLIsSelfContained(t *testing.T) {
-	r := builtThenEdited(t)
+// page writes the HTML report and returns the page and the payload its app
+// reads.
+func page(t *testing.T, h report.HTML, r *report.Report) (string, map[string]any) {
+	t.Helper()
 
 	var buf bytes.Buffer
-	if err := (report.HTML{}).Write(&buf, r); err != nil {
+	if err := h.Write(&buf, r); err != nil {
 		t.Fatal(err)
 	}
 	page := buf.String()
 
-	// Nothing to fetch: no external scripts, styles or images.
-	for _, ref := range []string{`src="http`, `href="http`, `<link `, `@import`} {
-		if strings.Contains(page, ref) {
+	const open = `<script type="application/json" id="orc-report">`
+	_, rest, ok := strings.Cut(page, open)
+	if !ok {
+		t.Fatal("the page holds no report")
+	}
+	data, _, _ := strings.Cut(rest, "</script>")
+
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(data), &payload); err != nil {
+		t.Fatalf("the page's report is not JSON: %v", err)
+	}
+
+	return page, payload
+}
+
+func TestHTMLIsSelfContained(t *testing.T) {
+	r := builtThenEdited(t)
+
+	html, payload := page(t, report.HTML{}, r)
+
+	// Nothing to fetch: no external scripts, styles or images, and a policy
+	// that would block them.
+	for _, ref := range []string{`src="http`, `href="http`, `<link `, `@import`, `<script src`} {
+		if strings.Contains(html, ref) {
 			t.Errorf("the page loads something from outside it: %s", ref)
 		}
 	}
-	for _, want := range []string{"data:image/png;base64,", "asset.vo[en]", `id="last-build"`, "<svg"} {
-		if !strings.Contains(page, want) {
+	for _, want := range []string{`http-equiv="Content-Security-Policy"`, "default-src &#39;none&#39;", `<div id="app">`} {
+		if !strings.Contains(html, want) {
 			t.Errorf("the page has no %q", want)
 		}
 	}
 
-	// With nothing inlined, images point to the local store instead.
-	buf.Reset()
-	if err := (report.HTML{MaxInline: -1}).Write(&buf, r); err != nil {
-		t.Fatal(err)
+	rep, _ := payload["report"].(map[string]any)
+	if rep == nil || rep["format"] != float64(report.Format) || len(rep["nodes"].([]any)) != len(r.Nodes) {
+		t.Fatalf("the page's report = %v, want format %d and every node", rep["format"], report.Format)
 	}
-	if strings.Contains(buf.String(), "data:image/png") || !strings.Contains(buf.String(), `file://`) {
+	previews, _ := payload["previews"].(map[string]any)
+	if len(previews) != len(r.Files) || !strings.Contains(html, "data:image/png;base64,") {
+		t.Errorf("%d previews for %d files, want each, with images embedded", len(previews), len(r.Files))
+	}
+
+	// With nothing inlined, images point to the local store instead.
+	html, _ = page(t, report.HTML{MaxInline: -1}, r)
+	if strings.Contains(html, "data:image/png") || !strings.Contains(html, `file://`) {
 		t.Error("with inlining off, images are still embedded or not linked from the store")
+	}
+}
+
+// The page inlines the app, so nothing in it may end its element early.
+func TestHTMLHoldsTheWholeApp(t *testing.T) {
+	r := builtThenEdited(t)
+
+	html, _ := page(t, report.HTML{}, r)
+	lower := strings.ToLower(html)
+	if n := strings.Count(lower, "</script"); n != 3 {
+		t.Errorf("the page closes %d script elements, want 3: the theme script, the report and the app", n)
+	}
+	if n := strings.Count(lower, "</style"); n != 1 {
+		t.Errorf("the page closes %d style elements, want 1", n)
+	}
+	if strings.Count(lower, "<!--") != 0 {
+		t.Error("the page holds <!--, which changes how a script element ends")
 	}
 }
 

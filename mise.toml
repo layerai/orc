@@ -4,3 +4,15 @@ golangci-lint = "2.15.0"
 goreleaser = "2.20.3"
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
+# Only to change the report's app in web/report; building orc needs no Node.
+node = "24.24.0"
+
+[tasks."report:build"]
+description = "Build the report's app into internal/report/app, which is committed"
+dir = "web/report"
+run = ["npm ci", "npm run build"]
+
+[tasks."report:test"]
+description = "Test the report's app"
+dir = "web/report"
+run = ["npm ci", "npm test"]
