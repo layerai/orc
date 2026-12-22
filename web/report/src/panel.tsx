@@ -3,16 +3,19 @@ import { useData } from "./context";
 import { External } from "./external";
 import { bytes, pairs } from "./format";
 import { Media } from "./media";
-import { NodeLinks } from "./ui";
+import type { Node } from "./model";
+import { Badge, NodeLink, NodeLinks } from "./ui";
 
 // Panel shows one node: what it is, where it stands, what it is built from
 // and what is built from it, and its files.
 export function Panel() {
-  const { byID, lineage, previews, report, selected, select } = useData();
+  const { byID, groups, lineage, previews, report, selected, select } = useData();
   const n = selected ? byID.get(selected) : undefined;
+  const group = !n && selected ? groups.get(selected) : undefined;
 
   return (
-    <aside id="panel" class={n ? "open" : ""} aria-hidden={!n} aria-label="Node details">
+    <aside id="panel" class={n || group ? "open" : ""} aria-hidden={!n && !group} aria-label="Node details">
+      {group && <DeclarationPanel id={selected!} instances={group} />}
       {n && (
         <>
           <div class="head">
@@ -92,6 +95,46 @@ export function Panel() {
         </>
       )}
     </aside>
+  );
+}
+
+// DeclarationPanel shows a declaration: its instances, and where each
+// stands.
+function DeclarationPanel({ id, instances }: { id: string; instances: Node[] }) {
+  const { select } = useData();
+  const first = instances[0]!;
+  return (
+    <>
+      <div class="head">
+        <div class="title">{id}</div>
+        <button type="button" onClick={() => select(undefined)}>
+          Close
+        </button>
+      </div>
+      <div class="body">
+        <dl>
+          <Row k="Kind">{first.kind}</Row>
+          <Row k="Defined in">{first.file}</Row>
+          <Row k="Instances">{String(instances.length)}</Row>
+          <Row k="Plugin">{first.plugin && first.plugin + (first.model ? ` with ${first.model}` : "")}</Row>
+          <Row k="Recipe">{first.recipe}</Row>
+        </dl>
+        <table>
+          <tbody>
+            {instances.map((x) => (
+              <tr key={x.id}>
+                <td class="id">
+                  <NodeLink id={x.id} />
+                </td>
+                <td>
+                  <Badge status={x.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

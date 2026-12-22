@@ -1,11 +1,11 @@
-import type { Node } from "./model";
+
 
 // Lineage answers what a node is built from and what is built from it.
 export class Lineage {
   private readonly deps = new Map<string, string[]>();
   private readonly dependents = new Map<string, string[]>();
 
-  constructor(nodes: Node[]) {
+  constructor(nodes: { id: string; deps?: string[] }[]) {
     for (const n of nodes) {
       this.deps.set(n.id, n.deps ?? []);
       for (const d of n.deps ?? []) {
