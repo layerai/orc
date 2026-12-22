@@ -135,7 +135,7 @@ func TestTakeCarriesPublicationsVersionsAndResources(t *testing.T) {
 		"frostfall v1":      {Name: "Frostfall v1", Deliverable: id, Version: 1, Hash: "h1"},
 		"frostfall v2 [e1]": {Name: "Frostfall v2 [E1]", Deliverable: id, Version: 2, Hash: "h2", Of: "frostfall v2"},
 	}
-	st.Record(id, "ads", resource.Resource{ID: "export-2", Key: "k"})
+	st.Record(id, "ads", resource.Resource{ID: "export-2", Key: "k", URL: "https://ads.example/exports/2"})
 	st.Record(output, "files", resource.Resource{ID: "file-9"})
 
 	n := byID(snapshot.Take(w.Project, w.Graph, st, snapshot.Options{Now: now}))[id]
@@ -146,7 +146,7 @@ func TestTakeCarriesPublicationsVersionsAndResources(t *testing.T) {
 	if len(n.Versions) != 2 || n.Versions[0].Version != 1 || n.Versions[1].Name != "Frostfall v2" {
 		t.Errorf("versions = %+v, want v1 then v2, without the alias", n.Versions)
 	}
-	if r := n.Resources["ads"]; r.ID != "export-2" || r.Key != "k" {
+	if r := n.Resources["ads"]; r.ID != "export-2" || r.Key != "k" || r.URL != "https://ads.example/exports/2" {
 		t.Errorf("resources = %+v", n.Resources)
 	}
 	if r := n.Built.Outputs[0].Resources["files"]; r.ID != "file-9" {

@@ -58,3 +58,40 @@ func TestIsRef(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeURL(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://app.example.com/files/1?w=2": "https://app.example.com/files/1?w=2",
+		"http://app.example.com/files/1":      "",
+		"javascript:alert(1)":                 "",
+		"file:///etc/passwd":                  "",
+		"https:///no-host":                    "",
+		"https://user:pw@app.example.com/":    "",
+		"//app.example.com/files/1":           "",
+		"":                                    "",
+	} {
+		if got := resource.SafeURL(u); got != want {
+			t.Errorf("SafeURL(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+func TestAcceptKeepsReplacesAndDropsURLs(t *testing.T) {
+	b := book{}
+	allowed := resource.For("asset.a")
+
+	if err := resource.Accept(b, "p", []resource.Resource{{Of: "asset.a", ID: "1", URL: "https://x.example/1"}}, allowed); err != nil {
+		t.Fatal(err)
+	}
+	if r := b["p asset.a"]; r.URL != "https://x.example/1" {
+		t.Fatalf("recorded %+v", r)
+	}
+
+	// A new report replaces the record, URL and all.
+	if err := resource.Accept(b, "p", []resource.Resource{{Of: "asset.a", ID: "2", URL: "javascript:alert(1)"}}, allowed); err != nil {
+		t.Fatal(err)
+	}
+	if r := b["p asset.a"]; r.ID != "2" || r.URL != "" {
+		t.Fatalf("recorded %+v", r)
+	}
+}
