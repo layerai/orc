@@ -118,12 +118,21 @@ func TestGatherReadsEveryOutputOnce(t *testing.T) {
 			refs[ref] = true
 		}
 	}
-	if len(r.Files) != len(refs) {
-		t.Fatalf("%d files for %d distinct outputs", len(r.Files), len(refs))
+	outputs := 0
+	for _, f := range r.Files {
+		if !f.Input {
+			outputs++
+		}
+	}
+	if outputs != len(refs) {
+		t.Fatalf("%d output files for %d distinct outputs", outputs, len(refs))
 	}
 
 	images, standIns := 0, 0
 	for ref, f := range r.Files {
+		if f.Input {
+			continue
+		}
 		if f.Missing || f.Size == 0 || len(f.Data()) == 0 || f.Path == "" {
 			t.Errorf("%s = %+v, want it read from the local store", ref, f)
 		}
@@ -136,6 +145,38 @@ func TestGatherReadsEveryOutputOnce(t *testing.T) {
 	}
 	if images == 0 || standIns == 0 {
 		t.Errorf("%d images and %d stand-ins, want both from the placeholder generator", images, standIns)
+	}
+}
+
+func TestGatherReadsWhatInputsRead(t *testing.T) {
+	r := builtThenEdited(t)
+
+	for _, n := range r.Nodes {
+		for _, rel := range n.Inputs {
+			f := r.Files[rel]
+			if f == nil || !f.Input || f.Missing || f.Size == 0 || f.Path == "" {
+				t.Errorf("%s reads %s, which the report has as %+v", n.ID, rel, f)
+			}
+		}
+	}
+	if f := r.Files["entities/refs/yeti_front.png"]; f == nil {
+		t.Error("the report does not have the yeti's front reference")
+	}
+}
+
+func TestGatherGroupsInstancesByDeclaration(t *testing.T) {
+	r := builtThenEdited(t)
+
+	groups := map[string]int{}
+	for _, n := range r.Nodes {
+		groups[n.Group]++
+	}
+	for group, want := range map[string]int{
+		"deliverable.ua_video": 18, "asset.vo": 3, "copy.tagline": 3, "target.*": 5, "entity.yeti": 1,
+	} {
+		if groups[group] != want {
+			t.Errorf("%s has %d instances, want %d (groups: %v)", group, groups[group], want, groups)
+		}
 	}
 }
 
@@ -188,8 +229,25 @@ func TestHTMLIsSelfContained(t *testing.T) {
 		t.Fatalf("the page's report = %v, want format %d and every node", rep["format"], report.Format)
 	}
 	previews, _ := payload["previews"].(map[string]any)
-	if len(previews) != len(r.Files) || !strings.Contains(html, "data:image/png;base64,") {
+	if len(previews) != len(r.Files) || !strings.Contains(html, "data:image/") {
 		t.Errorf("%d previews for %d files, want each, with images embedded", len(previews), len(r.Files))
+	}
+
+	// A large image is embedded as a thumbnail, and shown whole from disk.
+	thumbs := 0
+	for ref, p := range previews {
+		p := p.(map[string]any)
+		thumb, _ := p["thumb"].(string)
+		if thumb == "" {
+			continue
+		}
+		thumbs++
+		if r.Files[ref].Size <= 64<<10 || !strings.HasPrefix(thumb, "data:image/") || !strings.HasPrefix(p["src"].(string), "file://") {
+			t.Errorf("%s: thumbnail %.30s, src %.30s; want a large image as a thumbnail, linked from disk", ref, thumb, p["src"])
+		}
+	}
+	if thumbs == 0 {
+		t.Error("no image has a thumbnail")
 	}
 
 	// With nothing inlined, images point to the local store instead.

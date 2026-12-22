@@ -66,6 +66,8 @@ export interface Node {
   deps?: string[];
   hash?: string;
   file?: string;
+  // group is the declaration the node is an instance of: kind.name.
+  group?: string;
   status: Status;
   because?: string[];
   recipe?: string;
@@ -92,6 +94,8 @@ export interface File {
   kind?: string;
   size: number;
   placeholder?: boolean;
+  // input marks a project file an input node reads; ref is its path.
+  input?: boolean;
   path?: string;
   missing?: boolean;
   error?: string;
@@ -178,6 +182,8 @@ export interface Preview {
   type?: string;
   size: number;
   src?: string;
+  // thumb is a small copy of a large image, embedded when src is not.
+  thumb?: string;
   text?: string;
   path?: string;
   placeholder?: boolean;
@@ -189,6 +195,20 @@ export interface Preview {
 export interface Payload {
   report: Report;
   previews?: Record<string, Preview>;
+}
+
+// groupOf returns the declaration a node is an instance of. Reports
+// written before group existed have it from the ID.
+export function groupOf(n: Node): string {
+  if (n.group) return n.group;
+  if (n.kind === "target") return "target.*";
+  return n.kind + "." + n.name.replace(/\[.*$/, "");
+}
+
+// filesOf returns the files that show a node: what its last build made,
+// or, for an input, the project files it reads.
+export function filesOf(n: Node): string[] {
+  return n.outputs?.length ? n.outputs : (n.inputs ?? []);
 }
 
 export function isOutput(n: Node): boolean {

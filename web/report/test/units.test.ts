@@ -4,6 +4,7 @@ import { layoutGraph, BOX_WIDTH } from "../src/layout";
 import { Lineage } from "../src/lineage";
 import type { Report } from "../src/model";
 import { formatRoute, parseRoute } from "../src/route";
+import { counts, fuzzy, Index, parseQuery } from "../src/search";
 import { themeFromURL } from "../src/theme";
 import fixture from "./frostfall.json";
 
@@ -70,10 +71,11 @@ describe("lineage", () => {
 });
 
 describe("route", () => {
-  it("round-trips a view and a node", () => {
-    const r = { view: "graph" as const, node: "asset.vo[de]" };
+  it("round-trips a view, a node and the view's filters", () => {
+    const r = { view: "library" as const, node: "asset.vo[de]", params: { locale: "de,en", q: "yeti status:stale" } };
     expect(parseRoute(formatRoute(r))).toEqual(r);
-    expect(parseRoute("")).toEqual({ view: "overview", node: undefined });
+    expect(parseRoute("")).toEqual({ view: "overview", node: undefined, params: {} });
+    expect(parseRoute("#/graph?theme=dark").params).toEqual({});
     expect(parseRoute("#/nonsense").view).toBe("overview");
   });
 
@@ -81,5 +83,43 @@ describe("route", () => {
     expect(themeFromURL({ search: "?theme=dark", hash: "" })).toBe("dark");
     expect(themeFromURL({ search: "", hash: "#/graph?theme=light" })).toBe("light");
     expect(themeFromURL({ search: "?theme=purple", hash: "" })).toBeUndefined();
+  });
+});
+
+describe("search", () => {
+  it("matches letters in order, and ranks substrings and word starts first", () => {
+    expect(fuzzy("keyart", "asset.key_art")).toBeGreaterThan(0);
+    expect(fuzzy("tra", "asset.key_art")).toBe(-1);
+    expect(fuzzy("art", "asset.key_art")).toBeGreaterThan(fuzzy("kyt", "asset.key_art"));
+    expect(fuzzy("key", "asset.key_art")).toBeGreaterThan(fuzzy("set", "asset.key_art"));
+  });
+
+  it("splits terms from key:value filters", () => {
+    expect(parseQuery("  Yeti status:stale locale:DE ")).toEqual({
+      terms: ["yeti"],
+      filters: [
+        ["status", "stale"],
+        ["locale", "de"],
+      ],
+    });
+  });
+
+  it("searches IDs, prompts and copy, and filters by fields and axes", () => {
+    const index = new Index(report.nodes);
+    const ids = (q: string) => index.search(parseQuery(q)).map((n) => n.id);
+    expect(ids("frostfest")[0]).toBe("copy.tagline[de]");
+    expect(ids("status:stale locale:de target:reels")).toEqual([
+      "deliverable.ua_video[meta.reels,de,character]",
+      "deliverable.ua_video[meta.reels,de,reward]",
+    ]);
+    expect(ids("kind:entity")).toEqual(["entity.frostfall", "entity.yeti"]);
+  });
+
+  it("counts each facet's values within the other facets' picks", () => {
+    const c = counts(report.nodes, ["status", "locale"], { status: new Set(["stale"]) });
+    expect(c.get("locale")?.get("de")).toBe(report.summary.stale);
+    expect(c.get("locale")?.get("en")).toBeUndefined();
+    // A facet's own picks do not narrow its counts.
+    expect(c.get("status")?.get("current")).toBe(report.summary.current);
   });
 });
