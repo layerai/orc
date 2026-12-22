@@ -43,18 +43,78 @@ describe("the app", () => {
     expect(root.querySelectorAll("svg.graph g.node")).toHaveLength(report.nodes.filter((n) => n.status !== "retired").length);
   });
 
-  it("filters the library", async () => {
+  it("shelves the library, and filters it by search and facets", async () => {
     await show("#/library");
     const cards = () => root.querySelectorAll(".gallery .out").length;
-    const all = cards();
-    expect(all).toBe(report.nodes.filter((n) => (n.kind === "asset" || n.kind === "deliverable") && n.outputs?.length).length);
+    const shelved = report.nodes.filter((n) => ["entity", "material", "asset", "deliverable"].includes(n.kind));
+    expect(cards()).toBe(shelved.length);
+    expect(root.querySelectorAll(".copies .line")).toHaveLength(report.nodes.filter((n) => n.kind === "copy").length);
 
     const input = root.querySelector<HTMLInputElement>(".toolbar input")!;
-    input.value = "vo de";
+    input.value = "status:stale locale:de target:reels";
     await act(() => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(cards()).toBe(1);
+    expect(cards()).toBe(2);
+    expect(location.hash).toContain("q=status");
+
+    input.value = "";
+    await act(() => {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const facet = (key: string, value: string) => {
+      const set = [...root.querySelectorAll(".facets fieldset")].find((f) => f.querySelector("legend")?.textContent?.toLowerCase() === key)!;
+      return [...set.querySelectorAll("label")].find((l) => l.querySelector("span")?.textContent === value)!;
+    };
+    await act(() => facet("status", "stale").querySelector("input")!.click());
+    expect(cards()).toBe(report.summary.stale);
+    // The locale facet counts only what the status facet lets through.
+    expect(facet("locale", "en").querySelector(".n")?.textContent).toBe("0");
+    expect(facet("locale", "de").querySelector(".n")?.textContent).toBe(String(report.summary.stale));
+  });
+
+  it("lays one declaration out as a matrix", async () => {
+    await show("#/library?mode=matrix&group=deliverable.ua_video");
+    const rows = root.querySelectorAll("table.matrix tbody tr");
+    expect(rows).toHaveLength(report.project.locales!.length);
+    expect(rows[0]!.querySelectorAll("td")).toHaveLength(6);
+    expect(root.querySelectorAll("table.matrix td.s-cell-stale")).toHaveLength(6);
+  });
+
+  it("steps through the library in a lightbox", async () => {
+    await show("#/library?kind=asset");
+    const enlarge = root.querySelectorAll<HTMLButtonElement>(".gallery .out button.media");
+    await act(() => enlarge[0]!.click());
+    const box = () => root.querySelector(".lightbox");
+    const first = box()?.getAttribute("aria-label");
+    expect(first).toBeTruthy();
+
+    await act(() => {
+      dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    });
+    expect(box()?.getAttribute("aria-label")).not.toBe(first);
+
+    await act(() => {
+      dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(box()).toBeNull();
+  });
+
+  it("finds a node from the header", async () => {
+    await show("#/overview");
+    const input = root.querySelector<HTMLInputElement>(".finder input")!;
+    input.value = "keyart";
+    await act(() => {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const first = root.querySelector(".finder li .mono")?.textContent;
+    expect(first).toBe("asset.key_art");
+
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(decodeURIComponent(location.hash)).toBe("#/overview?node=asset.key_art");
   });
 
   it("lists every node in the state", async () => {

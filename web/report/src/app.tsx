@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { DataContext, makeData } from "./context";
+import { Finder } from "./finder";
 import { when } from "./format";
 import type { Payload } from "./model";
 import { Panel } from "./panel";
@@ -42,12 +43,17 @@ export function App({ payload }: { payload: Payload }) {
   }, [route]);
 
   // go changes the route through the hash, so the browser's back button
-  // walks back through views and selections.
-  const go = (r: Route) => {
-    location.hash = formatRoute(r);
+  // walks back through views and selections. Filters change it in place.
+  const go = (r: Route, replace?: boolean) => {
+    if (replace) {
+      history.replaceState(history.state, "", formatRoute(r));
+      setRoute(r);
+    } else {
+      location.hash = formatRoute(r);
+    }
   };
 
-  const data = { ...base, selected: route.node, select: (id: string | undefined) => go({ ...route, node: id }) };
+  const data = { ...base, route, go, selected: route.node, select: (id: string | undefined) => go({ ...route, node: id }) };
   const r = payload.report;
   const p = r.project;
 
@@ -56,6 +62,7 @@ export function App({ payload }: { payload: Payload }) {
       <header>
         <div class="top">
           <h1>{p.name}</h1>
+          <Finder />
           <ThemeSwitch
             theme={theme}
             onChange={(t) => {

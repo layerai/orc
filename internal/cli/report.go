@@ -70,6 +70,10 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
+			if format == "html" && buf.Len() > largeReport {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: the report is %d MB; a smaller --max-inline embeds less and links the rest from the local store.\n", buf.Len()>>20)
+			}
+
 			if output == "" || output == "-" {
 				_, err := cmd.OutOrStdout().Write(buf.Bytes())
 				return err
@@ -90,6 +94,10 @@ func newReportCmd() *cobra.Command {
 
 	return cmd
 }
+
+// largeReport is the size of a one-file report past which orc suggests
+// embedding less.
+const largeReport = 50 << 20
 
 // parseSince reads --since: a date, which starts at midnight UTC, or a
 // number of days back from now, 30d.

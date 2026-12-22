@@ -80,6 +80,7 @@ type preview struct {
 	MediaType   string `json:"type,omitempty"`
 	Size        int64  `json:"size"`
 	Src         string `json:"src,omitempty"`
+	Thumb       string `json:"thumb,omitempty"`
 	Text        string `json:"text,omitempty"`
 	Path        string `json:"path,omitempty"`
 	Placeholder bool   `json:"placeholder,omitempty"`
@@ -131,8 +132,20 @@ func previewOf(f *File, limit int64) preview {
 	data := f.Data()
 	switch {
 	case f.Kind != "":
+		// A large image the page could embed is embedded as a thumbnail,
+		// and the full file shown from disk, which keeps a report of many
+		// outputs a few megabytes. One not on disk is embedded whole.
+		if f.Kind == "image" && limit > 0 && f.Size > thumbOver {
+			if thumb, mediaType := thumbnail(data, thumbSize); thumb != nil {
+				p.Thumb = dataURL(mediaType, thumb)
+				if p.Path != "" {
+					p.Src = p.Path
+					return p
+				}
+			}
+		}
 		if limit > 0 && f.Size <= limit {
-			p.Src = "data:" + f.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+			p.Src = dataURL(f.MediaType, data)
 		} else {
 			p.Src = p.Path
 		}
@@ -147,6 +160,10 @@ func previewOf(f *File, limit int64) preview {
 	}
 
 	return p
+}
+
+func dataURL(mediaType string, data []byte) string {
+	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 func isText(mediaType string, data []byte) bool {

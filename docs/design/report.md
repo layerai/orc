@@ -1,6 +1,6 @@
 # The report, as an app
 
-Status: accepted; step 1 of the plan of work is in progress. Prototype: a clickable mock on the frostfall test project, with its real nodes,
+Status: accepted; being built, one pull request per step of the plan of work. Prototype: a clickable mock on the frostfall test project, with its real nodes,
 statuses and plan (the German tagline edited, so seven outputs are out of date). Its media and
 provider links are stand-ins.
 

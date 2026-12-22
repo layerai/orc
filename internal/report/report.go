@@ -94,7 +94,8 @@ type Report struct {
 	Feeds   []Feed   `json:"feeds,omitempty"`
 	Plugins []Plugin `json:"plugins,omitempty"`
 
-	// Files are the outputs the state records, by store reference.
+	// Files are the outputs the state records, by store reference, and
+	// the project files input nodes read, by their path in the project.
 	Files map[string]*File `json:"files,omitempty"`
 }
 
@@ -145,6 +146,10 @@ type Node struct {
 	Hash   string            `json:"hash,omitempty"`
 	File   string            `json:"file,omitempty"`
 
+	// Group is the declaration the node is an instance of, kind.name, so
+	// views can collapse instances; every target is in target.*.
+	Group string `json:"group,omitempty"`
+
 	Status Status `json:"status"`
 
 	// Because lists the changed dependencies behind a stale output.
@@ -189,7 +194,7 @@ func (n *Node) Buildable() bool {
 	return n.Kind == graph.KindAsset || n.Kind == graph.KindDeliverable
 }
 
-// File is an output in the store.
+// File is an output in the store, or a project file an input reads.
 type File struct {
 	Ref       string `json:"ref"`
 	MediaType string `json:"media_type,omitempty"`
@@ -201,7 +206,12 @@ type File struct {
 	// Placeholder marks a placeholder generator's JSON stand-in.
 	Placeholder bool `json:"placeholder,omitempty"`
 
-	// Path is where the local store keeps the file, when it does.
+	// Input marks a project file an input node reads; Ref is then its
+	// path in the project.
+	Input bool `json:"input,omitempty"`
+
+	// Path is where the file is on disk, when it is: in the local store,
+	// or in the project.
 	Path string `json:"path,omitempty"`
 
 	// Missing means the storage could not return the file; Error says why.
@@ -431,6 +441,7 @@ func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
 			Model:     n.Model,
 			Target:    n.Target,
 			Publisher: n.Publisher,
+			Group:     groupOf(n.Kind, n.Name),
 			Status:    Input,
 		}
 		if n.Pos.File != "" {
@@ -496,7 +507,7 @@ func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
 	for _, id := range retired {
 		entry := st.Nodes[id]
 		out = append(out, &Node{
-			ID: id, Kind: kindOf(id), Name: id, Status: Retired, Hash: entry.Hash,
+			ID: id, Kind: kindOf(id), Name: id, Group: groupOf(kindOf(id), retiredName(id)), Status: Retired, Hash: entry.Hash,
 			BuiltAt: entry.BuiltAt, BuiltBy: entry.Plugin, Outputs: entry.Outputs,
 		})
 	}
@@ -537,6 +548,43 @@ func (r *Report) files(ctx context.Context, p *project.Project, store storage.St
 				if _, err := os.Stat(path); err == nil {
 					f.Path = path
 				}
+			}
+		}
+	}
+
+	return r.inputs(ctx, p)
+}
+
+// inputs reads the project files input nodes read, such as an entity's
+// reference images, so views can show them beside what is built from them.
+func (r *Report) inputs(ctx context.Context, p *project.Project) error {
+	for _, n := range r.Nodes {
+		for _, rel := range n.Inputs {
+			if _, ok := r.Files[rel]; ok {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			path := filepath.Join(p.Root, filepath.FromSlash(rel))
+			if filepath.IsAbs(rel) {
+				path = rel
+			}
+
+			f := &File{Ref: rel, Input: true}
+			r.Files[rel] = f
+
+			data, err := os.ReadFile(path)
+			if err != nil {
+				f.Missing, f.Error = true, err.Error()
+				continue
+			}
+
+			f.data, f.Size, f.Path = data, int64(len(data)), absolute(path)
+			f.MediaType, f.Kind = conform.Sniff(data)
+			if strings.EqualFold(filepath.Ext(path), ".svg") && f.Kind == "" {
+				f.MediaType, f.Kind = "image/svg+xml", "image"
 			}
 		}
 	}
@@ -766,6 +814,24 @@ func relative(root, path string) string {
 	}
 
 	return filepath.ToSlash(rel)
+}
+
+// groupOf returns the declaration a node is an instance of.
+func groupOf(kind, name string) string {
+	if kind == graph.KindTarget {
+		return kind + ".*"
+	}
+
+	return kind + "." + name
+}
+
+// retiredName returns the name in a retired node's ID, which is all the
+// state keeps of it: asset.key_art[en] is key_art.
+func retiredName(id string) string {
+	_, rest, _ := strings.Cut(id, ".")
+	name, _, _ := strings.Cut(rest, "[")
+
+	return name
 }
 
 func kindOf(id string) string {
