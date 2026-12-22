@@ -96,6 +96,10 @@ type Plan struct {
 	// the state in memory; a command that saves the state keeps them.
 	Moves   []statedecl.Move
 	Adopted []statedecl.Import
+
+	// Unreviewed are the nodes whose files wait for a review the node no
+	// longer asks for. The build cancels each review and keeps the files.
+	Unreviewed []string
 }
 
 // Counts returns how many outputs each action touches.
@@ -183,7 +187,7 @@ func (p *Plan) Resumes() int {
 // Empty reports whether a build would do nothing.
 func (p *Plan) Empty() bool {
 	create, rebuild, retire := p.Counts()
-	return create+rebuild+retire+p.Resumes()+p.Imports()+p.Reviews() == 0
+	return create+rebuild+retire+p.Resumes()+p.Imports()+p.Reviews()+len(p.Unreviewed) == 0
 }
 
 // Compute diffs the graph against the state.
@@ -206,6 +210,7 @@ func Compute(g *graph.Graph, st *state.State) *Plan {
 		if n.Review == "" && state.ReviewOfBuilt(entry, n.Hash) {
 			// The build cancels a review the node no longer asks for, and
 			// keeps its files.
+			p.Unreviewed = append(p.Unreviewed, id)
 			entry.Job = nil
 		}
 
@@ -302,6 +307,9 @@ func (p *Plan) Render(w io.Writer) {
 	for _, a := range p.Adopted {
 		width = max(width, len(a.Node))
 	}
+	for _, id := range p.Unreviewed {
+		width = max(width, len(id))
+	}
 
 	for _, m := range p.Moves {
 		line := fmt.Sprintf("moved to %s (%s)", m.To, records(m.Records))
@@ -322,7 +330,11 @@ func (p *Plan) Render(w io.Writer) {
 		fmt.Fprintf(w, "  %s %-*s  %s\n", c.Action.symbol(), width, c.ID, line)
 	}
 
-	if len(p.Changes) > 0 || p.Recorded() {
+	for _, id := range p.Unreviewed {
+		fmt.Fprintf(w, "  x %-*s  cancel its review (it no longer asks for one) and keep its files\n", width, id)
+	}
+
+	if len(p.Changes) > 0 || len(p.Unreviewed) > 0 || p.Recorded() {
 		fmt.Fprintln(w)
 	}
 
@@ -338,6 +350,13 @@ func (p *Plan) Render(w io.Writer) {
 	}
 	if n := p.Reviews(); n > 0 {
 		resume += fmt.Sprintf("%d to review, ", n)
+	}
+	if n := len(p.Unreviewed); n > 0 {
+		word := "reviews"
+		if n == 1 {
+			word = "review"
+		}
+		resume += fmt.Sprintf("%d %s to cancel, ", n, word)
 	}
 	if n := p.Imports(); n > 0 {
 		imports = fmt.Sprintf("%d to import, ", n)

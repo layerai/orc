@@ -36,10 +36,12 @@ type Saved struct {
 	// build writes it.
 	PluginsSHA256 string `json:"plugins_sha256,omitempty"`
 
-	Summary Summary       `json:"summary"`
-	Changes []Change      `json:"changes"`
-	Moves   []SavedMove   `json:"moves,omitempty"`
-	Adopted []SavedImport `json:"adopted,omitempty"`
+	Summary Summary  `json:"summary"`
+	Changes []Change `json:"changes"`
+	// Unreviewed are the nodes whose reviews the build cancels.
+	Unreviewed []string      `json:"cancel_reviews,omitempty"`
+	Moves      []SavedMove   `json:"moves,omitempty"`
+	Adopted    []SavedImport `json:"adopted,omitempty"`
 }
 
 // Summary counts a plan's changes by action.
@@ -90,7 +92,8 @@ func (p *Plan) Save(info SaveInfo) *Saved {
 			Create: create, Rebuild: rebuild, Retire: retire,
 			Resume: p.Resumes(), Import: p.Imports(), Unchanged: p.Unchanged,
 		},
-		Changes: append([]Change{}, p.Changes...),
+		Changes:    append([]Change{}, p.Changes...),
+		Unreviewed: append([]string(nil), p.Unreviewed...),
 	}
 	for _, m := range p.Moves {
 		s.Moves = append(s.Moves, SavedMove{From: m.From, To: m.To, Records: m.Records, Stale: m.Stale})

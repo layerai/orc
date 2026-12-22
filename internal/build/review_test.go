@@ -484,8 +484,9 @@ func TestDroppingAReviewCancelsItAndKeepsTheFiles(t *testing.T) {
 	}
 
 	setReview(t, root, "", "")
-	if p := planFor(t, root); !p.Empty() {
-		t.Errorf("plan after dropping a waiting review = %+v, want nothing", p.Changes)
+	// The plan cancels the review, so a build runs; nothing is made again.
+	if p := planFor(t, root); p.Empty() || len(p.Changes) != 0 || !slices.Equal(p.Unreviewed, []string{"asset.key_art"}) {
+		t.Errorf("plan after dropping a waiting review: changes %+v, unreviewed %v; want only the review to cancel", p.Changes, p.Unreviewed)
 	}
 	result, _, err := buildReviewed(t, root, f, reviewStart, false)
 	if err != nil {

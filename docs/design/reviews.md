@@ -147,7 +147,7 @@ hash matches.
 | Built, gains a review                            | `review` (new action: no generation) |
 | Built, its hash changes                          | `rebuild`, marked `review`: the new files are reviewed again |
 | Job waiting on a review                          | `resume` |
-| Drops its review                                 | none: the outputs stay, the record is cleared, and a review of them still waiting is canceled |
+| Drops its review                                 | none: the outputs stay, the record is cleared, and a review of them still waiting is canceled (the plan shows it as `x`, a review to cancel) |
 
 A saved plan records these like any other change.
 
