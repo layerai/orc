@@ -32,7 +32,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - run: go vet ./...
-      - run: go test -race ./...
+      # Under the race detector internal/build alone takes 7 to 10 minutes on
+      # a hosted runner, near go test's 10-minute default.
+      - run: go test -race -timeout 20m ./...
       # The target specs the example pins come from testdata, so the check
       # does not depend on GitHub serving the release.
       - name: Example project builds, lints, tests and publishes end to end
