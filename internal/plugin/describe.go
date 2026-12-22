@@ -57,6 +57,10 @@ type GeneratorInfo struct {
 	// Import says the generator implements generator_import, so assets
 	// routed to it can be imported.
 	Import bool `json:"import,omitempty"`
+
+	// Review says the generator runs reviews on its service: given a request
+	// with review set, it reports its job waiting until a person approves.
+	Review bool `json:"review,omitempty"`
 }
 
 // JudgeInfo optionally lists the models a judge serves.

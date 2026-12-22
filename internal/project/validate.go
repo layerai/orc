@@ -294,10 +294,26 @@ func (v *validator) assets() {
 			}
 		}
 
+		switch a.Spec.Review {
+		case "", spec.ReviewApprove:
+		default:
+			v.errorf(a.Doc, "review %q is not a review orc knows: use approve", a.Spec.Review)
+		}
+		if a.Spec.ReviewTimeout != "" {
+			if a.Spec.Review == "" {
+				v.errorf(a.Doc, "review_timeout is set, but the asset asks for no review")
+			}
+			if _, err := spec.ParseReviewTimeout(a.Spec.ReviewTimeout); err != nil {
+				v.errorf(a.Doc, "review_timeout: %v", err)
+			}
+		}
+
 		if !recipePattern.MatchString(a.Spec.Recipe) {
 			v.errorf(a.Doc, "recipe %q must name a task like image.key_art", a.Spec.Recipe)
-		} else if _, _, ok := routes.Match(v.p.Spec.Routes.Generate, a.Spec.Recipe); !ok {
+		} else if route, _, ok := routes.Match(v.p.Spec.Routes.Generate, a.Spec.Recipe); !ok {
 			v.errorf(a.Doc, "no generate route matches recipe %q: add one to routes.generate in the project", a.Spec.Recipe)
+		} else if route.Plugin == PluginPlaceholder && a.Spec.Review != "" {
+			v.errorf(a.Doc, "asks for a review, but recipe %s is routed to the placeholder, which runs none", a.Spec.Recipe)
 		}
 
 		for _, raw := range a.Spec.Uses {

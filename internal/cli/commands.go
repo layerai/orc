@@ -263,7 +263,7 @@ func readPlan(path string) (*plan.Saved, error) {
 
 func newBuildCmd() *cobra.Command {
 	var yes, asJSON bool
-	var planFile string
+	var planFile, input string
 	var timeout time.Duration
 
 	cmd := &cobra.Command{
@@ -276,8 +276,16 @@ computed again, and the build goes ahead only when it is the same plan.
 
 With --json, stdout carries one JSON object per line: the plan, then each step
 of the build (started, submitted, resuming, canceled, retrying, built,
-imported, failed), then done, or error when the build fails. Each has an
-event and an at time. Anything else orc or its plugins print goes to stderr.`,
+imported, waiting, reviewed, failed), then done, or error when the build
+fails. Each has an event and an at time. Anything else orc or its plugins
+print goes to stderr.
+
+An asset with review: approve waits for a person to approve it, at a link its
+generator gives. The build builds everything not made from it, then, with
+--input=wait (the default at a terminal, without --json), keeps polling until
+every review is done and builds the rest. With --input=never it ends once
+nothing else can be built, with exit code 3, and the next build picks the
+reviews up where they were.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := projectDir(args)
@@ -290,8 +298,13 @@ event and an at time. Anything else orc or its plugins print goes to stderr.`,
 				report = cmd.ErrOrStderr()
 			}
 
-			err := runBuild(cmd, dir, report, lines, buildFlags{yes: yes, planFile: planFile, timeout: timeout})
-			if err != nil && lines != nil {
+			wait, err := waitForInput(cmd, input, asJSON)
+			if err != nil {
+				return err
+			}
+
+			err = runBuild(cmd, dir, report, lines, buildFlags{yes: yes, planFile: planFile, timeout: timeout, wait: wait})
+			if err != nil && !errors.Is(err, errWaiting) && lines != nil {
 				lines.emit(jsonLine{Event: "error", Message: err.Error()})
 			}
 
@@ -302,15 +315,37 @@ event and an at time. Anything else orc or its plugins print goes to stderr.`,
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "build without asking for confirmation")
 	cmd.Flags().StringVar(&planFile, "plan", "", "build exactly the plan orc plan --out saved to this file")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the plan and each step of the build as JSON lines")
+	cmd.Flags().StringVar(&input, "input", "", "wait for reviews (wait), or end with exit code 3 while one waits (never); default wait at a terminal without --json")
 	addJobTimeout(cmd, &timeout)
 
 	return cmd
+}
+
+// waitForInput reads --input: whether a build waits for people to finish
+// their reviews. By default it does only at a terminal, without --json.
+func waitForInput(cmd *cobra.Command, input string, asJSON bool) (bool, error) {
+	switch input {
+	case "wait":
+		return true, nil
+	case "never":
+		return false, nil
+	case "":
+		f, ok := cmd.InOrStdin().(*os.File)
+		if !ok || asJSON {
+			return false, nil
+		}
+		info, err := f.Stat()
+		return err == nil && info.Mode()&os.ModeCharDevice != 0, nil
+	}
+
+	return false, fmt.Errorf("--input %q: use wait or never", input)
 }
 
 type buildFlags struct {
 	yes      bool
 	planFile string
 	timeout  time.Duration
+	wait     bool
 }
 
 // runBuild builds the project at dir. It writes text to out, or, when lines
@@ -397,6 +432,16 @@ func runBuild(cmd *cobra.Command, dir string, out io.Writer, lines *jsonLines, f
 		Imports:    statedecl.Assets(w.Imports),
 		Progress:   progress,
 		JobTimeout: flags.timeout,
+
+		WaitForReviews: flags.wait,
+	}
+	if flags.wait {
+		opts.Progress = func(e build.Event) {
+			progress(e)
+			if e.Event == build.EventWaiting {
+				fmt.Fprintf(out, "    Waiting for the review. Ctrl-C stops waiting; the next build picks it up.\n")
+			}
+		}
 	}
 
 	result, err := build.Run(cmd.Context(), p, g, l, st, opts)
@@ -404,13 +449,55 @@ func runBuild(cmd *cobra.Command, dir string, out io.Writer, lines *jsonLines, f
 		return withTimeoutHint(err)
 	}
 
+	var waiting []string
+	for _, w := range result.Waiting {
+		waiting = append(waiting, w.Node)
+	}
+
 	if lines != nil {
-		lines.emit(jsonLine{Event: "done", Built: result.Built, Retired: result.Retired})
+		lines.emit(jsonLine{Event: "done", Built: result.Built, Retired: result.Retired, Reviewed: result.Reviewed, Waiting: waiting, Held: result.Held})
+	} else if len(waiting) > 0 {
+		printWaiting(out, result)
 	} else {
 		fmt.Fprintf(out, "\nBuild complete: %d built, %d retired.\n", len(result.Built), len(result.Retired))
 	}
 
+	if len(waiting) > 0 {
+		return errWaiting
+	}
+
 	return nil
+}
+
+// printWaiting lists the links reviews wait on, each once with the nodes
+// waiting on it, and what the build holds for them.
+func printWaiting(out io.Writer, result *build.Result) {
+	fmt.Fprintln(out, "\nWaiting for review:")
+
+	var urls []string
+	nodes := map[string][]string{}
+	messages := map[string]string{}
+	for _, w := range result.Waiting {
+		if _, ok := nodes[w.URL]; !ok {
+			urls = append(urls, w.URL)
+			messages[w.URL] = w.Message
+		}
+		nodes[w.URL] = append(nodes[w.URL], w.Node)
+	}
+
+	for _, url := range urls {
+		fmt.Fprintf(out, "  %s\n", url)
+		if messages[url] != "" {
+			fmt.Fprintf(out, "    %s\n", messages[url])
+		}
+		fmt.Fprintf(out, "    %s\n", strings.Join(nodes[url], ", "))
+	}
+
+	held := ""
+	if len(result.Held) > 0 {
+		held = fmt.Sprintf(", %d held for them", len(result.Held))
+	}
+	fmt.Fprintf(out, "\nBuilt %d, waiting on %d%s. Run orc build again once the review is done.\n", len(result.Built), len(result.Waiting), held)
 }
 
 // textProgress prints each step of a build that has a message, indented.
@@ -438,6 +525,12 @@ type jsonLine struct {
 	Plan    *plan.Saved `json:"plan,omitempty"`
 	Built   []string    `json:"built,omitempty"`
 	Retired []string    `json:"retired,omitempty"`
+
+	URL      string   `json:"url,omitempty"`
+	By       string   `json:"by,omitempty"`
+	Reviewed []string `json:"reviewed,omitempty"`
+	Waiting  []string `json:"waiting,omitempty"`
+	Held     []string `json:"held,omitempty"`
 }
 
 // emit writes one line; on a nil jsonLines it does nothing.
@@ -450,7 +543,7 @@ func (j *jsonLines) emit(line jsonLine) {
 }
 
 func (j *jsonLines) progress(e build.Event) {
-	j.emit(jsonLine{Event: e.Event, Node: e.Node, Job: e.Job, Outputs: e.Outputs, Message: e.Message})
+	j.emit(jsonLine{Event: e.Event, Node: e.Node, Job: e.Job, Outputs: e.Outputs, Message: e.Message, URL: e.URL, By: e.By})
 }
 
 // buildGenerators returns the placeholder and every generator plugin the

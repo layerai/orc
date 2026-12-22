@@ -16,6 +16,7 @@ func TestExitCodePrintsUnreportedErrors(t *testing.T) {
 		{nil, 0, ""},
 		{errFailed, 1, ""},
 		{fmt.Errorf("checking: %w", errFailed), 1, ""},
+		{errWaiting, 3, ""},
 		{errors.New("asset.key_art: rejected: insufficient creative units"), 1, "Error: asset.key_art: rejected: insufficient creative units\n"},
 	}
 

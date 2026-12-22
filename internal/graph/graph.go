@@ -67,6 +67,12 @@ type Node struct {
 	// Annotations are the asset's annotations the routing plugin reads.
 	Annotations map[string]string
 
+	// Review is the review an asset asks for (approve), if any, and
+	// ReviewTimeout how long it may wait; zero waits until it is done.
+	// Neither is in the hash.
+	Review        string
+	ReviewTimeout time.Duration
+
 	// Plugin builds an asset with Model, when its route names one;
 	// Publisher ships a deliverable.
 	Plugin    string
@@ -325,7 +331,9 @@ func (b *builder) assets() {
 				own:    a.Spec,
 
 				Annotations: b.annotationsFor(route.Plugin, a.Spec.Annotations),
+				Review:      a.Spec.Review,
 			}
+			n.ReviewTimeout, _ = spec.ParseReviewTimeout(a.Spec.ReviewTimeout)
 
 			var values []string
 			if a.Spec.Per != "" {

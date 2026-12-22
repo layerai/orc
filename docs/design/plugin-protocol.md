@@ -138,6 +138,7 @@ plugins. Host functions use the same codes: a request to a host the plugin was n
   "generator": {
     "recipes": ["image.*", "video.*", "audio.*", "3d.*"],
     "import": true,
+    "review": true,
     "models": { "image.*": ["flux-1.1-pro", "flux-2"], "video.*": ["veo-3"] },
     "annotations": ["layer.ai"]
   },
@@ -172,7 +173,7 @@ Function names are prefixed by type. A plugin implements the functions of every 
 | Function | Input | Output |
 | --- | --- | --- |
 | `generator_submit` | recipe, model, prompt, params, axes, inputs (entity refs and prompts, copy text, store refs of upstream outputs) | `{ "job": "..." }`, or `{ "outputs": [...] }` when the result is immediate |
-| `generator_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "done", "outputs": [...] }` or an error |
+| `generator_poll` | job | `{ "state": "running", "progress": 0.4 }`, `{ "state": "waiting", "input": { "url", "message" } }`, `{ "state": "done", "outputs": [...] }` or an error |
 | `generator_cancel` | job | `{}` |
 | `generator_import` | the request `generator_submit` would get, and `id`: the service's ID of something the generator already made | like `generator_submit`: `{ "outputs": [...] }`, or `{ "job": "..." }` to poll with `generator_poll` |
 
@@ -216,6 +217,19 @@ returns as the asset's, at the asset's hash. A generator that imports sets `gene
 in `describe` (the Go SDK sets it for a generator that implements `Importer`), and `orc validate`
 refuses an import routed to one that does not. Report the ID as the asset's resource to have it
 passed back in later requests.
+
+A generator whose service runs reviews sets `generator.review: true` in `describe`. For an asset
+with `review: approve`, the request carries `"review": { "mode": "approve" }`: the generator
+generates as usual, then, instead of reporting the job done, reports it `waiting`, with
+`input.url`, a link where a person approves the files or makes others, and `input.message`, what
+to do there. `orc` shows both, records them in the job with `waiting_since`, and polls at
+`poll_after_ms` without blocking the rest of the build. When the person approves, the generator
+reports the job `done` with the approved files and, optionally, `reviewed_by`, an opaque name for
+who approved them, which `orc` records. A generator that returns outputs at once for a request
+with a review gets a second request to review those files. With `review.outputs` set (each a
+`file`, as in `files`), the asset is already built: the generator reviews those files and must not
+generate. Several jobs may wait on the same link, such as one session that reviews a video and a
+playable together. See the [reviews design](reviews.md).
 
 ### Judge
 

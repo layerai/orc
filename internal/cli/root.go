@@ -45,6 +45,10 @@ func exitCode(stderr io.Writer, err error) int {
 		return 0
 	}
 
+	if errors.Is(err, errWaiting) {
+		return exitWaiting
+	}
+
 	if !errors.Is(err, errFailed) {
 		fmt.Fprintln(stderr, "Error:", err)
 	}
@@ -116,3 +120,10 @@ func printDiags(w io.Writer, diags diag.Diags) {
 
 // errFailed ends a command whose problems were already printed.
 var errFailed = fmt.Errorf("failed")
+
+// errWaiting ends a build that built what it could and waits for a person to
+// review something. It exits with exitWaiting: waiting, not failed.
+var errWaiting = fmt.Errorf("waiting for a review")
+
+// exitWaiting is the exit code of a build that waits for a review.
+const exitWaiting = 3

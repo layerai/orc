@@ -157,3 +157,41 @@ func TestReadSavedChecksTheFormat(t *testing.T) {
 		t.Error("read a plan that is not JSON")
 	}
 }
+
+func TestMatchFollowsAReview(t *testing.T) {
+	created := Change{ID: "asset.a", Kind: "asset", Action: Create, Hash: "sha256:1", Reviewed: true}
+	review := Change{ID: "asset.b", Kind: "asset", Action: Review, Hash: "sha256:2"}
+	approved := saved(created, review)
+
+	// Both jobs wait for the person: the plan goes on.
+	resumeA := Change{ID: "asset.a", Kind: "asset", Action: Resume, Hash: "sha256:1", Job: "j1", Waiting: "https://review.example/s/1"}
+	resumeB := Change{ID: "asset.b", Kind: "asset", Action: Resume, Hash: "sha256:2", Job: "j2", Waiting: "https://review.example/s/1"}
+	if err := approved.Match(saved(resumeA, resumeB), empty()); err != nil {
+		t.Errorf("reviews in flight: %v", err)
+	}
+
+	// asset.a was made at once, and its review is not yet asked for.
+	reviewA := Change{ID: "asset.a", Kind: "asset", Action: Review, Hash: "sha256:1"}
+	if err := approved.Match(saved(reviewA, review), empty()); err != nil {
+		t.Errorf("a made asset to review: %v", err)
+	}
+	if err := saved(Change{ID: "asset.a", Kind: "asset", Action: Create, Hash: "sha256:1"}).Match(saved(reviewA), empty()); err == nil {
+		t.Error("a review the plan did not ask for matched")
+	}
+
+	// Built is not reached until approved.
+	st := empty()
+	st.Nodes["asset.a"] = state.Entry{Hash: "sha256:1", Outputs: []string{"sha256:f"}}
+	st.Nodes["asset.b"] = state.Entry{Hash: "sha256:2", Outputs: []string{"sha256:g"}}
+	if err := approved.Match(saved(), st); err == nil || !strings.Contains(err.Error(), "asset.a would no longer create") || !strings.Contains(err.Error(), "asset.b would no longer review") {
+		t.Errorf("unapproved outputs: %v", err)
+	}
+	for _, id := range []string{"asset.a", "asset.b"} {
+		entry := st.Nodes[id]
+		entry.Review = &state.Review{ApprovedAt: "2026-12-15T00:00:00Z", By: "dana"}
+		st.Nodes[id] = entry
+	}
+	if err := approved.Match(saved(), st); err != nil {
+		t.Errorf("approved outputs: %v", err)
+	}
+}

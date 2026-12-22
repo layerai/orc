@@ -116,6 +116,11 @@ type GeneratorInfo struct {
 	// what it already made on its service. Register sets it for a Generator
 	// that implements Importer.
 	Import bool `json:"import,omitempty"`
+
+	// Review says the generator runs reviews on its service: given a Request
+	// with Review set, it reports its job Waiting until a person approves.
+	// A project can ask for a review only of assets routed to one that does.
+	Review bool `json:"review,omitempty"`
 }
 
 // JudgeInfo optionally lists the models a judge serves, so orc validate can

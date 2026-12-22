@@ -50,6 +50,10 @@ const (
 	// InFlight outputs have a job a build submitted and has not collected.
 	InFlight Status = "in-flight"
 
+	// InReview outputs wait for a person to approve them: at ReviewURL, or,
+	// with none, once the next build asks.
+	InReview Status = "in-review"
+
 	// Retired outputs are in the state but no longer in the project.
 	Retired Status = "retired"
 
@@ -109,6 +113,7 @@ type Summary struct {
 	New      int `json:"new"`
 	Stale    int `json:"stale"`
 	InFlight int `json:"in_flight"`
+	InReview int `json:"in_review"`
 	Retired  int `json:"retired"`
 
 	LintErrors   int `json:"lint_errors"`
@@ -161,6 +166,9 @@ type Node struct {
 	BuiltBy string   `json:"built_by,omitempty"`
 	Outputs []string `json:"outputs,omitempty"`
 	Job     string   `json:"job,omitempty"`
+
+	// ReviewURL is where a person approves an output in review.
+	ReviewURL string `json:"review_url,omitempty"`
 
 	// LintErrors are what lint finds wrong with a deliverable.
 	LintErrors []string `json:"lint_errors,omitempty"`
@@ -442,7 +450,7 @@ func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
 		if entry, ok := st.Nodes[id]; ok {
 			node.BuiltAt, node.BuiltBy, node.Outputs = entry.BuiltAt, entry.Plugin, entry.Outputs
 			if entry.Job != nil {
-				node.Job = entry.Job.ID
+				node.Job, node.ReviewURL = entry.Job.ID, entry.Job.URL
 			}
 		}
 
@@ -458,6 +466,8 @@ func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
 			node.Status = Unbuilt
 		case c.Action == plan.Rebuild:
 			node.Status, node.Because = Stale, c.Because
+		case c.Action == plan.Resume && c.Waiting != "", c.Action == plan.Review:
+			node.Status = InReview
 		case c.Action == plan.Resume:
 			node.Status = InFlight
 		}
@@ -690,6 +700,8 @@ func (r *Report) summarize() {
 			s.Stale++
 		case InFlight:
 			s.InFlight++
+		case InReview:
+			s.InReview++
 		case Retired:
 			s.Retired++
 		}

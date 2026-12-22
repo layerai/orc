@@ -203,7 +203,7 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 		case rec != nil && rec.Hash == n.Hash && rec.Publisher == n.Publisher:
 			it.Action = Current
 		default:
-			reasons, err := blockers(ctx, st, store, n, lintReport, cases[id])
+			reasons, err := blockers(ctx, g, st, store, n, lintReport, cases[id])
 			if err != nil {
 				return nil, err
 			}
@@ -245,6 +245,32 @@ func Compute(ctx context.Context, p *project.Project, g *graph.Graph, st *state.
 	sameName(plan)
 
 	return plan, nil
+}
+
+// unreviewed lists the assets an output is built from, directly or not, that
+// ask for a review a person has not given yet.
+func unreviewed(g *graph.Graph, st *state.State, id string) []string {
+	var pending []string
+	seen := map[string]bool{}
+
+	var walk func(id string)
+	walk = func(id string) {
+		for _, dep := range g.Nodes[id].Deps {
+			if seen[dep] {
+				continue
+			}
+			seen[dep] = true
+
+			if d := g.Nodes[dep]; d.Review != "" && st.Nodes[dep].Review == nil {
+				pending = append(pending, dep)
+			}
+			walk(dep)
+		}
+	}
+	walk(id)
+	sort.Strings(pending)
+
+	return pending
 }
 
 // due says when a deliverable is published from: the feed value its
@@ -299,13 +325,17 @@ func sameName(plan *Plan) {
 }
 
 // blockers lists why an instance is not ready to publish.
-func blockers(ctx context.Context, st *state.State, store storage.Storage, n *graph.Node, lintReport *lint.Report, cases []testrun.Case) ([]string, error) {
+func blockers(ctx context.Context, g *graph.Graph, st *state.State, store storage.Storage, n *graph.Node, lintReport *lint.Report, cases []testrun.Case) ([]string, error) {
 	built, ok := st.Nodes[n.ID]
 	if !ok || built.Hash != n.Hash || built.Job != nil {
 		return []string{"not built, or changed since its build: run orc build"}, nil
 	}
 
 	var reasons []string
+
+	if pending := unreviewed(g, st, n.ID); len(pending) > 0 {
+		reasons = append(reasons, "waiting for a review of "+strings.Join(pending, ", ")+": run orc build")
+	}
 
 	if errs := lintReport.Errors[n.ID]; len(errs) > 0 {
 		reason := "lint: " + errs[0]

@@ -209,9 +209,12 @@ func (s *Saved) Match(now *Saved, st *state.State) error {
 func progressed(old, now Change) bool {
 	switch now.Action {
 	case Resume:
-		return old.Action == Create || old.Action == Rebuild || old.Action == Import
+		return old.Action == Create || old.Action == Rebuild || old.Action == Import || old.Action == Review
 	case Create:
 		return old.Action == Rebuild
+	case Review:
+		// Made, and not yet approved.
+		return old.Reviewed
 	}
 
 	return false
@@ -219,7 +222,8 @@ func progressed(old, now Change) bool {
 
 // reached reports whether the state already shows a change the plan listed
 // done: the node at the planned hash, with no job in flight, imported from
-// the planned ID when the plan imports it, or a retired node gone.
+// the planned ID when the plan imports it, approved when the plan reviews
+// it, or a retired node gone.
 func reached(c Change, st *state.State) bool {
 	entry, ok := st.Nodes[c.ID]
 	switch c.Action {
@@ -229,6 +233,9 @@ func reached(c Change, st *state.State) bool {
 		if entry.Imported != c.ImportID {
 			return false
 		}
+	}
+	if (c.Action == Review || c.Reviewed) && entry.Review == nil {
+		return false
 	}
 
 	return ok && entry.Hash == c.Hash && entry.Job == nil

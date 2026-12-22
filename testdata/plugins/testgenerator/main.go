@@ -12,9 +12,15 @@
 //
 // It imports any ID but "missing" at once, with an output the media server
 // makes for the ID, and reports the ID as the asset's resource.
+//
+// It runs reviews: a test.async job for a request that asks for one waits at
+// the media server's /session link until the server's /review answers that
+// the node is approved, then reports it done with the files generated, or
+// the files it was asked to review.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -30,7 +36,7 @@ func init() {
 			Name:        "testgenerator",
 			Version:     "0.0.1",
 			Types:       []string{"generator"},
-			Generator:   &sdk.GeneratorInfo{Recipes: []string{"test.*"}, Models: map[string][]string{"test.sync": {"sketch-v1", "sketch-v2"}}, Annotations: []string{"test.example"}},
+			Generator:   &sdk.GeneratorInfo{Recipes: []string{"test.*"}, Models: map[string][]string{"test.sync": {"sketch-v1", "sketch-v2"}}, Annotations: []string{"test.example"}, Review: true},
 			Permissions: sdk.Permissions{Hosts: []string{"127.0.0.1"}},
 		},
 		Generator: generator{},
@@ -99,7 +105,17 @@ func (generator) Submit(req sdk.Request) (*sdk.Submission, error) {
 
 	case "test.async":
 		sdk.Log("info", "submitted "+req.Node)
-		return &sdk.Submission{Job: fmt.Sprintf("%d|%s", time.Now().UnixMilli(), req.Node), Resources: made}, nil
+		job := fmt.Sprintf("%d|%s", time.Now().UnixMilli(), req.Node)
+		if req.Review != nil {
+			// The job carries what it reviews: the files it was given, or
+			// none for the files it generates.
+			reviewed, err := json.Marshal(req.Review.Outputs)
+			if err != nil {
+				return nil, err
+			}
+			job += "|" + string(reviewed)
+		}
+		return &sdk.Submission{Job: job, Resources: made}, nil
 	}
 
 	return nil, sdk.Errorf(sdk.CodeInvalidInput, "unknown recipe %s", req.Recipe)
@@ -153,20 +169,49 @@ func resources(req sdk.Request) []sdk.Resource {
 	return made
 }
 
-// Poll is stateless: the job ID carries the submit time and the node.
+// Poll is stateless: the job ID carries the submit time, the node, and for
+// a review the files under review.
 func (generator) Poll(job string) (*sdk.Status, error) {
-	submitted, node, ok := strings.Cut(job, "|")
-	at, err := strconv.ParseInt(submitted, 10, 64)
-	if !ok || err != nil {
+	parts := strings.SplitN(job, "|", 3)
+	at, err := strconv.ParseInt(parts[0], 10, 64)
+	if len(parts) < 2 || err != nil {
 		return nil, sdk.Errorf(sdk.CodeNotFound, "unknown job %s", job)
 	}
+	node := parts[1]
 
 	delay, _ := strconv.Atoi(configOr("delay_ms", "0"))
 	if time.Now().UnixMilli()-at < int64(delay) {
 		return sdk.Running(0.5, 20), nil
 	}
 
-	return sdk.Done(sdk.Output{URL: mediaURL(node, ""), MediaType: "image/png"}), nil
+	outputs := []sdk.Output{{URL: mediaURL(node, ""), MediaType: "image/png"}}
+	if len(parts) < 3 {
+		return sdk.Done(outputs...), nil
+	}
+
+	var reviewed []sdk.File
+	if err := json.Unmarshal([]byte(parts[2]), &reviewed); err != nil {
+		return nil, sdk.Errorf(sdk.CodeNotFound, "unknown job %s", job)
+	}
+	if len(reviewed) > 0 {
+		outputs = nil
+		for _, f := range reviewed {
+			outputs = append(outputs, sdk.Output{Ref: f.Ref, MediaType: f.MediaType})
+		}
+	}
+
+	var answer struct {
+		Approved bool   `json:"approved"`
+		By       string `json:"by"`
+	}
+	if err := sdk.JSON("GET", endpoint()+"/review?"+url.Values{"node": {node}}.Encode(), "", nil, &answer); err != nil {
+		return nil, err
+	}
+	if !answer.Approved {
+		return sdk.Waiting(endpoint()+"/session?"+url.Values{"node": {node}}.Encode(), "Approve "+node, 20), nil
+	}
+
+	return sdk.Approved(answer.By, outputs...), nil
 }
 
 func (generator) Cancel(job string) error {

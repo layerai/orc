@@ -153,6 +153,12 @@ work into it, copying files in and never changing the originals:
 - Ads that differ only by locale or a tested variant become one deliverable with a `matrix`; ask
   before choosing the axes.
 
+An asset with `review: approve` waits for a person to approve it before anything is built from
+it, at a link its generator's service gives; `review_timeout: 72h` cancels a review that waits
+longer. Only a generator whose `describe` sets `generator.review` runs reviews. `orc build --json`
+and `orc build --input=never` end with exit code 3 while a review waits: that is not a failure.
+Give the user the link from the `waiting` event, and run `orc build` again once they approve.
+
 An `Import` adopts an asset only through a generator whose `describe` reports `import`, and a live
 deliverable only by the ID its publisher plugin gave it. orc cannot adopt an ad it did not
 publish: publishing such a deliverable through a publisher plugin puts a new ad beside the live one.

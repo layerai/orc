@@ -59,6 +59,9 @@ func CheckRoutes(p *project.Project, plugins map[string]*Description) diag.Diags
 		}
 
 		info := plugins[plugin].Generator
+		if a.Spec.Review != "" && (info == nil || !info.Review) {
+			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: asks for a review, but recipe %s is routed to %s, which runs none (its describe does not set generator.review)", a.Doc.Address(), a.Spec.Recipe, plugin)
+		}
 		if !matchesAny(info.Recipes, a.Spec.Recipe) {
 			diags.Errorf(a.Doc.Pos.File, a.Doc.Pos.Line, "%s: recipe %s is routed to %s, which provides only %s", a.Doc.Address(), a.Spec.Recipe, plugin, strings.Join(info.Recipes, ", "))
 			continue

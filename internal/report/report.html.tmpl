@@ -44,7 +44,7 @@ tr:last-child td { border-bottom: 0; }
 td.id { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff; background: var(--input); white-space: nowrap; }
 .s-current { background: var(--current); } .s-new { background: var(--new); } .s-stale { background: var(--stale); }
-.s-in-flight { background: var(--inflight); } .s-retired { background: var(--retired); } .s-changed { background: var(--changed); }
+.s-in-flight, .s-in-review { background: var(--inflight); } .s-retired { background: var(--retired); } .s-changed { background: var(--changed); }
 .s-input { background: var(--input); } .s-error, .s-failed, .s-blocked { background: var(--error); } .s-warning { background: var(--warning); }
 .s-passed, .s-publish, .s-update, .s-published { background: var(--current); } .s-pending, .s-resume, .s-scheduled { background: var(--inflight); }
 .s-expired, .s-stand-in, .s-unbuilt { background: var(--retired); }
@@ -56,7 +56,7 @@ svg.graph .node { cursor: pointer; }
 svg.graph .node rect.body { fill: var(--panel); stroke: var(--line); }
 svg.graph .node rect.mark { stroke: none; fill: var(--input); }
 svg.graph .node rect.mark.s-current { fill: var(--current); } svg.graph .node rect.mark.s-new { fill: var(--new); }
-svg.graph .node rect.mark.s-stale, svg.graph .node rect.mark.s-changed { fill: var(--stale); } svg.graph .node rect.mark.s-in-flight { fill: var(--inflight); }
+svg.graph .node rect.mark.s-stale, svg.graph .node rect.mark.s-changed { fill: var(--stale); } svg.graph .node rect.mark.s-in-flight, svg.graph .node rect.mark.s-in-review { fill: var(--inflight); }
 svg.graph .node text { font: 11px var(--mono); fill: var(--ink); }
 svg.graph .node.dim { opacity: .25; } svg.graph .edge.dim { opacity: .2; }
 svg.graph .node.sel rect.body { stroke: var(--ink); stroke-width: 1.5; }
@@ -119,7 +119,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
   <div class="tiles">
     <div class="tile"><div class="label">Outputs</div><div class="value">{{.Summary.Outputs}}</div><div class="sub">of {{.Summary.Nodes}} nodes</div></div>
     <div class="tile"><div class="label">Up to date</div><div class="value" style="color:var(--current)">{{.Summary.Current}}</div><div class="sub">built from what the project holds</div></div>
-    <div class="tile"><div class="label">To build</div><div class="value" style="color:var(--stale)">{{.Summary.New}} new, {{.Summary.Stale}} stale</div><div class="sub">{{if .Summary.InFlight}}{{.Summary.InFlight}} jobs in flight{{else}}what orc build would do{{end}}</div></div>
+    <div class="tile"><div class="label">To build</div><div class="value" style="color:var(--stale)">{{.Summary.New}} new, {{.Summary.Stale}} stale</div><div class="sub">{{if .Summary.InReview}}{{.Summary.InReview}} in review{{if .Summary.InFlight}}, {{.Summary.InFlight}} jobs in flight{{end}}{{else if .Summary.InFlight}}{{.Summary.InFlight}} jobs in flight{{else}}what orc build would do{{end}}</div></div>
     <div class="tile"><div class="label">Retired</div><div class="value">{{.Summary.Retired}}</div><div class="sub">in the state, gone from the project</div></div>
     <div class="tile"><div class="label">Lint</div><div class="value" {{if .Summary.LintErrors}}style="color:var(--error)"{{end}}>{{.Summary.LintErrors}} errors</div><div class="sub">{{.Summary.LintWarnings}} warnings</div></div>
     <div class="tile"><div class="label">Tests</div><div class="value" {{if .Summary.TestsFailed}}style="color:var(--error)"{{end}}>{{.Summary.TestsPassed}} passed, {{.Summary.TestsFailed}} failed</div><div class="sub">{{.Summary.TestsPending}} not judged{{if .Summary.TestsSkipped}}, {{.Summary.TestsSkipped}} stand-ins skipped{{end}}</div></div>
@@ -165,7 +165,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-
   <div class="toolbar">
     <input id="filter" type="search" placeholder="Filter by ID, target, locale…">
     <select id="filter-kind"><option value="">Assets and deliverables</option><option value="asset">Assets</option><option value="deliverable">Deliverables</option></select>
-    <select id="filter-status"><option value="">Any status</option><option value="current">Current</option><option value="stale">Stale</option><option value="retired">Retired</option></select>
+    <select id="filter-status"><option value="">Any status</option><option value="current">Current</option><option value="stale">Stale</option><option value="in-review">In review</option><option value="retired">Retired</option></select>
   </div>
   {{if .Outputs}}
   <div class="gallery">

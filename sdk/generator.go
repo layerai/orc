@@ -44,6 +44,27 @@ type Request struct {
 	Params map[string]any    `json:"params,omitempty"`
 	Axes   map[string]string `json:"axes,omitempty"`
 	Inputs []Input           `json:"inputs,omitempty"`
+
+	// Review asks for a person to approve the asset, when the project asks
+	// for it and the plugin's describe sets generator.review. Generate as
+	// usual, then report the job Waiting, with a link where the person
+	// approves the files or makes others, until they do; then report it Done
+	// with the approved files.
+	Review *Review `json:"review,omitempty"`
+}
+
+// Review modes.
+const (
+	// ReviewApprove: a person approves the files the generator made, or
+	// files they made instead.
+	ReviewApprove = "approve"
+)
+
+// Review is what a request asks a person to do. With Outputs set, the asset
+// is already built: start a review of those files, and do not generate.
+type Review struct {
+	Mode    string `json:"mode"`
+	Outputs []File `json:"outputs,omitempty"`
 }
 
 // Input is one thing the asset is built from. Files arrive as store
@@ -135,7 +156,17 @@ type Submission struct {
 const (
 	StateRunning = "running"
 	StateDone    = "done"
+
+	// StateWaiting: the job waits for a person, at the link Input gives.
+	StateWaiting = "waiting"
 )
+
+// WaitingFor is what a waiting job waits for: a link where a person does it,
+// and a line saying what to do there. orc shows both and never reads the link.
+type WaitingFor struct {
+	URL     string `json:"url"`
+	Message string `json:"message,omitempty"`
+}
 
 // Status reports on a job. Return an error from Poll for a failed job.
 type Status struct {
@@ -146,6 +177,13 @@ type Status struct {
 	// PollAfterMS asks orc to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
 
+	// Input is what a waiting job waits for.
+	Input *WaitingFor `json:"input,omitempty"`
+
+	// ReviewedBy names whoever approved a reviewed job's outputs, as your
+	// service knows them. orc records it and never reads it.
+	ReviewedBy string `json:"reviewed_by,omitempty"`
+
 	// Resources are what the plugin made on its service for things in the
 	// request, which orc keeps and passes back (see Resource).
 	Resources []Resource `json:"resources,omitempty"`
@@ -154,6 +192,18 @@ type Status struct {
 // Running reports a job still in progress.
 func Running(progress float64, pollAfterMS int) *Status {
 	return &Status{State: StateRunning, Progress: progress, PollAfterMS: pollAfterMS}
+}
+
+// Waiting reports a job waiting for a person: url is where they act, and
+// message says what to do there. Keep reporting it until they do.
+func Waiting(url, message string, pollAfterMS int) *Status {
+	return &Status{State: StateWaiting, Input: &WaitingFor{URL: url, Message: message}, PollAfterMS: pollAfterMS}
+}
+
+// Approved reports a reviewed job done: the outputs the person approved, and
+// who they are on your service.
+func Approved(by string, outputs ...Output) *Status {
+	return &Status{State: StateDone, Outputs: outputs, ReviewedBy: by}
 }
 
 // Done reports a finished job and its outputs.

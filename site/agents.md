@@ -165,6 +165,9 @@ Say, briefly:
      `orc init` without `-y`, so the user approves the hosts and credentials the plugin asks for.
      Real builds can spend money: show `orc plan` and run `orc build` only when the user asks.
      `orc plan --out plan.json` then `orc build --plan plan.json` builds exactly the plan shown.
+     An asset can ask a person to approve it first (`review: approve`): the build then ends with
+     exit code 3 and a link to the review. Give the user the link, and build again once they
+     approve.
   3. **Ship it.** `orc publish` exports every deliverable that is built, lint-clean and passing
      its tests to `dist/`, for upload by hand, until a publisher plugin is routed.
 

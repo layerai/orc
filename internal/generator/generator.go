@@ -30,6 +30,26 @@ type Request struct {
 	Params map[string]any    `json:"params,omitempty"`
 	Axes   map[string]string `json:"axes,omitempty"`
 	Inputs []Input           `json:"inputs,omitempty"`
+
+	// Review asks for a person to approve the asset, when the project asks
+	// for it. A generator that gets one reports its job waiting, with a link
+	// for the person, until they approve.
+	Review *Review `json:"review,omitempty"`
+}
+
+// Review modes.
+const (
+	// ReviewApprove: a person approves the files the generator made, or
+	// files they made instead.
+	ReviewApprove = "approve"
+)
+
+// Review is what a request asks a person to do. With Outputs set, the asset
+// is already built: the generator starts a review of those files and must
+// not generate.
+type Review struct {
+	Mode    string `json:"mode"`
+	Outputs []File `json:"outputs,omitempty"`
 }
 
 // Input is one thing the asset is built from. Files are passed as store
@@ -100,7 +120,17 @@ type Submission struct {
 const (
 	StateRunning = "running"
 	StateDone    = "done"
+
+	// StateWaiting: the job waits for a person, at the link Input gives.
+	StateWaiting = "waiting"
 )
+
+// Waiting is what a waiting job waits for: a link where a person does it, and
+// a line saying what to do there. orc shows both and never reads the link.
+type Waiting struct {
+	URL     string `json:"url"`
+	Message string `json:"message,omitempty"`
+}
 
 // Status is what Poll returns. A failed job is an error from Poll, not a state.
 type Status struct {
@@ -110,6 +140,13 @@ type Status struct {
 
 	// PollAfterMS asks the engine to wait this long before polling again.
 	PollAfterMS int `json:"poll_after_ms,omitempty"`
+
+	// Input is what a waiting job waits for.
+	Input *Waiting `json:"input,omitempty"`
+
+	// ReviewedBy names whoever approved a reviewed job's outputs, as the
+	// generator's service knows them. orc records it and never reads it.
+	ReviewedBy string `json:"reviewed_by,omitempty"`
 
 	// Resources are what the plugin made on its service for things in its
 	// request, for orc to keep and pass back.
