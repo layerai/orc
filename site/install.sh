@@ -61,16 +61,18 @@ main() {
   if [ -z "$version" ]; then
     # The latest release's page redirects to its tag: .../releases/tag/v0.8.0.
     # The repository also releases its SDK, tagged sdk/v...; if that is the
-    # latest, take the newest orc tag from the list of releases instead.
+    # latest, take the newest orc tag from the releases feed instead. The feed
+    # is a page, not GitHub's API, so it has no limit of 60 calls an hour per
+    # address, which machines behind one address share.
     latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") ||
       fail "could not find the latest release of $repo"
     tag="${latest#*/releases/tag/}"
     case "$tag" in
       v[0-9]*) version="$tag" ;;
       *)
-        version=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" |
-          sed -n 's/.*"tag_name": *"\(v[0-9][^"]*\)".*/\1/p' | head -n 1) ||
+        feed=$(curl -fsSL "https://github.com/$repo/releases.atom") ||
           fail "could not list the releases of $repo"
+        version=$(printf '%s\n' "$feed" | sed -n 's|.*/releases/tag/\(v[0-9][^"]*\)".*|\1|p' | head -n 1)
         [ -n "$version" ] || fail "found no orc release in $repo"
         ;;
     esac
