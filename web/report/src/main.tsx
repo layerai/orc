@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { App } from "./app";
+import { watch } from "./live";
 import type { Payload } from "./model";
 import "./app.css";
 
@@ -19,7 +20,10 @@ async function load(): Promise<Payload> {
 
 const root = document.getElementById("app")!;
 load().then(
-  (payload) => render(<App payload={payload} />, root),
+  (payload) => {
+    render(<App payload={payload} />, root);
+    watch(payload.live);
+  },
   (err: unknown) => {
     root.textContent = `The report could not be shown: ${err instanceof Error ? err.message : String(err)}`;
   },

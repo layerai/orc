@@ -23,6 +23,16 @@ type HTML struct {
 	// the machine that wrote the report. Zero means DefaultMaxInline; a
 	// negative value embeds nothing.
 	MaxInline int64
+
+	// Link, when set, returns the URL the page shows a file from, and the
+	// page embeds no media: the directory and served forms.
+	Link func(f *File) string
+
+	// Poll, when set, is a URL the page reads every few seconds, and
+	// Version what it returns now; the page reloads when it changes. Only
+	// the served form polls, and only it may connect anywhere.
+	Poll    string
+	Version string
 }
 
 // The app is built from web/report into app/, which is committed, so every
@@ -37,7 +47,11 @@ var (
 // contentPolicy lets the page run only what it holds, and show only media
 // it holds or that is on the reader's disk. Links still open on click.
 const contentPolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-	"img-src data: file: blob:; media-src data: file: blob:; base-uri 'none'; form-action 'none'"
+	"img-src 'self' data: file: blob:; media-src 'self' data: file: blob:; base-uri 'none'; form-action 'none'"
+
+// livePolicy adds what a served page needs: asking its own server whether
+// the report changed.
+const livePolicy = "; connect-src 'self'"
 
 // themeScript sets the page's theme before it paints, the way the app's
 // theme switch does: the URL's ?theme=, else the reader's pick, else the
@@ -72,6 +86,13 @@ var shellTemplate = template.Must(template.New("shell").Parse(`<!DOCTYPE html>
 type payload struct {
 	Report   *Report            `json:"report"`
 	Previews map[string]preview `json:"previews"`
+	Live     *live              `json:"live,omitempty"`
+}
+
+// live tells a served page where to ask whether the report changed.
+type live struct {
+	Poll    string `json:"poll"`
+	Version string `json:"version"`
 }
 
 // preview is what the app needs to show an output.
@@ -98,7 +119,16 @@ func (h HTML) Write(w io.Writer, r *Report) error {
 
 	p := payload{Report: r, Previews: map[string]preview{}}
 	for ref, f := range r.Files {
-		p.Previews[ref] = previewOf(f, limit)
+		if h.Link != nil {
+			p.Previews[ref] = linkedPreview(f, h.Link(f))
+		} else {
+			p.Previews[ref] = previewOf(f, limit)
+		}
+	}
+	policy := contentPolicy
+	if h.Poll != "" {
+		p.Live = &live{Poll: h.Poll, Version: h.Version}
+		policy += livePolicy
 	}
 
 	// encoding/json escapes <, > and &, so the JSON cannot end its script
@@ -109,7 +139,7 @@ func (h HTML) Write(w io.Writer, r *Report) error {
 	}
 
 	return shellTemplate.Execute(w, map[string]any{
-		"Policy":  contentPolicy,
+		"Policy":  policy,
 		"Version": r.OrcVersion,
 		"Title":   r.Project.Name,
 		"Theme":   template.JS(themeScript), //nolint:gosec // A constant.
@@ -164,6 +194,21 @@ func previewOf(f *File, limit int64) preview {
 
 func dataURL(mediaType string, data []byte) string {
 	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// linkedPreview shows a file from its URL; a text file still shows its
+// text in the page.
+func linkedPreview(f *File, src string) preview {
+	p := previewOf(f, -1)
+	if f.Missing {
+		return p
+	}
+	if f.Kind != "" {
+		p.Src = src
+	}
+	p.Path = src
+
+	return p
 }
 
 func isText(mediaType string, data []byte) bool {

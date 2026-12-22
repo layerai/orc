@@ -290,7 +290,13 @@ func page(t *testing.T, h report.HTML, r *report.Report) (string, map[string]any
 	if err := h.Write(&buf, r); err != nil {
 		t.Fatal(err)
 	}
-	page := buf.String()
+
+	return pageOf(t, buf.String())
+}
+
+// pageOf returns a page and the payload its app reads.
+func pageOf(t *testing.T, page string) (string, map[string]any) {
+	t.Helper()
 
 	const open = `<script type="application/json" id="orc-report">`
 	_, rest, ok := strings.Cut(page, open)

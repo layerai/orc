@@ -239,6 +239,9 @@ export interface Preview {
 export interface Payload {
   report: Report;
   previews?: Record<string, Preview>;
+  // live is set on a page orc report --serve serves: where to ask whether
+  // the project changed, and what it answers now.
+  live?: { poll: string; version: string };
 }
 
 // groupOf returns the declaration a node is an instance of. Reports
