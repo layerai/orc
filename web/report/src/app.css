@@ -93,7 +93,7 @@ td.id { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 8px 0; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-.graph-wrap { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; height: 74vh; touch-action: none; }
+.graph-wrap { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; touch-action: none; }
 svg.graph { display: block; cursor: grab; user-select: none; }
 svg.graph:active { cursor: grabbing; }
 .zoom { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }

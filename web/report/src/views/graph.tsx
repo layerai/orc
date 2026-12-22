@@ -210,8 +210,12 @@ function Canvas(props: { layout: Layout; onBackground: () => void; children: pre
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  // The canvas is as tall as the drawing, up to most of the window, so a
+  // small graph does not sit in a tall empty box.
+  const height = `min(74vh, ${Math.max(240, layout.height + 48)}px)`;
+
   return (
-    <div class="graph-wrap" ref={wrap}>
+    <div class="graph-wrap" ref={wrap} style={{ height }}>
       <svg
         class="graph"
         width="100%"
