@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/layerai/orc/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* plugins can report a URL with each resource ([#94](https://github.com/layerai/orc/issues/94)) ([a1488e5](https://github.com/layerai/orc/commit/a1488e5373c9e97cadb60992fbaaa95f50f72e40))
+* **report:** a library with fuzzy search, facets, a matrix and a lightbox ([#91](https://github.com/layerai/orc/issues/91)) ([b94a41f](https://github.com/layerai/orc/commit/b94a41f4ba185da8c936aebf4cbea2ea46d53d2a))
+* **report:** a report as a directory, or served live on this machine ([#96](https://github.com/layerai/orc/issues/96)) ([896a1fc](https://github.com/layerai/orc/commit/896a1fc4f786d95ad73fad90392c9fb5d89f35eb))
+* **report:** links to what plugins made on their services ([#95](https://github.com/layerai/orc/issues/95)) ([b557537](https://github.com/layerai/orc/commit/b55753770a61f5eea78e26326b8077e8e3be320e))
+* **report:** the graph by declaration, with the plan, an axis slice, pan and zoom ([#93](https://github.com/layerai/orc/issues/93)) ([aa51d77](https://github.com/layerai/orc/commit/aa51d77521cf7339c055dfd286b3bb7adaa55aa2))
+* **report:** the plan, with every rebuild under the change it comes from ([#92](https://github.com/layerai/orc/issues/92)) ([26d064a](https://github.com/layerai/orc/commit/26d064a01181cc2ae63ff19cc40d84478665b06f))
+* reviews, a person approving an asset before anything is built from it ([#88](https://github.com/layerai/orc/issues/88)) ([25ae906](https://github.com/layerai/orc/commit/25ae906ce2a341722c732bcb3ee9cd6b5ef1fce6))
+* save a plan to build later, and report build progress as JSON lines ([#82](https://github.com/layerai/orc/issues/82)) ([aee9a3d](https://github.com/layerai/orc/commit/aee9a3d83b7dfc78b4f88b5b211550be6c4d3da6))
+* **site:** a report viewer that opens report.json in the browser ([#97](https://github.com/layerai/orc/issues/97)) ([31a8f21](https://github.com/layerai/orc/commit/31a8f210a5acae1dfaab00d65c2352fb7c6abff7))
+* the HTML report is an app, with views and light and dark modes ([#90](https://github.com/layerai/orc/issues/90)) ([507b7af](https://github.com/layerai/orc/commit/507b7af8baac471398dbed9e36935de07510f568))
+
+
+### Bug Fixes
+
+* cancel a review the asset dropped, even when nothing else changes ([#103](https://github.com/layerai/orc/issues/103)) ([a5f0323](https://github.com/layerai/orc/commit/a5f0323e0b0380171f4884578bd5046b8f1d42f8))
+* finish a saved plan after a partial build, and rebuild what used an input made again ([#85](https://github.com/layerai/orc/issues/85)) ([29307eb](https://github.com/layerai/orc/commit/29307ebe988297575b5a20c7abf41e981c7e1c5a))
+* **install:** find the latest orc release without GitHub's API ([#100](https://github.com/layerai/orc/issues/100)) ([2a71490](https://github.com/layerai/orc/commit/2a7149066fcff47facad1f847a01a22efac455b5))
+
 ## [0.13.0](https://github.com/layerai/orc/compare/v0.12.0...v0.13.0) (2026-12-20)
 
 
