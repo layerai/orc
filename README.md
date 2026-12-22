@@ -561,8 +561,8 @@ them instead and answers `orc report`'s questions ([design](docs/design/metrics.
 
 ## Reports
 
-`orc report` writes where a project stands, without building, judging or publishing anything: the
-node graph and what is current, new or stale in it, what the state records for every node, what
+`orc report` writes where a project stands, without building, judging or publishing anything: what
+`orc build` would do and why, the node graph and what is current, new or stale in it, what the state records for every node, what
 the last build did, lint findings, test verdicts, what `orc publish` would do with each
 deliverable and the name it publishes under, the metrics of the last 7 days by deliverable version
 (`--since 2026-12-01` or `--since 30d` for another period), and the feeds and plugins `orc.lock`
@@ -570,6 +570,7 @@ pins.
 
 ```sh
 orc report -o report.html          # one self-contained page
+orc report --plan plan.json -o report.html   # and whether a saved plan still holds
 orc report --format csv > nodes.csv
 orc report --format json
 ```
@@ -577,13 +578,16 @@ orc report --format json
 The format follows the output file's extension, or `--format`; without `-o` the report goes to
 standard output. The HTML page needs nothing but a browser and works offline: its app, styles and
 data are inside it, and so are previews of the outputs and of the files inputs read, such as an
-entity's reference images. It has an overview, the graph, the state, a details panel for any node,
-and a library: everything on shelves by kind, with fuzzy search and `key:value` filters
+entity's reference images. It has an overview; the plan, with every rebuild under the change it
+comes from (one edited tagline, and the voice-over and videos that read it), then what `orc test`
+and `orc publish` would do; the graph; the state; a details panel for any node; and a library: everything on shelves by kind, with fuzzy search and `key:value` filters
 (`status:stale locale:de`), facets, a matrix of one declaration's instances (locales down, the
 other axes across) and a lightbox. `/` searches from any view. It follows the system's light or
 dark mode unless you pick one. An image over 64 KiB is embedded as a 480 px thumbnail and shown
 whole from disk; an output larger than `--max-inline` (16 MiB by default) is shown from the local
-store by its `file://` URL instead, which works on the machine that wrote the report. The CSV has one row per node; the JSON has the
+store by its `file://` URL instead, which works on the machine that wrote the report. With
+`--plan`, a plan `orc plan --out` saved, the plan view says whether `orc build --plan` would still
+build exactly it, and what changed since if not. The CSV has one row per node; the JSON has the
 whole model, without the outputs' content. A program that reads where a project stands should read a
 [snapshot](docs/snapshot.md) instead: its format is versioned, and the report's JSON is not.
 

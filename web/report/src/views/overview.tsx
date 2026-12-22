@@ -1,11 +1,21 @@
 import { useData } from "../context";
 import { External } from "../external";
 import { day, duration, metric, publishing } from "../format";
+import { headline } from "../plan";
 import { Badge, Empty, NodeLink, PublishBadge, Section } from "../ui";
 
 export function Overview() {
+  const { report } = useData();
   return (
     <>
+      {report.plan && (
+        <p class="headline">
+          {headline(report.plan)}{" "}
+          <a class="link" href="#/plan">
+            See the plan
+          </a>
+        </p>
+      )}
       <Tiles />
       <LastBuild />
       <Lint />

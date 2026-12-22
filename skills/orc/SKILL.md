@@ -211,7 +211,9 @@ upload by hand. A publisher plugin ships to a live channel: run `orc publish` on
 asks, and show its plan first.
 
 To show the user where the project stands, run `orc report <dir> -o <dir>/report.html` and give
-them the file. It is one self-contained page: the graph with what is current or stale, the last
-build, lint, tests, what `orc publish` would do, and previews of the built outputs. It only reads,
-so run it whenever it helps. `--format csv` gives a row per node, and `--format json` the whole
-model.
+them the file. It is one self-contained page: what `orc build` would do and which change causes
+each rebuild, the graph with what is current or stale, a searchable library of every input and
+output, the last build, lint, tests, what `orc publish` would do, and previews. It only reads, so
+run it whenever it helps. To show the user a plan you saved with `orc plan --out plan.json`, add
+`--plan plan.json`: the page says whether `orc build --plan` would still build exactly it.
+`--format csv` gives a row per node, and `--format json` the whole model.

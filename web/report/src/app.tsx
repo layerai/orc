@@ -9,10 +9,12 @@ import { applyTheme, saveTheme, storedTheme, themeFromURL, watchSystem, type The
 import { Graph } from "./views/graph";
 import { Library } from "./views/library";
 import { Overview } from "./views/overview";
+import { PlanView } from "./views/plan";
 import { State } from "./views/state";
 
 const TITLES: Record<View, string> = {
   overview: "Overview",
+  plan: "Plan",
   graph: "Graph",
   library: "Library",
   state: "State",
@@ -113,6 +115,7 @@ export function App({ payload }: { payload: Payload }) {
       </nav>
       <main>
         {route.view === "overview" && <Overview />}
+        {route.view === "plan" && <PlanView />}
         {route.view === "graph" && <Graph />}
         {route.view === "library" && <Library />}
         {route.view === "state" && <State />}

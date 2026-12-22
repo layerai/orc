@@ -38,6 +38,33 @@ describe("the app", () => {
     expect(root.querySelector("section#summary")?.textContent).toContain(`${report.summary.stale} stale`);
   });
 
+  it("traces the plan to what changed", async () => {
+    await show("#/plan");
+    expect(root.querySelector(".headline")?.textContent).toBe("7 outputs are out of date because 1 input changed.");
+    const cause = root.querySelector(".cause")!;
+    expect(cause.querySelector(".head a")?.textContent).toBe("copy.tagline[de]");
+    expect(cause.querySelector(".says")?.textContent).toBe("Das Frostfest beginnt");
+    // What reads the tagline comes first; what comes only through the
+    // voice-over is under it.
+    const top = [...cause.querySelectorAll(":scope > ul.tree > li > .change a")].map((a) => a.textContent);
+    expect(top[0]).toBe("asset.vo[de]");
+    expect(cause.querySelectorAll(".change")).toHaveLength(7);
+    const nested = report.plan!.changes.filter((c) => c.action === "rebuild" && !c.because?.includes("copy.tagline[de]"));
+    expect(cause.querySelectorAll("ul.tree ul .change")).toHaveLength(nested.length);
+  });
+
+  it("says on the overview what a build would do", async () => {
+    await show("#/overview");
+    expect(root.querySelector(".headline")?.textContent).toContain("7 outputs are out of date");
+  });
+
+  it("says whether a saved plan still holds", async () => {
+    const saved = { ...report, saved_plan: { created_at: "2026-12-20T00:00:00Z", changes: 8, matches: false, differs: ["asset.vo[de] changed since the plan"] } };
+    location.hash = "#/plan";
+    await act(() => render(<App payload={{ report: saved }} />, root));
+    expect(root.querySelector(".banner.bad")?.textContent).toContain("asset.vo[de] changed since the plan");
+  });
+
   it("draws the graph", async () => {
     await show("#/graph");
     expect(root.querySelectorAll("svg.graph g.node")).toHaveLength(report.nodes.filter((n) => n.status !== "retired").length);

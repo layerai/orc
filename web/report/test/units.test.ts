@@ -4,6 +4,7 @@ import { layoutGraph, BOX_WIDTH } from "../src/layout";
 import { Lineage } from "../src/lineage";
 import type { Report } from "../src/model";
 import { formatRoute, parseRoute } from "../src/route";
+import { causesOf, headline } from "../src/plan";
 import { counts, fuzzy, Index, parseQuery } from "../src/search";
 import { themeFromURL } from "../src/theme";
 import fixture from "./frostfall.json";
@@ -121,5 +122,26 @@ describe("search", () => {
     expect(c.get("locale")?.get("en")).toBeUndefined();
     // A facet's own picks do not narrow its counts.
     expect(c.get("status")?.get("current")).toBe(report.summary.current);
+  });
+});
+
+describe("plan", () => {
+  it("groups rebuilds by root cause, each under what it comes through", () => {
+    const plan = {
+      summary: { create: 1, rebuild: 3, retire: 0, resume: 0, import: 0, unchanged: 0 },
+      changes: [
+        { id: "copy.a", kind: "copy", action: "changed" as const, causes: ["copy.a"] },
+        { id: "asset.x", kind: "asset", action: "rebuild" as const, because: ["copy.a"], causes: ["copy.a"] },
+        { id: "deliverable.y", kind: "deliverable", action: "rebuild" as const, because: ["asset.x"], causes: ["copy.a"] },
+        { id: "asset.z", kind: "asset", action: "rebuild" as const, causes: ["asset.z"] },
+        { id: "asset.new", kind: "asset", action: "create" as const, causes: ["asset.new"] },
+      ],
+    };
+    const causes = causesOf(plan);
+    expect(causes).toHaveLength(1);
+    expect(causes[0]!.id).toBe("copy.a");
+    expect(causes[0]!.tree.map((b) => b.change.id)).toEqual(["asset.x"]);
+    expect(causes[0]!.tree[0]!.children.map((b) => b.change.id)).toEqual(["deliverable.y"]);
+    expect(headline(plan)).toBe("3 outputs are out of date because 1 input changed and 1 declaration changed, 1 output is new.");
   });
 });
