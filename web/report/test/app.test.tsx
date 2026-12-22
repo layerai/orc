@@ -65,9 +65,38 @@ describe("the app", () => {
     expect(root.querySelector(".banner.bad")?.textContent).toContain("asset.vo[de] changed since the plan");
   });
 
-  it("draws the graph", async () => {
+  it("draws the graph by declaration, or by instance", async () => {
+    const live = report.nodes.filter((n) => n.status !== "retired");
     await show("#/graph");
-    expect(root.querySelectorAll("svg.graph g.node")).toHaveLength(report.nodes.filter((n) => n.status !== "retired").length);
+    const groups = new Set(live.map((n) => n.group));
+    expect(root.querySelectorAll("svg.graph g.node")).toHaveLength(groups.size);
+    // ua_video's 18 instances are one box, with a bar of where they stand.
+    const video = [...root.querySelectorAll("svg.graph g.node")].find((g) => g.querySelector("title")?.textContent?.startsWith("deliverable.ua_video "))!;
+    expect(video.querySelector("text")?.textContent).toContain("×18");
+    expect(video.querySelectorAll(".bar rect")).toHaveLength(2);
+
+    await act(() => {
+      video.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(root.querySelector("#panel.open .title")?.textContent).toBe("deliverable.ua_video");
+    expect(root.querySelectorAll("#panel.open tbody tr")).toHaveLength(18);
+
+    render(null, root);
+    await show("#/graph?by=instance");
+    expect(root.querySelectorAll("svg.graph g.node")).toHaveLength(live.length);
+  });
+
+  it("dims what the plan leaves alone, and slices the graph by an axis", async () => {
+    await show("#/graph?by=instance&plan=1");
+    const lit = [...root.querySelectorAll("svg.graph g.node:not(.dim)")].map((g) => g.querySelector("title")!.textContent!.split(" ")[0]);
+    expect(lit.sort()).toEqual(report.plan!.changes.map((c) => c.id).sort());
+
+    render(null, root);
+    await show("#/graph?by=instance&locale=en");
+    const shown = [...root.querySelectorAll("svg.graph g.node title")].map((t) => t.textContent!);
+    expect(shown.some((t) => t.includes("[de]") || t.includes(",de,"))).toBe(false);
+    expect(shown.some((t) => t.startsWith("entity.yeti"))).toBe(true);
   });
 
   it("shelves the library, and filters it by search and facets", async () => {

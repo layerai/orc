@@ -1,4 +1,4 @@
-import type { Node, Status } from "./model";
+import type { Status } from "./model";
 import { truncate } from "./format";
 
 // Graph layout sizes, in SVG user units.
@@ -14,6 +14,16 @@ const LABEL_CHARS = 44;
 // SWEEPS is how many times rows are reordered to bring each node near its
 // neighbors.
 const SWEEPS = 6;
+
+// Item is what the layout places: a node, or a declaration standing for
+// its instances.
+export interface Item {
+  id: string;
+  kind: string;
+  status: Status;
+  deps?: string[];
+  label?: string;
+}
 
 export interface Box {
   id: string;
@@ -41,8 +51,8 @@ export interface Layout {
 // inputs on the left and deliverables on the right, each column ordered to
 // keep edges short. Nodes come in dependency order; retired ones are left
 // out.
-export function layoutGraph(nodes: Node[]): Layout {
-  const byID = new Map<string, Node>();
+export function layoutGraph(nodes: Item[]): Layout {
+  const byID = new Map<string, Item>();
   for (const n of nodes) if (n.status !== "retired") byID.set(n.id, n);
 
   // A node's column is the length of the longest path to it from an input.
@@ -113,7 +123,7 @@ export function layoutGraph(nodes: Node[]): Layout {
       const y = MARGIN + offset + i * (BOX_HEIGHT + ROW_GAP);
       xy.set(id, [x, y]);
       const n = byID.get(id)!;
-      layout.boxes.push({ id, label: truncate(id, LABEL_CHARS), kind: n.kind, status: n.status, x, y });
+      layout.boxes.push({ id, label: truncate(n.label ?? id, LABEL_CHARS), kind: n.kind, status: n.status, x, y });
     });
   });
 

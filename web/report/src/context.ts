@@ -1,6 +1,7 @@
 import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type { Node, Preview, Report } from "./model";
+import { groupsOf } from "./decl";
 import { Lineage } from "./lineage";
 import type { Route } from "./route";
 import { Index } from "./search";
@@ -9,6 +10,8 @@ export interface Data {
   report: Report;
   previews: Record<string, Preview>;
   byID: Map<string, Node>;
+  // groups are the declarations, kind.name, with their instances.
+  groups: Map<string, Node[]>;
   lineage: Lineage;
   index: Index;
   route: Route;
@@ -25,6 +28,7 @@ export function makeData(report: Report, previews: Record<string, Preview>) {
     report,
     previews,
     byID: new Map(report.nodes.map((n) => [n.id, n])),
+    groups: groupsOf(report.nodes),
     lineage: new Lineage(report.nodes),
     index: new Index(report.nodes),
   };

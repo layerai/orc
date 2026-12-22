@@ -93,8 +93,18 @@ td.id { font-family: var(--mono); font-size: 12px; word-break: break-all; }
 
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 8px 0; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
-.graph-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 78vh; }
-svg.graph { display: block; }
+.graph-wrap { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; height: 74vh; touch-action: none; }
+svg.graph { display: block; cursor: grab; user-select: none; }
+svg.graph:active { cursor: grabbing; }
+.zoom { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }
+.zoom button { font: inherit; font-size: 13px; min-width: 30px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.minimap { position: absolute; bottom: 10px; right: 10px; background: var(--soft); border: 1px solid var(--line); border-radius: 4px; }
+.minimap rect.mark { fill: var(--input); }
+.minimap rect.s-current { fill: var(--current); }
+.minimap rect.s-stale, .minimap rect.s-changed { fill: var(--stale); }
+.minimap rect.s-new { fill: var(--new); }
+.minimap rect.viewport { fill: none; stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 svg.graph .edge { fill: none; stroke: var(--line); stroke-width: 1.2; }
 svg.graph .edge.hot { stroke: var(--ink); stroke-width: 1.6; }
 svg.graph .node { cursor: pointer; }
@@ -105,14 +115,15 @@ svg.graph .node rect.mark.s-current { fill: var(--current); }
 svg.graph .node rect.mark.s-new { fill: var(--new); }
 svg.graph .node rect.mark.s-stale, svg.graph .node rect.mark.s-changed { fill: var(--stale); }
 svg.graph .node rect.mark.s-in-flight, svg.graph .node rect.mark.s-in-review { fill: var(--inflight); }
+svg.graph .node .bar rect.mark { opacity: 0.9; }
 svg.graph .node text { font: 11px var(--mono); fill: var(--ink); }
 svg.graph .node.dim { opacity: 0.25; }
 svg.graph .edge.dim { opacity: 0.2; }
 svg.graph .node.sel rect.body { stroke: var(--ink); stroke-width: 1.5; }
 
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-.toolbar input, .toolbar select { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
-.toolbar input { min-width: min(380px, 100%); }
+.toolbar input:not([type="checkbox"]), .toolbar select { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+.toolbar input[type="search"] { min-width: min(380px, 100%); }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .out { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
 .out:hover { border-color: var(--muted); }
