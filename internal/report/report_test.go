@@ -16,6 +16,7 @@ import (
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/report"
+	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testutil"
 )
@@ -217,6 +218,34 @@ text:
 	}
 	if sp := r.SavedPlan; sp == nil || sp.Matches || !slices.ContainsFunc(sp.Differs, func(d string) bool { return strings.Contains(d, "[de]") }) {
 		t.Errorf("saved plan = %+v, want it to say the German outputs differ", sp)
+	}
+}
+
+func TestGatherLinksWhatPluginsMade(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+
+	w := open(t, root)
+	ref := w.State.Nodes["asset.key_art"].Outputs[0]
+	w.State.Resources = map[string]map[string]resource.Resource{
+		"asset.key_art": {"svc": {ID: "run_1", URL: "https://svc.example/runs/1"}},
+		ref:             {"svc": {ID: "file_1", URL: "javascript:alert(1)"}},
+	}
+
+	r, err := report.Gather(context.Background(), w, report.Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range r.Nodes {
+		if n.ID == "asset.key_art" {
+			if got := n.Resources["svc"]; got.ID != "run_1" || got.URL != "https://svc.example/runs/1" {
+				t.Errorf("asset.key_art's resource = %+v, want the run with its URL", got)
+			}
+		}
+	}
+	// A URL that is not https never reaches the page; the ID still does.
+	if got := r.Files[ref].Resources["svc"]; got.ID != "file_1" || got.URL != "" {
+		t.Errorf("the file's resource = %+v, want its ID without the javascript: URL", got)
 	}
 }
 

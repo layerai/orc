@@ -85,6 +85,7 @@ export interface Node {
   built_by?: string;
   outputs?: string[];
   job?: string;
+  resources?: Record<string, Resource>;
   review_url?: string;
   lint_errors?: string[];
   publication?: Release;
@@ -132,8 +133,16 @@ export interface File {
   // input marks a project file an input node reads; ref is its path.
   input?: boolean;
   path?: string;
+  resources?: Record<string, Resource>;
   missing?: boolean;
   error?: string;
+}
+
+// Resource is what a plugin made on its service: its ID there, and where a
+// person opens it, when the plugin said.
+export interface Resource {
+  id: string;
+  url?: string;
 }
 
 export interface Build {

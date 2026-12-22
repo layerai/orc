@@ -134,7 +134,7 @@ func (generator) Import(req sdk.ImportRequest) (*sdk.Submission, error) {
 
 	return &sdk.Submission{
 		Outputs:   []sdk.Output{{Ref: stored.Ref, MediaType: stored.MediaType}},
-		Resources: []sdk.Resource{{Of: req.Node, ID: req.ID}},
+		Resources: []sdk.Resource{{Of: req.Node, ID: req.ID, URL: "https://service.example/imports/" + req.ID}},
 	}, nil
 }
 
@@ -163,7 +163,7 @@ func resources(req sdk.Request) []sdk.Resource {
 		}
 		id := fmt.Sprintf("res-%s-%d", in.Node, time.Now().UnixNano())
 		sdk.Log("info", fmt.Sprintf("made resource %s for %s", id, in.Node))
-		made = append(made, sdk.Resource{Of: in.Node, Key: key.String(), ID: id})
+		made = append(made, sdk.Resource{Of: in.Node, Key: key.String(), ID: id, URL: "https://service.example/resources/" + id})
 	}
 
 	return made

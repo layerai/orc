@@ -581,7 +581,8 @@ data are inside it, and so are previews of the outputs and of the files inputs r
 entity's reference images. It has an overview; the plan, with every rebuild under the change it
 comes from (one edited tagline, and the voice-over and videos that read it), then what `orc test`
 and `orc publish` would do; the graph, by declaration or by instance, with what the plan touches
-and one slice of the axes (`locale=de`); the state; a details panel for any node; and a library: everything on shelves by kind, with fuzzy search and `key:value` filters
+and one slice of the axes (`locale=de`); the state; a details panel for any node, with links to what plugins made of it on their services (a
+plugin reports an https `url` with a resource); and a library: everything on shelves by kind, with fuzzy search and `key:value` filters
 (`status:stale locale:de`), facets, a matrix of one declaration's instances (locales down, the
 other axes across) and a lightbox. `/` searches from any view. It follows the system's light or
 dark mode unless you pick one. An image over 64 KiB is embedded as a 480 px thumbnail and shown

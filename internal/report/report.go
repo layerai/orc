@@ -29,6 +29,7 @@ import (
 	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/publish"
+	"github.com/layerai/orc/internal/resource"
 	"github.com/layerai/orc/internal/state"
 	"github.com/layerai/orc/internal/storage"
 	"github.com/layerai/orc/internal/testrun"
@@ -185,6 +186,10 @@ type Node struct {
 	Outputs []string `json:"outputs,omitempty"`
 	Job     string   `json:"job,omitempty"`
 
+	// Resources are what plugins made of the node on their services, by
+	// plugin, with where a person opens each when the plugin said.
+	Resources map[string]Resource `json:"resources,omitempty"`
+
 	// ReviewURL is where a person approves an output in review.
 	ReviewURL string `json:"review_url,omitempty"`
 
@@ -221,6 +226,10 @@ type File struct {
 	// or in the project.
 	Path string `json:"path,omitempty"`
 
+	// Resources are what plugins made of the file, by plugin: the file on
+	// a remote storage, for one.
+	Resources map[string]Resource `json:"resources,omitempty"`
+
 	// Missing means the storage could not return the file; Error says why.
 	Missing bool   `json:"missing,omitempty"`
 	Error   string `json:"error,omitempty"`
@@ -231,6 +240,13 @@ type File struct {
 // Data returns the file's content, or nil when it is missing.
 func (f *File) Data() []byte {
 	return f.data
+}
+
+// Resource is something a plugin made on its service: its ID there, and
+// the https URL a person opens it at, when the plugin reported one.
+type Resource struct {
+	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
 }
 
 // Diag is a lint finding.
@@ -391,6 +407,7 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 	if err := r.files(ctx, p, w.Storage); err != nil {
 		return nil, err
 	}
+	r.resources(st)
 
 	lintReport, err := lint.Run(ctx, p, g, st, w.Storage)
 	if err != nil {
@@ -707,6 +724,30 @@ func (r *Report) inputs(ctx context.Context, p *project.Project) error {
 	}
 
 	return nil
+}
+
+// resources adds what plugins made of each node and file, as the state
+// keeps it.
+func (r *Report) resources(st *state.State) {
+	of := func(thing string) map[string]Resource {
+		var out map[string]Resource
+		for plugin, res := range st.Resources[thing] {
+			if out == nil {
+				out = map[string]Resource{}
+			}
+			out[plugin] = Resource{ID: res.ID, URL: resource.SafeURL(res.URL)}
+		}
+		return out
+	}
+
+	for _, n := range r.Nodes {
+		n.Resources = of(n.ID)
+	}
+	for ref, f := range r.Files {
+		if !f.Input {
+			f.Resources = of(ref)
+		}
+	}
 }
 
 func (r *Report) lint(report *lint.Report) {

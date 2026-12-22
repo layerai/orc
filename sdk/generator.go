@@ -116,11 +116,14 @@ type File struct {
 //
 // Of names the thing in a report; it is empty in a request. Key is your own
 // version of the thing, which orc keeps and never reads: compare it to decide
-// whether the resource still fits.
+// whether the resource still fits. URL, optional, is where a person opens the
+// resource on your service, such as the file or the generation run in your
+// app; orc shows it in reports and snapshots, and drops one that is not https.
 type Resource struct {
 	Of  string `json:"of,omitempty"`
 	Key string `json:"key,omitempty"`
 	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
 }
 
 // File returns the description of a reference in this input.

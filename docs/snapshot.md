@@ -81,7 +81,7 @@ should refuse the document and say which `orc` it needs.
       "publisher": "ads",
       "text_fields": {"headline": "Das Fest beginnt"},
       "built": {"hash": "sha256:…", "at": "2026-12-15T09:00:00Z", "plugin": "gen",
-                "outputs": [{"ref": "sha256:…", "resources": {"files": {"id": "file-9"}}}]},
+                "outputs": [{"ref": "sha256:…", "resources": {"files": {"id": "file-9", "url": "https://…"}}}]},
       "publication": {"publisher": "ads", "name": "Frostfall Feed DE v2", "version": 2,
                       "external_id": "ad-123", "url": "https://…", "published_at": "2026-12-15T10:00:00Z", "hash": "sha256:…"},
       "versions": [{"version": 1, "name": "Frostfall Feed DE v1", "hash": "sha256:…"},
@@ -120,7 +120,7 @@ Each node:
 | `built` | The last build the state records: the hash it was built at, when, by which plugin, its output files and any job in flight, with `waiting` (`since`, `url`, `message`) when the job waits for a person, and `review` (`approved_at`, `by`) once they approved the outputs. It may be out of date; `status` says. |
 | `publication` | Where a deliverable is published now: its creative name and version, and the publisher's ID and URL for it. `pending` means a publication is waiting for an answer. |
 | `versions` | Every creative name issued to a deliverable, one per version, oldest first. |
-| `resources` | What plugins made of the node, by plugin name: the ID on their service, and the key they made it under. An output's `resources` are what plugins made of that file. |
+| `resources` | What plugins made of the node, by plugin name: the ID on their service, the key they made it under, and `url`, where a person opens it, when the plugin reported an https one. An output's `resources` are what plugins made of that file. |
 
 A snapshot reads only the graph and the state. It never reads outputs back from storage and never
 calls a plugin, so it is quick to take after every command.

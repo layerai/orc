@@ -230,7 +230,7 @@ workspace, for one), and the engine must not know any service's URL scheme. Opti
 - The state's format does not change: the field is optional, and a release of orc that does not
   know it drops it on save, which only loses links, not anything decided from.
 - The snapshot's `resources` gain `url` too, so dashboards fed by snapshots get the links.
-- testplugin reports a URL, and a test in `internal/build` shows it reaches the state and that a
+- testgenerator reports a URL (resources travel over the generator protocol), and a test in `internal/build` shows it reaches the state and that a
   `javascript:` URL does not.
 
 The labels the panel shows ("File", "Generation run") come from the kind of thing the resource is
@@ -266,7 +266,7 @@ Each step is one pull request and leaves `orc report` working.
    lightbox.
 3. **Plan.** Plan in the model, root causes, the plan view, `--plan`.
 4. **Graph.** Declarations, lineage highlight, plan overlay, axis filter, pan and zoom.
-5. **Links.** `url` on resources (SDK, engine, snapshot, testplugin), the panel's links; then the
+5. **Links.** `url` on resources (SDK, engine, snapshot, testgenerator), the panel's links; then the
    Layer plugin reports runs and URLs, in its own repo.
 6. **Directory and serve.** `-o dir/` and `--serve`.
 7. **Viewer on the site.** `/report/` opens a `report.json`. Can come any time after 1.

@@ -189,6 +189,23 @@ describe("the app", () => {
     expect(location.hash).toBe("#/graph");
   });
 
+  it("links what plugins made to their services, https only", async () => {
+    const ref = report.nodes.find((n) => n.id === "asset.key_art")!.outputs![0]!;
+    const linked = {
+      ...report,
+      nodes: report.nodes.map((n) => (n.id === "asset.key_art" ? { ...n, resources: { svc: { id: "run_1", url: "https://svc.example/runs/1" } } } : n)),
+      files: { ...report.files, [ref]: { ...report.files![ref]!, resources: { svc: { id: "file_1", url: "javascript:alert(1)" } } } },
+    };
+    location.hash = "#/graph?node=asset.key_art";
+    await act(() => render(<App payload={{ report: linked }} />, root));
+    const links = root.querySelector("#panel .links")!;
+    const anchors = [...links.querySelectorAll("a")];
+    expect(anchors.map((a) => a.getAttribute("href"))).toEqual(["https://svc.example/runs/1"]);
+    expect(anchors[0]!.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(links.textContent).toContain("Generation: run_1");
+    expect(links.textContent).toContain("File: file_1");
+  });
+
   it("keeps a theme the reader picks, and forgets it for System", async () => {
     await show("#/overview");
     const pick = (label: string) =>

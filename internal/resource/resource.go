@@ -10,6 +10,7 @@ package resource
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -21,10 +22,15 @@ import (
 // Key is the plugin's own version of the thing, which orc keeps and never
 // reads: a plugin that would now make the resource differently (the
 // entity's images changed) compares keys and makes a new one.
+//
+// URL is where a person opens the resource on the plugin's service, such as
+// a file or a generation run in the service's app. It is optional, and orc
+// only keeps it to show it: Accept drops one that is not an https URL.
 type Resource struct {
 	Of  string `json:"of,omitempty"`
 	Key string `json:"key,omitempty"`
 	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
 }
 
 // Book keeps resources by thing and plugin. The state is the book.
@@ -80,10 +86,22 @@ func Accept(book Book, plugin string, reported []Resource, allowed func(of strin
 		return nil
 	}
 	for _, r := range reported {
-		book.Record(r.Of, plugin, Resource{Key: r.Key, ID: r.ID})
+		book.Record(r.Of, plugin, Resource{Key: r.Key, ID: r.ID, URL: SafeURL(r.URL)})
 	}
 
 	return nil
+}
+
+// SafeURL returns u when it is an absolute https URL with a host, and ""
+// otherwise, so a page that shows it as a link can never run a script or
+// open a local file.
+func SafeURL(u string) string {
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+		return ""
+	}
+
+	return u
 }
 
 // IsRef reports whether a thing is a store reference, sha256:<64 hex>.
