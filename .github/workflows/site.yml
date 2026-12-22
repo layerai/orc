@@ -58,7 +58,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.ref.outputs.ref }}
-      - run: scripts/build-site.sh _site
+      # With the release, so the report viewer knows the newest app.
+      - run: scripts/build-site.sh _site "$REF"
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
