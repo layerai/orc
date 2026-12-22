@@ -499,6 +499,36 @@ func TestBuildWaitsForAReview(t *testing.T) {
 	}
 }
 
+func TestBuildCancelsAReviewTheAssetDropped(t *testing.T) {
+	root, _ := generatorProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if out, stderr, err := run(t, "", "build", "--yes", root); err != nil {
+		t.Fatalf("build: %v\n%s%s", err, out, stderr)
+	}
+
+	assets := readFile(t, root, "assets.yaml")
+	testutil.Write(t, root, "assets.yaml", strings.Replace(assets, "recipe: test.async\n", "recipe: test.async\nreview: approve\n", 1))
+	if out, _, err := run(t, "", "build", "--yes", "--input=never", root); !errors.Is(err, errWaiting) {
+		t.Fatalf("build with a review of the built render: err = %v\n%s", err, out)
+	}
+
+	// Dropping the review is a change: the build cancels the review that
+	// waits, though there is nothing to make.
+	testutil.Write(t, root, "assets.yaml", assets)
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "x asset.render  cancel its review") || !strings.Contains(out, "1 review to cancel") {
+		t.Errorf("plan after dropping the review:\n%s", out)
+	}
+	out, stderr, err := run(t, "", "build", "--yes", "--input=never", root)
+	if err != nil || !strings.Contains(out, "canceled asset.render") {
+		t.Errorf("build after dropping the review: %v\n%s%s", err, out, stderr)
+	}
+	if out, _, _ := run(t, "", "plan", root); !strings.Contains(out, "No changes.") {
+		t.Errorf("plan once the review is canceled:\n%s", out)
+	}
+}
+
 func TestValidateChecksReviews(t *testing.T) {
 	t.Setenv("ORC_CACHE_DIR", testutil.CacheDir(t))
 
