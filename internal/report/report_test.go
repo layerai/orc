@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/layerai/orc/internal/build"
 	"github.com/layerai/orc/internal/engine"
 	"github.com/layerai/orc/internal/generator"
+	"github.com/layerai/orc/internal/plan"
 	"github.com/layerai/orc/internal/project"
 	"github.com/layerai/orc/internal/report"
 	"github.com/layerai/orc/internal/storage"
@@ -145,6 +147,76 @@ func TestGatherReadsEveryOutputOnce(t *testing.T) {
 	}
 	if images == 0 || standIns == 0 {
 		t.Errorf("%d images and %d stand-ins, want both from the placeholder generator", images, standIns)
+	}
+}
+
+func TestGatherTracesEveryRebuildToWhatChanged(t *testing.T) {
+	r := builtThenEdited(t)
+
+	if r.Plan == nil || r.Plan.Summary.Rebuild != r.Summary.Stale {
+		t.Fatalf("plan = %+v, want the %d stale outputs rebuilt", r.Plan, r.Summary.Stale)
+	}
+	rebuilds := 0
+	for _, c := range r.Plan.Changes {
+		switch c.Action {
+		case plan.Changed:
+			if len(c.Causes) != 1 || c.Causes[0] != c.ID {
+				t.Errorf("%s changed, with causes %v, want itself", c.ID, c.Causes)
+			}
+		case plan.Rebuild:
+			rebuilds++
+			// The English tagline changed; the voice-over reads it, and the
+			// videos read the voice-over: every rebuild leads back to it.
+			if len(c.Causes) != 1 || c.Causes[0] != "copy.tagline[en]" {
+				t.Errorf("%s rebuilds because of %v (through %v), want copy.tagline[en]", c.ID, c.Causes, c.Because)
+			}
+		}
+	}
+	if rebuilds == 0 {
+		t.Error("the plan rebuilds nothing")
+	}
+}
+
+func TestGatherComparesASavedPlan(t *testing.T) {
+	root := testutil.Frostfall(t)
+	buildAll(t, root)
+	testutil.Write(t, root, "copy.yaml", `version: orc/v1
+kind: Copy
+name: tagline
+text:
+  en: The winter festival is here
+  de: Das Fest beginnt
+  ja: 祭りが始まる
+`)
+
+	w := open(t, root)
+	pl := plan.Compute(w.Graph, w.State)
+	pl.Declare(w.Moves, w.Imports)
+	saved := pl.Save(plan.SaveInfo{Project: w.Project.Doc.Name, CreatedAt: "2026-12-14T00:00:00Z"})
+
+	r, err := report.Gather(context.Background(), w, report.Options{Now: now, SavedPlan: saved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp := r.SavedPlan; sp == nil || !sp.Matches || len(sp.Differs) > 0 || sp.Changes != len(saved.Changes) {
+		t.Fatalf("saved plan = %+v, want it to match", sp)
+	}
+
+	// The German tagline changes too: the saved plan no longer covers it.
+	testutil.Write(t, root, "copy.yaml", `version: orc/v1
+kind: Copy
+name: tagline
+text:
+  en: The winter festival is here
+  de: Das Winterfest beginnt
+  ja: 祭りが始まる
+`)
+	r, err = report.Gather(context.Background(), open(t, root), report.Options{Now: now, SavedPlan: saved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp := r.SavedPlan; sp == nil || sp.Matches || !slices.ContainsFunc(sp.Differs, func(d string) bool { return strings.Contains(d, "[de]") }) {
+		t.Errorf("saved plan = %+v, want it to say the German outputs differ", sp)
 	}
 }
 

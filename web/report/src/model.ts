@@ -19,6 +19,8 @@ export interface Report {
   summary: Summary;
   nodes: Node[];
   last_build?: Build;
+  plan?: Plan;
+  saved_plan?: SavedPlan;
   lint?: Diag[];
   tests?: Case[];
   publish?: Release[];
@@ -86,6 +88,39 @@ export interface Node {
   review_url?: string;
   lint_errors?: string[];
   publication?: Release;
+}
+
+export type Action = "create" | "rebuild" | "retire" | "resume" | "changed" | "import" | "review";
+
+export interface Plan {
+  summary: { create: number; rebuild: number; retire: number; resume: number; import: number; unchanged: number };
+  changes: Change[];
+  moves?: { from: string; to: string; records: number; stale?: string[] }[];
+  adopted?: { node: string; id: string; publisher: string }[];
+}
+
+export interface Change {
+  id: string;
+  kind: string;
+  action: Action;
+  hash?: string;
+  because?: string[];
+  job?: string;
+  model?: string;
+  import_id?: string;
+  reviewed?: boolean;
+  waiting?: string;
+  // causes are the changes the build starts from that lead to this one; a
+  // change that is one of them lists itself.
+  causes?: string[];
+}
+
+export interface SavedPlan {
+  created_at: string;
+  orc_version?: string;
+  changes: number;
+  matches: boolean;
+  differs?: string[];
 }
 
 export interface File {

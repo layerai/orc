@@ -83,6 +83,13 @@ type Report struct {
 
 	LastBuild *state.Build `json:"last_build,omitempty"`
 
+	// Plan is what orc build would do, and why.
+	Plan *Plan `json:"plan,omitempty"`
+
+	// SavedPlan is the plan orc report --plan was given, and whether a
+	// build of it would still carry it out.
+	SavedPlan *SavedPlan `json:"saved_plan,omitempty"`
+
 	Lint    []Diag    `json:"lint,omitempty"`
 	Tests   []Case    `json:"tests,omitempty"`
 	Publish []Release `json:"publish,omitempty"`
@@ -282,6 +289,38 @@ type Plugin struct {
 	Hosts   []string `json:"hosts,omitempty"`
 }
 
+// Plan is what orc build would do, as orc plan --json writes it, with each
+// change's root causes.
+type Plan struct {
+	Summary plan.Summary       `json:"summary"`
+	Changes []Change           `json:"changes"`
+	Moves   []plan.SavedMove   `json:"moves,omitempty"`
+	Adopted []plan.SavedImport `json:"adopted,omitempty"`
+}
+
+// Change is one change of the plan.
+type Change struct {
+	plan.Change
+
+	// Causes are the changes the build starts from that lead to this one,
+	// through its because: changed inputs, outputs built for the first
+	// time, and outputs whose own declaration, or what they are made with,
+	// changed. A change that is one of those lists itself.
+	Causes []string `json:"causes,omitempty"`
+}
+
+// SavedPlan is a plan orc plan --out saved, against the plan now.
+type SavedPlan struct {
+	CreatedAt  string `json:"created_at"`
+	OrcVersion string `json:"orc_version,omitempty"`
+	Changes    int    `json:"changes"`
+
+	// Matches is whether orc build --plan would build exactly that plan;
+	// Differs says what changed since when it would not.
+	Matches bool     `json:"matches"`
+	Differs []string `json:"differs,omitempty"`
+}
+
 // Options configures Gather.
 type Options struct {
 	// Now is the moment publishing is planned at; zero means time.Now.
@@ -297,6 +336,12 @@ type Options struct {
 	// Metrics is where the project keeps its metrics; nil means blobs in
 	// the workspace's storage.
 	Metrics metrics.Store
+
+	// SavedPlan is a plan orc plan --out saved, to compare with the plan
+	// now; PluginsSHA256 is what the plan now records of the plugins
+	// orc.lock approves, as orc build --plan compares it.
+	SavedPlan     *plan.Saved
+	PluginsSHA256 string
 }
 
 // Metrics are the metrics of a period, by deliverable instance and version.
@@ -341,6 +386,7 @@ func Gather(ctx context.Context, w *engine.Workspace, opts Options) (*Report, er
 	}
 
 	r.Nodes = Nodes(p, g, st)
+	r.plan(w, opts)
 
 	if err := r.files(ctx, p, w.Storage); err != nil {
 		return nil, err
@@ -510,6 +556,77 @@ func Nodes(p *project.Project, g *graph.Graph, st *state.State) []*Node {
 			ID: id, Kind: kindOf(id), Name: id, Group: groupOf(kindOf(id), retiredName(id)), Status: Retired, Hash: entry.Hash,
 			BuiltAt: entry.BuiltAt, BuiltBy: entry.Plugin, Outputs: entry.Outputs,
 		})
+	}
+
+	return out
+}
+
+// plan computes what orc build would do, the way orc plan does, and
+// compares it with the saved plan, if any.
+func (r *Report) plan(w *engine.Workspace, opts Options) {
+	pl := plan.Compute(w.Graph, w.State)
+	pl.Declare(w.Moves, w.Imports)
+	now := pl.Save(plan.SaveInfo{Project: w.Project.Doc.Name, PluginsSHA256: opts.PluginsSHA256})
+
+	causes := rootCauses(now.Changes)
+	r.Plan = &Plan{Summary: now.Summary, Changes: []Change{}, Moves: now.Moves, Adopted: now.Adopted}
+	for _, c := range now.Changes {
+		r.Plan.Changes = append(r.Plan.Changes, Change{Change: c, Causes: causes[c.ID]})
+	}
+
+	if s := opts.SavedPlan; s != nil {
+		differs := s.Diff(now, w.State)
+		r.SavedPlan = &SavedPlan{
+			CreatedAt: s.CreatedAt, OrcVersion: s.OrcVersion, Changes: len(s.Changes),
+			Matches: len(differs) == 0, Differs: differs,
+		}
+	}
+}
+
+// rootCauses follows each change's because back to where the build starts:
+// an input that changed, an output built for the first time, a dependency
+// the plan does not list (new, or made again by a build that stopped), or an
+// output that rebuilds for none of its dependencies, so for itself.
+func rootCauses(changes []plan.Change) map[string][]string {
+	byID := map[string]plan.Change{}
+	for _, c := range changes {
+		byID[c.ID] = c
+	}
+
+	out := map[string][]string{}
+	var of func(id string) []string
+	of = func(id string) []string {
+		if causes, ok := out[id]; ok {
+			return causes
+		}
+		c, ok := byID[id]
+		if !ok || c.Action != plan.Rebuild || len(c.Because) == 0 {
+			out[id] = []string{id}
+			return out[id]
+		}
+
+		out[id] = nil // A cycle cannot happen in a graph; this ends one anyway.
+		seen := map[string]bool{}
+		var causes []string
+		for _, dep := range c.Because {
+			for _, cause := range of(dep) {
+				if !seen[cause] {
+					seen[cause] = true
+					causes = append(causes, cause)
+				}
+			}
+		}
+		sort.Strings(causes)
+		out[id] = causes
+
+		return causes
+	}
+
+	for _, c := range changes {
+		switch c.Action {
+		case plan.Rebuild, plan.Create, plan.Changed:
+			of(c.ID)
+		}
 	}
 
 	return out

@@ -129,16 +129,10 @@ func ReadSaved(r io.Reader) (*Saved, error) {
 // ErrStale is returned when a saved plan no longer matches the project.
 var ErrStale = errors.New("the plan is out of date")
 
-// Match checks that now, the plan computed again against st, is the saved
-// plan: the same project, the same plugins, and the same changes, moves and
-// adoptions.
-//
-// A build of the plan that stopped partway, on a failure or to wait on a job,
-// moved the state toward it, and the plan computed again lists less. What the
-// state has since reached still matches: a change the plan listed that is now
-// done, a node it would build that now has a job in flight, and a move or
-// adoption already made. Its error names what differs.
-func (s *Saved) Match(now *Saved, st *state.State) error {
+// Diff lists what differs between the saved plan and now, the plan
+// computed again against st, in the terms Match uses; it is empty when a
+// build of the saved plan would carry it out.
+func (s *Saved) Diff(now *Saved, st *state.State) []string {
 	var diffs []string
 
 	if s.Project != now.Project {
@@ -157,6 +151,8 @@ func (s *Saved) Match(now *Saved, st *state.State) error {
 		is[c.ID] = true
 		old, ok := was[c.ID]
 		switch {
+		case !ok && c.Action == Changed:
+			diffs = append(diffs, fmt.Sprintf("%s changed", c.ID))
 		case !ok:
 			diffs = append(diffs, fmt.Sprintf("%s would now %s", c.ID, c.Action))
 		case old.Action != c.Action && !progressed(old, c):
@@ -186,6 +182,20 @@ func (s *Saved) Match(now *Saved, st *state.State) error {
 		}
 	}
 
+	return diffs
+}
+
+// Match checks that now, the plan computed again against st, is the saved
+// plan: the same project, the same plugins, and the same changes, moves and
+// adoptions.
+//
+// A build of the plan that stopped partway, on a failure or to wait on a job,
+// moved the state toward it, and the plan computed again lists less. What the
+// state has since reached still matches: a change the plan listed that is now
+// done, a node it would build that now has a job in flight, and a move or
+// adoption already made. Its error names what differs.
+func (s *Saved) Match(now *Saved, st *state.State) error {
+	diffs := s.Diff(now, st)
 	if len(diffs) == 0 {
 		return nil
 	}

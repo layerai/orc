@@ -2,7 +2,7 @@
 // view's filters, so a link to the report opens where it was sent from:
 // #/library?locale=de&node=asset.key_art[en].
 
-export const VIEWS = ["overview", "graph", "library", "state"] as const;
+export const VIEWS = ["overview", "plan", "graph", "library", "state"] as const;
 export type View = (typeof VIEWS)[number];
 
 export interface Route {

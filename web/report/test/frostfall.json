@@ -131,40 +131,40 @@
       "kind": "target",
       "name": "applovin.video",
       "hash": "sha256:69583f4baad23d334e8fd8c8ba881de27b38cd84e288ff8d60d9be0127732c0f",
-      "status": "input",
-      "group": "target.*"
+      "group": "target.*",
+      "status": "input"
     },
     {
       "id": "target.gplay.feature",
       "kind": "target",
       "name": "gplay.feature",
       "hash": "sha256:6e9ad586242b8f5fbf3b0f2d831aa8b6e397379327c472f96b1162c2467cb178",
-      "status": "input",
-      "group": "target.*"
+      "group": "target.*",
+      "status": "input"
     },
     {
       "id": "target.ios.promo",
       "kind": "target",
       "name": "ios.promo",
       "hash": "sha256:cedc61edca2f0237dbc00365d676c2136a43e0a6eb097e893bb67af0e465fa1a",
-      "status": "input",
-      "group": "target.*"
+      "group": "target.*",
+      "status": "input"
     },
     {
       "id": "target.meta.reels",
       "kind": "target",
       "name": "meta.reels",
       "hash": "sha256:41e3092c7904e4888a3beb3e357fa82b8423080d916f9646dc09cc0ea223c44e",
-      "status": "input",
-      "group": "target.*"
+      "group": "target.*",
+      "status": "input"
     },
     {
       "id": "target.tiktok.in_feed",
       "kind": "target",
       "name": "tiktok.in_feed",
       "hash": "sha256:a890c864a3d4fbe281463f0c6fbb47174354c9acf113aacd3768eaab407f90c8",
-      "status": "input",
-      "group": "target.*"
+      "group": "target.*",
+      "status": "input"
     },
     {
       "id": "asset.vo[de]",
@@ -185,7 +185,7 @@
       ],
       "recipe": "audio.tts",
       "plugin": "placeholder",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "built_by": "placeholder",
       "outputs": [
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -207,7 +207,7 @@
       "status": "current",
       "recipe": "audio.tts",
       "plugin": "placeholder",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "built_by": "placeholder",
       "outputs": [
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -229,7 +229,7 @@
       "status": "current",
       "recipe": "audio.tts",
       "plugin": "placeholder",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "built_by": "placeholder",
       "outputs": [
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -250,7 +250,7 @@
       "recipe": "image.key_art",
       "prompt": "The yeti at the festival gate, lanterns, night",
       "plugin": "placeholder",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "built_by": "placeholder",
       "outputs": [
         "sha256:67ae49a4dbe78a469919b3ae08f4bb271d9bedfadf3bcbcb6c5e8ce55f740e21"
@@ -269,7 +269,7 @@
       "status": "current",
       "recipe": "video.image_to_video",
       "plugin": "placeholder",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "built_by": "placeholder",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee"
@@ -293,7 +293,7 @@
       "status": "current",
       "target": "gplay.feature",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "outputs": [
         "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
       ],
@@ -327,7 +327,7 @@
       "status": "current",
       "target": "gplay.feature",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "outputs": [
         "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
       ],
@@ -361,7 +361,7 @@
       "status": "current",
       "target": "gplay.feature",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:00Z",
       "outputs": [
         "sha256:4100108fae675d887ed3ee7253889124bb2105bd019c81a4cb3fbe85f3aa6cce"
       ],
@@ -395,7 +395,7 @@
       "status": "current",
       "target": "ios.promo",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
       ],
@@ -429,7 +429,7 @@
       "status": "current",
       "target": "ios.promo",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
       ],
@@ -463,7 +463,7 @@
       "status": "current",
       "target": "ios.promo",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:28b0d2401cf960cc590ca33e6f1eb47da2d2dcfb9927d60cb58d383ead07a2ad"
       ],
@@ -505,7 +505,7 @@
       ],
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -547,7 +547,7 @@
       ],
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -586,7 +586,7 @@
       "status": "current",
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -627,7 +627,7 @@
       "status": "current",
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -668,7 +668,7 @@
       "status": "current",
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -709,7 +709,7 @@
       "status": "current",
       "target": "applovin.video",
       "publisher": "core",
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -758,7 +758,7 @@
       "text_fields": {
         "primary_text": "Das Frostfest beginnt"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -805,7 +805,7 @@
       "text_fields": {
         "primary_text": "Das Frostfest beginnt"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -848,7 +848,7 @@
       "text_fields": {
         "primary_text": "The festival is here"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -893,7 +893,7 @@
       "text_fields": {
         "primary_text": "The festival is here"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -938,7 +938,7 @@
       "text_fields": {
         "primary_text": "祭りが始まる"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -983,7 +983,7 @@
       "text_fields": {
         "primary_text": "祭りが始まる"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -1032,7 +1032,7 @@
       "text_fields": {
         "primary_text": "Das Frostfest beginnt"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -1079,7 +1079,7 @@
       "text_fields": {
         "primary_text": "Das Frostfest beginnt"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:2ceebd7781135aca63c3989ad28fe7d871bceb205f5d2f02849805a3446ac723"
@@ -1122,7 +1122,7 @@
       "text_fields": {
         "primary_text": "The festival is here"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -1167,7 +1167,7 @@
       "text_fields": {
         "primary_text": "The festival is here"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:dbee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
@@ -1212,7 +1212,7 @@
       "text_fields": {
         "primary_text": "祭りが始まる"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -1257,7 +1257,7 @@
       "text_fields": {
         "primary_text": "祭りが始まる"
       },
-      "built_at": "2026-12-22T10:21:46Z",
+      "built_at": "2026-12-22T11:45:01Z",
       "outputs": [
         "sha256:293bddd6440a68fb2606e7123147700a1fed7c0dfd1d6150451dcc5c7b54d5ee",
         "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185"
@@ -1277,8 +1277,8 @@
     }
   ],
   "last_build": {
-    "started_at": "2026-12-22T10:21:46Z",
-    "finished_at": "2026-12-22T10:21:46Z",
+    "started_at": "2026-12-22T11:45:00Z",
+    "finished_at": "2026-12-22T11:45:01Z",
     "built": [
       "asset.vo[de]",
       "asset.vo[en]",
@@ -1309,6 +1309,115 @@
       "deliverable.ua_video[tiktok.in_feed,en,reward]",
       "deliverable.ua_video[tiktok.in_feed,ja,character]",
       "deliverable.ua_video[tiktok.in_feed,ja,reward]"
+    ]
+  },
+  "plan": {
+    "summary": {
+      "create": 0,
+      "rebuild": 7,
+      "retire": 0,
+      "resume": 0,
+      "import": 0,
+      "unchanged": 22
+    },
+    "changes": [
+      {
+        "id": "copy.tagline[de]",
+        "kind": "copy",
+        "action": "changed",
+        "hash": "sha256:bcfab04c0d7214664f5ac350bba148cab394eb4a7d2a51c629debed0015ca2c9",
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "asset.vo[de]",
+        "kind": "asset",
+        "action": "rebuild",
+        "hash": "sha256:5b496edfda4183c1a77249a60c61ec5b71d9b7eb18fd457931f335f880db6286",
+        "because": [
+          "copy.tagline[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[applovin.video,de,character]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:5e15e302c51d6f7844eb7eb692b27b7f1700b91343db0444b0499da7733f9987",
+        "because": [
+          "asset.vo[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[applovin.video,de,reward]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:541958f4be8e1a8d0f2d32b3c8f2ec6f65cb711977dd86d2a89dd7a4ad9841e3",
+        "because": [
+          "asset.vo[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[meta.reels,de,character]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:a7886c42aa5779a3e2545ace2356061facffb5f2738cc21c60448210912f44bb",
+        "because": [
+          "asset.vo[de]",
+          "copy.tagline[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[meta.reels,de,reward]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:cfe3c2f5046f8c53f0ff67585c47d7c8a618f6630fdd62e78e3020f67455c4bb",
+        "because": [
+          "asset.vo[de]",
+          "copy.tagline[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[tiktok.in_feed,de,character]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:3281e8b69df924e040ddff63340ea9ea5674e22a78ce84ba2b14b8eb5bf6af97",
+        "because": [
+          "asset.vo[de]",
+          "copy.tagline[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      },
+      {
+        "id": "deliverable.ua_video[tiktok.in_feed,de,reward]",
+        "kind": "deliverable",
+        "action": "rebuild",
+        "hash": "sha256:760cff926671720af9e0e06cedfa23390b1d6c198afa22f514b28ae2841a15b9",
+        "because": [
+          "asset.vo[de]",
+          "copy.tagline[de]"
+        ],
+        "causes": [
+          "copy.tagline[de]"
+        ]
+      }
     ]
   },
   "tests": [
@@ -1987,10 +2096,39 @@
       "source": "file://feeds/winter.json",
       "on_change": "follow",
       "hash": "sha256:9e0c29ccfecfe8880a641ece5a8c0ee19385301b20e92555653309d4f50747ec",
-      "fetched_at": "2026-12-22T10:21:46Z"
+      "fetched_at": "2026-12-22T11:45:00Z"
     }
   ],
   "files": {
+    "captures/clip_01.mp4": {
+      "ref": "captures/clip_01.mp4",
+      "media_type": "text/plain",
+      "size": 27,
+      "input": true,
+      "path": "/project/captures/clip_01.mp4"
+    },
+    "entities/brand/logo.svg": {
+      "ref": "entities/brand/logo.svg",
+      "media_type": "image/svg+xml",
+      "kind": "image",
+      "size": 42,
+      "input": true,
+      "path": "/project/entities/brand/logo.svg"
+    },
+    "entities/refs/yeti_back.png": {
+      "ref": "entities/refs/yeti_back.png",
+      "media_type": "text/plain",
+      "size": 37,
+      "input": true,
+      "path": "/project/entities/refs/yeti_back.png"
+    },
+    "entities/refs/yeti_front.png": {
+      "ref": "entities/refs/yeti_front.png",
+      "media_type": "text/plain",
+      "size": 38,
+      "input": true,
+      "path": "/project/entities/refs/yeti_front.png"
+    },
     "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185": {
       "ref": "sha256:0960dc3b36eaf4ad2cb967eb5723726a44327cd06dde4e79b310ce9632142185",
       "media_type": "application/json",
@@ -2039,34 +2177,6 @@
       "size": 154,
       "placeholder": true,
       "path": "/project/.orc/store/sha256/db/ee597227ef00bdf8920531248eda067c321803f61f151c94b0e7033b154aae"
-    },
-    "entities/brand/logo.svg": {
-      "ref": "entities/brand/logo.svg",
-      "media_type": "text/plain",
-      "size": 38,
-      "input": true,
-      "path": "/project/entities/brand/logo.svg"
-    },
-    "entities/refs/yeti_back.png": {
-      "ref": "entities/refs/yeti_back.png",
-      "media_type": "text/plain",
-      "size": 38,
-      "input": true,
-      "path": "/project/entities/refs/yeti_back.png"
-    },
-    "entities/refs/yeti_front.png": {
-      "ref": "entities/refs/yeti_front.png",
-      "media_type": "text/plain",
-      "size": 38,
-      "input": true,
-      "path": "/project/entities/refs/yeti_front.png"
-    },
-    "captures/clip_01.mp4": {
-      "ref": "captures/clip_01.mp4",
-      "media_type": "text/plain",
-      "size": 38,
-      "input": true,
-      "path": "/project/captures/clip_01.mp4"
     }
   }
 }

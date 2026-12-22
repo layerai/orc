@@ -16,16 +16,16 @@ import (
 )
 
 func newReportCmd() *cobra.Command {
-	var format, output, since string
+	var format, output, since, planFile string
 	var maxInline int64
 
 	cmd := &cobra.Command{
 		Use:   "report [dir]",
-		Short: "Write a report of the project: its graph, state, last build, lint, tests, publishing and outputs",
+		Short: "Write a report of the project: its plan, graph, state, last build, lint, tests, publishing and outputs",
 		Long: "report writes where a project stands, without building, judging or publishing anything. " +
 			"The html format is one self-contained page that previews the outputs; csv has a row per node; " +
 			"json has the whole model. The format follows the output file's extension unless --format names one.",
-		Example: "  orc report -o report.html\n  orc report --format csv > nodes.csv",
+		Example: "  orc report -o report.html\n  orc report --plan plan.json -o report.html\n  orc report --format csv > nodes.csv",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format == "" {
@@ -60,7 +60,17 @@ func newReportCmd() *cobra.Command {
 				}
 			}
 
-			model, err := orcreport.Gather(cmd.Context(), w, orcreport.Options{OrcVersion: version(), MetricsSince: from, Metrics: store})
+			opts := orcreport.Options{OrcVersion: version(), MetricsSince: from, Metrics: store}
+			if planFile != "" {
+				if opts.SavedPlan, err = readPlan(planFile); err != nil {
+					return err
+				}
+			}
+			if opts.PluginsSHA256, err = pluginsSHA256(w.Lock); err != nil {
+				return err
+			}
+
+			model, err := orcreport.Gather(cmd.Context(), w, opts)
 			if err != nil {
 				return err
 			}
@@ -90,6 +100,7 @@ func newReportCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write, or - for standard output (the default)")
 	cmd.Flags().StringVarP(&format, "format", "f", "", "report format: "+strings.Join(orcreport.Formats(), ", "))
 	cmd.Flags().StringVar(&since, "since", "7d", "where the period metrics are reported over starts: a date, such as 2026-12-01, or a number of days back, such as 30d")
+	cmd.Flags().StringVar(&planFile, "plan", "", "a plan orc plan --out saved: the report says whether orc build --plan would still build exactly it, and what changed if not")
 	cmd.Flags().Int64Var(&maxInline, "max-inline", orcreport.DefaultMaxInline, "largest output in bytes the html report embeds; larger ones link to the local store, and a negative value embeds none")
 
 	return cmd
