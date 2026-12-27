@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/layerai/orc/compare/v0.14.0...v0.15.0) (2026-12-27)
+
+
+### Features
+
+* keep what a plugin made when its call fails ([#104](https://github.com/layerai/orc/issues/104)) ([b757023](https://github.com/layerai/orc/commit/b75702320ac424ba6b5e4771f802c4280558ff99))
+
 ## [0.14.0](https://github.com/layerai/orc/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
