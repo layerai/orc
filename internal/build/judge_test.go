@@ -86,11 +86,17 @@ targets: {version: 0.4.0}
 func judgeWith(t *testing.T, root string, fake *fakeJudge, timeout time.Duration) (*testrun.Report, error) {
 	t.Helper()
 
+	return judgeRun(t, root, fake, timeout)
+}
+
+func judgeRun(t *testing.T, root string, fake judge.Judge, timeout time.Duration) (*testrun.Report, error) {
+	t.Helper()
+
 	w := open(t, root)
 	return testrun.Run(context.Background(), w.Project, w.Graph, w.State, testrun.Options{
 		Storage: storage.NewLocal(root),
 		Judges:  map[string]judge.Judge{"fake": fake},
-		Jobs:    jobs.Options{PollInterval: time.Millisecond, Timeout: timeout},
+		Jobs:    jobs.Options{PollInterval: time.Millisecond, Timeout: timeout, Retries: 1},
 		Now:     func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) },
 	})
 }

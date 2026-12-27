@@ -61,7 +61,7 @@ func publishWith(t *testing.T, root string, extra map[string]publisher.Publisher
 	return publish.Run(context.Background(), w.Project, w.Graph, w.State, publish.Options{
 		Storage:    store,
 		Publishers: publishers,
-		Jobs:       jobs.Options{PollInterval: time.Millisecond, Timeout: timeout},
+		Jobs:       jobs.Options{PollInterval: time.Millisecond, Timeout: timeout, Retries: 1},
 		Now:        func() time.Time { return time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC) },
 	})
 }

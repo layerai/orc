@@ -71,6 +71,11 @@ func mediaURL(node, model string) string {
 func (generator) Submit(req sdk.Request) (*sdk.Submission, error) {
 	made := resources(req)
 
+	// A prompt can ask for a refusal, after the resources are made.
+	if req.Prompt == "refuse" {
+		return nil, &sdk.Error{Code: sdk.CodeInvalidInput, Message: "refused " + req.Node, Resources: made}
+	}
+
 	switch req.Recipe {
 	case "test.sync":
 		// An asset's annotation picks the model over the route's.

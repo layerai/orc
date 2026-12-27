@@ -394,6 +394,10 @@ output, an asset made for a deliverable: each is a resource.
   node of the request (the node built, judged or published, and the nodes it is made from) or a
   stored file, `sha256:<hex>`. A report about anything else, or one without an `id`, fails the
   call and nothing of it is recorded. The storage reports a file's ID in `storage_put_url`'s `id`.
+- **Reporting with an error.** A call that fails after the plugin made something reports it in the
+  error's own `resources`, under the same rules, so the next call gets it back instead of making it
+  again: a reference set made before the run it is for was refused, for example. An `orc` that does
+  not know the field ignores it.
 - **Keeping.** `orc` keeps resources in the state under the thing and the plugin's name in
   `project.yaml`, so a plugin only ever sees its own. They are in no hash: losing them rebuilds
   nothing. They leave the state with the node they belong to.

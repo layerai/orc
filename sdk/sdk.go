@@ -185,6 +185,12 @@ type Error struct {
 	Message      string `json:"message"`
 	Retryable    bool   `json:"retryable,omitempty"`
 	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service before it failed,
+	// for things in its request. orc keeps them and passes them back, so the
+	// next call does not make them again. An orc that does not know this
+	// field ignores it.
+	Resources []Resource `json:"resources,omitempty"`
 }
 
 func (e *Error) Error() string {

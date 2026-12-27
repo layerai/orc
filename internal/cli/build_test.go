@@ -373,6 +373,30 @@ func TestPluginResourcesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPluginResourcesSurviveARefusal(t *testing.T) {
+	root, _ := generatorProject(t)
+	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	assets := readFile(t, root, "assets.yaml")
+	testutil.Write(t, root, "assets.yaml", strings.Replace(assets, "from: asset.sketch\n", "from: asset.sketch\nprompt: refuse\n", 1))
+
+	// The generator makes the sketch's resource, then refuses the render.
+	_, stderr, err := run(t, "", "build", "--yes", root)
+	if err == nil || !strings.Contains(err.Error(), "refused asset.render") || !strings.Contains(stderr, "made resource res-asset.sketch-") {
+		t.Fatalf("build: %v\n%s", err, stderr)
+	}
+
+	testutil.Write(t, root, "assets.yaml", assets)
+	_, stderr, err = run(t, "", "build", "--yes", root)
+	if err != nil {
+		t.Fatalf("rebuild: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "reused resource res-asset.sketch-") || strings.Contains(stderr, "made resource") || strings.Contains(stderr, "uploaded sha256:") {
+		t.Errorf("the build after the refusal made things again:\n%s", stderr)
+	}
+}
+
 func TestStateImportMvAndRm(t *testing.T) {
 	root, _ := generatorProject(t)
 	if _, _, err := run(t, "", "init", "--yes", root); err != nil {
