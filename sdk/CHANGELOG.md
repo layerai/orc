@@ -2,6 +2,13 @@
 
 The ORC plugin SDK, released as github.com/layerai/orc/sdk with tags sdk/vX.Y.Z.
 
+## [0.11.0](https://github.com/layerai/orc/compare/sdk/v0.10.0...sdk/v0.11.0) (2026-12-27)
+
+
+### Features
+
+* keep what a plugin made when its call fails ([#104](https://github.com/layerai/orc/issues/104)) ([b757023](https://github.com/layerai/orc/commit/b75702320ac424ba6b5e4771f802c4280558ff99))
+
 ## [0.10.0](https://github.com/layerai/orc/compare/sdk/v0.9.0...sdk/v0.10.0) (2026-12-22)
 
 
