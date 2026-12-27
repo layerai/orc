@@ -332,15 +332,18 @@ func (r *runner) submit(ctx context.Context, c *Case) error {
 		r.opts.Progress(fmt.Sprintf("canceled %s on %s (job %s): the case changed", c.Test, c.Output, c.stale.Job.ID))
 	}
 
-	req, err := r.request(ctx, c)
-	if err != nil {
-		return err
-	}
-
+	// Each try makes its request again, so it carries what a failed one
+	// reported it made.
 	var sub *judge.Submission
-	err = jobs.Retry(ctx, r.opts.Jobs, func() (err error) {
-		sub, err = r.judge.Submit(ctx, req)
-		return err
+	err := jobs.Retry(ctx, r.opts.Jobs, func() error {
+		req, err := r.request(ctx, c)
+		if err != nil {
+			return err
+		}
+		if sub, err = r.judge.Submit(ctx, req); err != nil {
+			return r.acceptFailed(ctx, c, err)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -377,7 +380,7 @@ func (r *runner) wait(ctx context.Context, c *Case) error {
 	err := jobs.Wait(ctx, r.opts.Jobs, c.job, func() (bool, time.Duration, error) {
 		status, err := r.judge.Poll(ctx, c.job)
 		if err != nil {
-			return false, 0, err
+			return false, 0, r.acceptFailed(ctx, c, err)
 		}
 		if err := r.accept(c, status.Resources); err != nil {
 			return false, 0, err
@@ -424,6 +427,24 @@ func (r *runner) accept(c *Case, reported []resource.Resource) error {
 	}
 
 	return resource.Accept(r.st, r.judgeName, reported, resource.For(c.Output, deps...))
+}
+
+// acceptFailed records what the judge made before its call failed, so the
+// next call gets it back instead of making it again, and returns the call's
+// error.
+func (r *runner) acceptFailed(ctx context.Context, c *Case, err error) error {
+	made := resource.FromError(err)
+	if len(made) == 0 {
+		return err
+	}
+	if aerr := r.accept(c, made); aerr != nil {
+		return errors.Join(err, aerr)
+	}
+	if serr := r.st.Save(ctx); serr != nil {
+		return errors.Join(err, serr)
+	}
+
+	return err
 }
 
 func (r *runner) record(c *Case, v judge.Verdict) {

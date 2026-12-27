@@ -462,35 +462,18 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node, reviewOnly bool)
 	before := r.st.Nodes[n.ID]
 
 	if job == "" {
-		req, err := r.request(ctx, n)
-		if err != nil {
-			return err
-		}
-		if review {
-			req.Review = &generator.Review{Mode: n.Review}
-		}
-
-		submit := func() (*generator.Submission, error) { return prov.Submit(ctx, req) }
-		if reviewOnly {
-			files, err := r.describeRefs(ctx, before.Outputs, n.Plugin)
+		// Each try makes its request again, so it carries what a failed one
+		// reported it made.
+		var sub *generator.Submission
+		err := r.retry(ctx, func() error {
+			submit, err := r.submission(ctx, n, prov, before, review, reviewOnly)
 			if err != nil {
 				return err
 			}
-			req.Review.Outputs = files
-		} else if id, ok := r.opts.Imports[n.ID]; ok {
-			importer, ok := prov.(generator.Importer)
-			if !ok {
-				return fmt.Errorf("%s cannot import: its generator %s does not import", n.ID, n.Plugin)
+			if sub, err = submit(); err != nil {
+				return r.acceptFailed(ctx, n, err)
 			}
-			submit = func() (*generator.Submission, error) {
-				return importer.Import(ctx, generator.ImportRequest{Request: req, ID: id})
-			}
-		}
-
-		var sub *generator.Submission
-		err = r.retry(ctx, func() (err error) {
-			sub, err = submit()
-			return err
+			return nil
 		})
 		if err != nil {
 			return err
@@ -551,6 +534,34 @@ func (r *runner) buildAsset(ctx context.Context, n *graph.Node, reviewOnly bool)
 	r.keepImported(n, before)
 
 	return nil
+}
+
+// submission returns the call that makes an asset: a submit, a review of the
+// files it has, or an import.
+func (r *runner) submission(ctx context.Context, n *graph.Node, prov generator.Generator, before state.Entry, review, reviewOnly bool) (func() (*generator.Submission, error), error) {
+	req, err := r.request(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	if review {
+		req.Review = &generator.Review{Mode: n.Review}
+	}
+
+	if reviewOnly {
+		if req.Review.Outputs, err = r.describeRefs(ctx, before.Outputs, n.Plugin); err != nil {
+			return nil, err
+		}
+	} else if id, ok := r.opts.Imports[n.ID]; ok {
+		importer, ok := prov.(generator.Importer)
+		if !ok {
+			return nil, fmt.Errorf("%s cannot import: its generator %s does not import", n.ID, n.Plugin)
+		}
+		return func() (*generator.Submission, error) {
+			return importer.Import(ctx, generator.ImportRequest{Request: req, ID: id})
+		}, nil
+	}
+
+	return func() (*generator.Submission, error) { return prov.Submit(ctx, req) }, nil
 }
 
 // keepImported keeps the ID an asset was imported from through a review
@@ -625,7 +636,7 @@ func (r *runner) wait(ctx context.Context, n *graph.Node, prov generator.Generat
 	err := jobs.Wait(ctx, r.jobOptions(), job, func() (bool, time.Duration, error) {
 		status, err := prov.Poll(ctx, job)
 		if err != nil {
-			return false, 0, err
+			return false, 0, r.acceptFailed(ctx, n, err)
 		}
 		if err := r.accept(n, status.Resources); err != nil {
 			return false, 0, err
@@ -704,6 +715,24 @@ func formatDuration(d time.Duration) string {
 // accept records the resources a generator reports while building a node.
 func (r *runner) accept(n *graph.Node, reported []resource.Resource) error {
 	return resource.Accept(r.st, n.Plugin, reported, resource.For(n.ID, n.Deps...))
+}
+
+// acceptFailed records what a generator made before its call failed, so the
+// next call gets it back instead of making it again, and returns the call's
+// error.
+func (r *runner) acceptFailed(ctx context.Context, n *graph.Node, err error) error {
+	made := resource.FromError(err)
+	if len(made) == 0 {
+		return err
+	}
+	if aerr := r.accept(n, made); aerr != nil {
+		return errors.Join(err, aerr)
+	}
+	if serr := r.st.Save(ctx); serr != nil {
+		return errors.Join(err, serr)
+	}
+
+	return err
 }
 
 // collect stores a generator's outputs and records the built node, as

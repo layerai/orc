@@ -493,8 +493,20 @@ func (r *runner) publish(ctx context.Context, it *Item) error {
 	}
 
 	var sub *publisher.Submission
-	err = jobs.Retry(ctx, r.opts.Jobs, func() (err error) {
-		sub, err = pub.Publish(ctx, req)
+	err = jobs.Retry(ctx, r.opts.Jobs, func() error {
+		var err error
+		if sub, err = pub.Publish(ctx, req); err == nil {
+			return nil
+		}
+		if err = r.acceptFailed(ctx, it, err); len(resource.FromError(err)) == 0 {
+			return err
+		}
+		// The next try carries what this one reported it made.
+		again, rerr := r.request(ctx, it)
+		if rerr != nil {
+			return errors.Join(err, rerr)
+		}
+		req = again
 		return err
 	})
 	if err != nil {
@@ -538,7 +550,7 @@ func (r *runner) wait(ctx context.Context, it *Item) error {
 	err := jobs.Wait(ctx, r.opts.Jobs, job, func() (bool, time.Duration, error) {
 		status, err := pub.Poll(ctx, job)
 		if err != nil {
-			return false, 0, err
+			return false, 0, r.acceptFailed(ctx, it, err)
 		}
 		if err := r.accept(it, status.Resources); err != nil {
 			return false, 0, err
@@ -583,6 +595,24 @@ func (r *runner) wait(ctx context.Context, it *Item) error {
 // files.
 func (r *runner) accept(it *Item, reported []resource.Resource) error {
 	return resource.Accept(r.st, it.Publisher, reported, resource.For(it.Node))
+}
+
+// acceptFailed records what a publisher made before its call failed, so the
+// next call gets it back instead of making it again, and returns the call's
+// error.
+func (r *runner) acceptFailed(ctx context.Context, it *Item, err error) error {
+	made := resource.FromError(err)
+	if len(made) == 0 {
+		return err
+	}
+	if aerr := r.accept(it, made); aerr != nil {
+		return errors.Join(err, aerr)
+	}
+	if serr := r.st.Save(ctx); serr != nil {
+		return errors.Join(err, serr)
+	}
+
+	return err
 }
 
 // record keeps a finished publication. When the instance moved to another

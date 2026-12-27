@@ -68,6 +68,13 @@ func (p *idGenerator) Collect(_ context.Context, out generator.Output) (string, 
 func runIDs(t *testing.T, root string, p *idGenerator) error {
 	t.Helper()
 
+	return runGenerator(t, root, p, p)
+}
+
+// runGenerator builds with gen, which wraps p.
+func runGenerator(t *testing.T, root string, gen generator.Generator, p *idGenerator) error {
+	t.Helper()
+
 	w := open(t, root)
 	store := storage.NewLocal(root)
 	p.store = store
@@ -76,9 +83,10 @@ func runIDs(t *testing.T, root string, p *idGenerator) error {
 		Storage: store,
 		Generators: map[string]generator.Generator{
 			project.PluginPlaceholder: generator.Placeholder{Storage: store},
-			"fake":                    p,
+			"fake":                    gen,
 		},
 		PollInterval: time.Millisecond,
+		Retries:      1,
 		RetryDelay:   time.Millisecond,
 	})
 

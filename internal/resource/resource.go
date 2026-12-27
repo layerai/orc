@@ -9,6 +9,7 @@
 package resource
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -90,6 +91,17 @@ func Accept(book Book, plugin string, reported []Resource, allowed func(of strin
 	}
 
 	return nil
+}
+
+// FromError returns what a plugin reports with a failed call: what it made
+// before the call failed. Recording it lets the next call use it again.
+func FromError(err error) []Resource {
+	var reporter interface{ MadeResources() []Resource }
+	if !errors.As(err, &reporter) {
+		return nil
+	}
+
+	return reporter.MadeResources()
 }
 
 // SafeURL returns u when it is an absolute https URL with a host, and ""

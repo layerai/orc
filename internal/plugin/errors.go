@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/layerai/orc/internal/resource"
 )
 
 // Error codes shared by plugins and host functions, so errors read the same
@@ -28,6 +30,11 @@ type Error struct {
 	Message      string `json:"message"`
 	Retryable    bool   `json:"retryable,omitempty"`
 	RetryAfterMS int    `json:"retry_after_ms,omitempty"`
+
+	// Resources are what the plugin made on its service before the call
+	// failed, for orc to keep and pass back as it does those of a call that
+	// worked.
+	Resources []resource.Resource `json:"resources,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -47,6 +54,11 @@ func (e *CallError) Error() string {
 
 func (e *CallError) Unwrap() error {
 	return e.Err
+}
+
+// MadeResources returns what the plugin made before the call failed.
+func (e *CallError) MadeResources() []resource.Resource {
+	return e.Err.Resources
 }
 
 // parseCallError turns what Extism returned for a failed call into an Error.
